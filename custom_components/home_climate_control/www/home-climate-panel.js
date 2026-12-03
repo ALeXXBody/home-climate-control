@@ -1236,12 +1236,24 @@ class HomeClimatePanel extends HTMLElement {
           padding: 2px 6px;
           min-height: 0;
         }
-        .z-temp-grid .z-bigtemp {
+        .z-temp-grid .zc-tile {
+          position: relative;
           grid-column: 2; grid-row: 1 / 3;
           width: 100%; min-width: 92px;
-          height: 100%;
+          display: flex; align-items: center; justify-content: center;
+          background: #0d0f12; border-radius: 8px;
+        }
+        .z-temp-grid .z-bigtemp {
+          width: 100%; height: 100%;
+          background: transparent; border: none;
           font-size: 1.45rem; font-weight: 600;
-          text-align: center; padding: 4px 8px;
+          text-align: center; padding: 4px 8px 18px;
+          color: inherit;
+        }
+        .z-temp-grid .zc-tile-demand {
+          position: absolute; bottom: 6px; left: 4px; right: 4px;
+          text-align: center; font-size: 9px;
+          color: var(--secondary-text-color, #999); pointer-events: none;
         }
         .z-temp-grid .z-tg { padding: 2px 8px; }
         .z-row2 {
@@ -2591,7 +2603,7 @@ class HomeClimatePanel extends HTMLElement {
                   ${z.window_open ? '<span class="badge heat zc-window" title="A window or door is open — this room is paused">🪟 OPEN</span>' : ""}
                 </div>
                 <div class="zc-sub">
-                  ${!manual ? `demand ${Math.round((z.demand_level || 0) * 100)}% · → ${this._fmt(z.effective_setpoint ?? z.target_temperature)}°C` : `${this._fmt(z.current_temperature)}°C`}
+                  ${!manual ? `→ ${this._fmt(z.target_temperature ?? z.effective_setpoint)}°C` : `${this._fmt(z.current_temperature)}°C`}
                   ${!manual && z.preheat ? ' · <span class="badge heat" title="Optimal-start catch-up using dead-time + warm rate">pre-heat</span>' : ""}
                   ${!manual && health[z.name]?.flag ? ' · <span class="badge heat" title="Demands heat at full flow for a long time without getting warm — check radiator size, bleeding, or TRV">⚠ struggling</span>' : ""}
                   ${!manual && health[z.name]?.block ? ' · <span class="badge heat" title="The room is not warming while its TRV head already reads satisfied — warm air is probably streaming past or onto the TRV. The room won\'t be warm from this valve state." style="cursor:help">TRV satisfied, room cold?</span>' : ""}
@@ -2612,10 +2624,15 @@ class HomeClimatePanel extends HTMLElement {
               <div class="z-left">
                 <div class="z-temp-grid">
                   <button type="button" class="z-tg" data-zone-action="dec" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">−</button>
-                  <input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
-                    data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" />
+                  <div class="zc-tile">
+                    <input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
+                      data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" />
+                    <div class="zc-tile-demand" title="How hard this room is calling for heat">demand ${Math.round((z.demand_level || 0) * 100)}%</div>
+                  </div>
                   <button type="button" class="z-tg" data-zone-action="inc" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">+</button>
-                  <button type="button" class="z-tg" data-zone-action="apply" data-entity="${this._esc(z.entity_id || "")}">Set</button>
+                  <button type="button" class="z-tg" data-zone-action="schedule"
+                    data-zone-name="${this._esc(z.name || "")}"
+                    title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">⊙ Schedule</button>
                   <button type="button" ${cal.active ? "disabled" : ""} data-zone-action="calibrate"
                     data-entity="${this._esc(z.entity_id || "")}" data-zone-name="${this._esc(z.name || "")}"
                     title="Measure how fast this room heats up (~15–60 min)">Calibrate</button>
@@ -2654,9 +2671,6 @@ class HomeClimatePanel extends HTMLElement {
                   </div>
                 </div>
                 <div class="zc-stack">
-                  <button type="button" class="ghost" data-zone-action="schedule"
-                    data-zone-name="${this._esc(z.name || "")}"
-                    title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">⊙ Schedule</button>
                   <details class="z-insights zc-ins">
                     <summary class="zc-ins-btn" title="Per-room learning state">▸ Insights</summary>
                     <div class="z-ins-panel">

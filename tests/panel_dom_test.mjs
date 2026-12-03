@@ -934,13 +934,17 @@ if (failures.length) {
   await new Promise((r) => setTimeout(r, 10));
   const btn = el.shadowRoot.querySelector('[data-zone-action="schedule"]');
   check(btn !== null, "room card missing the schedule button");
-  // the schedule affordance lives in the right-rail stack (approved design);
-  // the Mode cell carries only its dropdown — no chip in the head
+  // the schedule affordance lives in the temperature cluster (SET slot,
+  // approved 2026-12-03); the rail stack must not duplicate it
   check(btn && btn.textContent.includes("Schedule"),
-    "schedule button must be the labelled rail button");
+    "schedule button must be the cluster button in the SET slot");
   const zoneCard = btn.closest(".card.zone");
+  check(zoneCard && zoneCard.querySelector(".z-temp-grid") === btn.parentElement,
+    "the schedule button must sit inside the temperature cluster");
   check(zoneCard && !zoneCard.querySelector(".sched-chip"),
-    "the old mode-row schedule chip must be gone (superseded by the rail)");
+    "the old mode-row schedule chip must be gone");
+  check(!zoneCard.querySelector(".zc-stack [data-zone-action=\"schedule\"]"),
+    "the rail must not carry a second schedule button");
   // open the editor
   btn.dispatchEvent(new w.Event("click", { bubbles: true }));
   await new Promise((r) => setTimeout(r, 10));
