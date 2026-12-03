@@ -535,6 +535,12 @@ session does not re-litigate them.
 6. Release candidates are deleted once the stable release ships.
 7. Doc-only changes (like this ledger) are committed without a version bump and
    without a tag.
+8. The README's marketing surface is refreshed as part of every release that
+   changes the panel's look or the version: the version table (HCC + HCS),
+   the test counts, and — when the card or tab layout changed — the
+   screenshots and the panel-tour GIF re-captured from the live build. The
+   wiki pages that describe what changed are updated in the same pass, so the
+   wiki never trails the shipped app by more than one release.
 
 ### Hardware and control rules
 
