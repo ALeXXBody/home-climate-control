@@ -1025,6 +1025,7 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-stack > button,
         #hcc-zones-wrap .zc-stack > details { width: 110px; }
+        #hcc-zones-wrap .zc-stack > button { height: 30px; padding: 0 12px; }
         #hcc-zones-wrap .zc-stack > details,
         #hcc-zones-wrap .zc-stack > details > summary {
           list-style: none;
@@ -1034,11 +1035,10 @@ class HomeClimatePanel extends HTMLElement {
           content: ""; display: none;
         }
         #hcc-zones-wrap .zc-stack > details > summary {
-          display: block; text-align: center; white-space: nowrap;
-          padding: 0 12px; cursor: pointer;
-          font-size: 16px; display: flex;
-          align-items: center; justify-content: center;
-          height: 37px; box-sizing: border-box;
+          display: flex; align-items: center; justify-content: center;
+          white-space: nowrap; padding: 0 12px; cursor: pointer;
+          font-size: 16px;
+          height: 30px; box-sizing: border-box;
         }
         #hcc-zones-wrap .zc-stack > details > summary::-webkit-details-marker {
           display: none;
@@ -1055,7 +1055,10 @@ class HomeClimatePanel extends HTMLElement {
 
         #hcc-zones-wrap .z-main {
           display: grid;
-          grid-template-columns: minmax(280px, 1fr) auto minmax(250px, auto);
+          /* two equal slack columns: the temperature cluster (middle,
+             auto) sits exactly on the card's horizontal centre, while
+             the info column hugs the left edge and the rail the right */
+          grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
           align-items: center;
           gap: 12px;
           min-height: 0;
@@ -1202,6 +1205,7 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-stack > button,
         #hcc-zones-wrap .zc-stack > details { width: 110px; }
+        #hcc-zones-wrap .zc-stack > button { height: 30px; padding: 0 12px; }
         #hcc-zones-wrap .zc-stack > details,
         #hcc-zones-wrap .zc-stack > details > summary {
           list-style: none;
@@ -1211,11 +1215,10 @@ class HomeClimatePanel extends HTMLElement {
           content: ""; display: none;
         }
         #hcc-zones-wrap .zc-stack > details > summary {
-          display: block; text-align: center; white-space: nowrap;
-          padding: 0 12px; cursor: pointer;
-          font-size: 16px; display: flex;
-          align-items: center; justify-content: center;
-          height: 37px; box-sizing: border-box;
+          display: flex; align-items: center; justify-content: center;
+          white-space: nowrap; padding: 0 12px; cursor: pointer;
+          font-size: 16px;
+          height: 30px; box-sizing: border-box;
         }
         #hcc-zones-wrap .zc-stack > details > summary::-webkit-details-marker {
           display: none;
@@ -2751,7 +2754,7 @@ class HomeClimatePanel extends HTMLElement {
                 </div>
                 <div class="zc-stack">
                   <details class="z-insights zc-ins">
-                    <summary class="ghost" title="Per-room learning state">ⓘ&#xFE0E; Insights</summary>
+                    <summary class="ghost" title="Per-room learning state"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style="margin-right:5px;flex:0 0 auto"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-5h2v2h-2v-2zm0-8h2v6h-2V7z"/></svg>Insights</summary>
                     <div class="z-ins-panel">
                       ${!manual && rate ? `warms ${rate} °C/h · ` : ""}
                       ${z.model?.coef ? `AI model: ${(z.model.n ?? 0) >= 1000 ? Math.round((z.model.n ?? 0) / 1000 * 10) / 10 + "k" : Intl.NumberFormat().format((z.model.n ?? 0))} samples · RMSE ${z.model.rmse ?? "?"} °C<br>` : ""}
