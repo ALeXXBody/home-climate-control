@@ -956,8 +956,14 @@ if (failures.length) {
   check(btn && btn.textContent.includes("Schedule"),
     "schedule button must be the cluster button in the SET slot");
   const zoneCard = btn.closest(".card.zone");
-  check(zoneCard && zoneCard.querySelector(".z-temp-grid") === btn.parentElement,
+  // schedule sits in the cluster's fixed right button column (.zc-col,
+  // inside .z-temp-grid) — never in the rail stack
+  check(zoneCard && btn.parentElement.classList.contains("zc-col") &&
+      zoneCard.querySelector(".z-temp-grid").contains(btn),
     "the schedule button must sit inside the temperature cluster");
+  check(zoneCard && btn.parentElement.previousElementSibling ===
+      zoneCard.querySelector(".z-temp-grid .zc-tile"),
+    "the cluster's right column must sit beside the temperature tile");
   check(zoneCard && !zoneCard.querySelector(".sched-chip"),
     "the old mode-row schedule chip must be gone");
   check(!zoneCard.querySelector(".zc-stack [data-zone-action=\"schedule\"]"),

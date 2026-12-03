@@ -1255,23 +1255,25 @@ class HomeClimatePanel extends HTMLElement {
           -webkit-appearance: none; margin: 0;
         }
         .z-temp-grid {
-          display: grid;
-          grid-template-columns: 88px minmax(96px, auto) 88px;
-          grid-template-rows: 46px 46px;
+          display: flex;
           gap: 5px;
           align-items: stretch;
           width: fit-content;
         }
-        #hcc-zones-wrap .z-temp-grid button {
-          width: 100%;
-          height: 100%;
+        /* the button columns are FIXED: 88px wide, 97px tall (two 46px
+           rows + the 5px gap). Nothing inside .zc-tile can resize them
+           — the tile is an independent sibling block. */
+        #hcc-zones-wrap .zc-col {
+          display: flex; flex-direction: column; gap: 5px;
+          width: 88px; flex: 0 0 88px; height: 97px;
+        }
+        #hcc-zones-wrap .zc-col button {
+          width: 100%; flex: 1 1 0; min-height: 0;
           padding: 2px 6px;
-          min-height: 0;
         }
         .z-temp-grid .zc-tile {
           position: relative;
-          grid-column: 2; grid-row: 1 / 3;
-          width: 100%;
+          height: 97px; min-width: 96px;
           display: flex; flex-direction: column;
           align-items: center; justify-content: flex-start;
           background: #0d0f12; border-radius: 8px;
@@ -1342,8 +1344,6 @@ class HomeClimatePanel extends HTMLElement {
           cursor: pointer; opacity: .7; user-select: none;
           list-style: none;
         }
-        .z-insights summary::before { content: "▸ "; }
-        .z-insights[open] summary::before { content: "▾ "; }
         .z-insights[open] summary { opacity: 1; }
 
         .zone {
@@ -2694,8 +2694,11 @@ class HomeClimatePanel extends HTMLElement {
       : `
               <div class="z-left">
                 <div class="z-temp-grid">
+                <div class="zc-col">
                   <button type="button" class="z-tg" data-zone-action="dec" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">−</button>
-                  <div class="zc-tile">
+                  <button type="button" class="z-tg" data-zone-action="inc" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">+</button>
+                </div>
+                <div class="zc-tile">
                     <div class="zc-tile-temps">
                       <span class="zc-cur" title="Room temperature">${HomeClimatePanel._zcTempParts(z.current_temperature != null ? this._fmt(z.current_temperature) : "--", "zc-cur")}</span><span class="zc-slash">/</span><span class="zc-tgt-wrap" title="Target temperature"><span class="zc-tgt-mirror">${HomeClimatePanel._zcTempParts(z.target_temperature ?? 20, "zc-tgt")}</span><input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
                         data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" /></span>
@@ -2705,7 +2708,7 @@ class HomeClimatePanel extends HTMLElement {
                       ${!manual && z.valve_pct != null ? `<div title="The TRV's opening-degree limit">Valve Opening: ${Math.round(z.valve_pct)}%</div>` : ""}
                     </div>
                   </div>
-                  <button type="button" class="z-tg" data-zone-action="inc" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">+</button>
+                <div class="zc-col">
                   <button type="button" class="z-tg" data-zone-action="schedule"
                     data-zone-name="${this._esc(z.name || "")}"
                     title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">⊙ Schedule</button>
@@ -2713,6 +2716,7 @@ class HomeClimatePanel extends HTMLElement {
                     data-entity="${this._esc(z.entity_id || "")}" data-zone-name="${this._esc(z.name || "")}"
                     title="Measure how fast this room heats up (~15–60 min)">Calibrate</button>
                 </div>
+              </div>
               </div>`;
     const railHtml = `
               <div class="z-rail">
