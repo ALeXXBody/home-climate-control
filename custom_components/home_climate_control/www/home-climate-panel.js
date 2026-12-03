@@ -999,6 +999,29 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .z-ddrow > div {
           min-width: 0;
         }
+        /* Schedule chip lives INSIDE the Mode cell (before the dropdown):
+           the z-ddrow grid keeps its two columns and the card's row
+           structure is untouched — the icon only narrows the select a
+           little within its own cell. */
+        #hcc-zones-wrap .z-mode-row {
+          display: flex;
+          gap: 6px;
+          align-items: center;
+        }
+        #hcc-zones-wrap .z-mode-row .sched-chip {
+          flex: 0 0 30px;
+          width: 30px;
+          min-width: 30px;
+          box-sizing: border-box;
+          padding: 3px 0; font-size: .78rem; height: 24px;
+          text-align: center;
+          white-space: nowrap;
+          background: var(--secondary-background-color, #16181c);
+        }
+        #hcc-zones-wrap .z-mode-row select {
+          flex: 1;
+          min-width: 0;
+        }
         #hcc-zones-wrap .z-ddrow button {
           width: 72px;
           box-sizing: border-box;
@@ -2417,16 +2440,17 @@ class HomeClimatePanel extends HTMLElement {
                 <div class="z-ddcol">
                   <div class="z-ddrow">
                     ${manual ? "<div></div>" : `
-                    <button type="button" class="ghost" data-zone-action="schedule"
-                      data-zone-name="${this._esc(z.name || "")}"
-                      title="Time program for this room. Empty = constant temperature (the room heats at its setpoint all day).">${sched?.active ? `🕒 ${this._esc(sched.label)}` : "🕒 Schedule"}</button>`}
-                    ${manual ? "<div></div>" : `
                     <div>
                       <span class="z-lbl">Mode</span>
-                      <select data-zone-mode data-entity="${this._esc(z.entity_id || "")}">
-                        <option value="heat" ${String(z.hvac_mode) === "heat" ? "selected" : ""}>Heat</option>
-                        <option value="off" ${String(z.hvac_mode) === "off" ? "selected" : ""}>Off</option>
-                      </select>
+                      <div class="z-mode-row">
+                        <button type="button" class="ghost sched-chip" data-zone-action="schedule"
+                          data-zone-name="${this._esc(z.name || "")}"
+                          title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">🕒</button>
+                        <select data-zone-mode data-entity="${this._esc(z.entity_id || "")}">
+                          <option value="heat" ${String(z.hvac_mode) === "heat" ? "selected" : ""}>Heat</option>
+                          <option value="off" ${String(z.hvac_mode) === "off" ? "selected" : ""}>Off</option>
+                        </select>
+                      </div>
                     </div>`}
                     <button type="button" class="ghost" data-zone-action="edit"
                       data-zone-name="${this._esc(z.name || "")}"

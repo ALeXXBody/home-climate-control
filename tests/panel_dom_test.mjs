@@ -930,7 +930,14 @@ if (failures.length) {
   await new Promise((r) => setTimeout(r, 10));
   const btn = el.shadowRoot.querySelector('[data-zone-action="schedule"]');
   check(btn !== null, "room card missing the schedule button");
-  check(btn && btn.textContent.includes("Schedule"), "schedule chip should read Schedule when no program");
+  check(btn && btn.textContent.trim() === "\u{1f552}", "schedule chip must be icon-only (no layout shift)");
+  // the Mode row grid must be untouched: exactly one select in that cell,
+  // and the chip lives inside the same cell, not as a third grid child
+  const modeCell = btn && btn.closest("div");
+  check(modeCell && modeCell.querySelector("select[data-zone-mode]") !== null,
+    "schedule chip must sit inside the Mode cell");
+  check(btn.parentElement.classList.contains("z-mode-row"),
+    "chip must be inside the inline mode row");
   // open the editor
   btn.dispatchEvent(new w.Event("click", { bubbles: true }));
   await new Promise((r) => setTimeout(r, 10));
@@ -964,7 +971,8 @@ if (failures.length) {
   el._render();
   await new Promise((r) => setTimeout(r, 10));
   const chip = el.shadowRoot.querySelector('[data-zone-action="schedule"]');
-  check(chip && chip.textContent.includes("21.5"), "active schedule chip must show the window temp");
+  check(chip && (chip.getAttribute("title") || "").includes("21.5"),
+    "active schedule must surface the window temp in the chip tooltip");
   el._status.systems[0].zones = zones;
   el._render();
 }
