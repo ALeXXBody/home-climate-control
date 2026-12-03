@@ -1265,15 +1265,15 @@ class HomeClimatePanel extends HTMLElement {
            — the tile is an independent sibling block. */
         #hcc-zones-wrap .zc-col {
           display: flex; flex-direction: column; gap: 5px;
-          width: 88px; flex: 0 0 88px; height: 97px;
+          width: 80px; flex: 0 0 80px; height: 81px;
         }
         #hcc-zones-wrap .zc-col button {
           width: 100%; flex: 1 1 0; min-height: 0;
-          padding: 2px 6px;
+          padding: 2px 4px;
         }
         .z-temp-grid .zc-tile {
           position: relative;
-          height: 97px; min-width: 96px;
+          height: 81px; min-width: 96px;
           display: flex; flex-direction: column;
           align-items: center; justify-content: flex-start;
           background: #0d0f12; border-radius: 8px;
@@ -1284,10 +1284,10 @@ class HomeClimatePanel extends HTMLElement {
           gap: 4px; width: 100%;
         }
         #hcc-zones-wrap .zc-cur-int {
-          font-size: 2rem; font-weight: 600; color: #fff; line-height: 1;
+          font-size: 2.2rem; font-weight: 600; color: #fff; line-height: 1;
         }
         #hcc-zones-wrap .zc-cur-dec {
-          font-size: 1rem; font-weight: 600; color: #fff; line-height: 1.2;
+          font-size: 1.1rem; font-weight: 600; color: #fff; line-height: 1.2;
         }
         #hcc-zones-wrap .zc-slash {
           color: var(--secondary-text-color, #999); font-size: 1rem;
@@ -1298,18 +1298,18 @@ class HomeClimatePanel extends HTMLElement {
           display: inline-block; white-space: nowrap;
         }
         #hcc-zones-wrap .zc-tgt-int {
-          font-size: 2rem; font-weight: 600;
+          font-size: 2.2rem; font-weight: 600;
           color: var(--cyan, #00b8d9); line-height: 1;
         }
         #hcc-zones-wrap .zc-tgt-dec {
-          font-size: 1rem; font-weight: 600;
+          font-size: 1.1rem; font-weight: 600;
           color: var(--cyan, #00b8d9); line-height: 1.2;
         }
         #hcc-zones-wrap input.z-bigtemp {
           position: absolute; top: 0; left: 0; width: 100%; height: 100%;
           background: transparent; border: none; padding: 0; margin: 0;
           color: transparent; caret-color: var(--cyan, #00b8d9);
-          font-size: 1.7rem; font-weight: 600; text-align: center;
+          font-size: 2.2rem; font-weight: 600; text-align: center;
         }
         .z-temp-grid .zc-tile-temps {
           display: flex; align-items: center; justify-content: center;
@@ -1341,10 +1341,9 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .controls select { padding: 4px 8px; }
         .z-insights { margin-top: 2px; font-size: .78rem; color: var(--secondary-text-color,#aaa); }
         .z-insights summary {
-          cursor: pointer; opacity: .7; user-select: none;
+          cursor: pointer; user-select: none;
           list-style: none;
         }
-        .z-insights[open] summary { opacity: 1; }
 
         .zone {
           display: grid;
@@ -2711,7 +2710,7 @@ class HomeClimatePanel extends HTMLElement {
                 <div class="zc-col">
                   <button type="button" class="z-tg" data-zone-action="schedule"
                     data-zone-name="${this._esc(z.name || "")}"
-                    title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">⊙ Schedule</button>
+                    title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">Schedule</button>
                   <button type="button" ${cal.active ? "disabled" : ""} data-zone-action="calibrate"
                     data-entity="${this._esc(z.entity_id || "")}" data-zone-name="${this._esc(z.name || "")}"
                     title="Measure how fast this room heats up (~15–60 min)">Calibrate</button>
@@ -2752,7 +2751,7 @@ class HomeClimatePanel extends HTMLElement {
                 </div>
                 <div class="zc-stack">
                   <details class="z-insights zc-ins">
-                    <summary class="ghost" title="Per-room learning state">ℹ️ Insights</summary>
+                    <summary class="ghost" title="Per-room learning state">ⓘ&#xFE0E; Insights</summary>
                     <div class="z-ins-panel">
                       ${!manual && rate ? `warms ${rate} °C/h · ` : ""}
                       ${z.model?.coef ? `AI model: ${(z.model.n ?? 0) >= 1000 ? Math.round((z.model.n ?? 0) / 1000 * 10) / 10 + "k" : Intl.NumberFormat().format((z.model.n ?? 0))} samples · RMSE ${z.model.rmse ?? "?"} °C<br>` : ""}
