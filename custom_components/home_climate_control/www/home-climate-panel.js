@@ -1025,9 +1025,17 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-stack > button,
         #hcc-zones-wrap .zc-stack > details { width: 110px; }
+        #hcc-zones-wrap .zc-stack > details,
+        #hcc-zones-wrap .zc-stack > details > summary {
+          list-style: none;
+        }
+        #hcc-zones-wrap .zc-stack > details > summary::-webkit-details-marker,
+        #hcc-zones-wrap .zc-stack > details > summary::marker {
+          content: ""; display: none;
+        }
         #hcc-zones-wrap .zc-stack > details > summary {
           display: block; text-align: center; white-space: nowrap;
-          padding: 0 12px; list-style: none; cursor: pointer;
+          padding: 0 12px; cursor: pointer;
           font-size: 16px; display: flex;
           align-items: center; justify-content: center;
           height: 37px; box-sizing: border-box;
@@ -1194,9 +1202,17 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-stack > button,
         #hcc-zones-wrap .zc-stack > details { width: 110px; }
+        #hcc-zones-wrap .zc-stack > details,
+        #hcc-zones-wrap .zc-stack > details > summary {
+          list-style: none;
+        }
+        #hcc-zones-wrap .zc-stack > details > summary::-webkit-details-marker,
+        #hcc-zones-wrap .zc-stack > details > summary::marker {
+          content: ""; display: none;
+        }
         #hcc-zones-wrap .zc-stack > details > summary {
           display: block; text-align: center; white-space: nowrap;
-          padding: 0 12px; list-style: none; cursor: pointer;
+          padding: 0 12px; cursor: pointer;
           font-size: 16px; display: flex;
           align-items: center; justify-content: center;
           height: 37px; box-sizing: border-box;
