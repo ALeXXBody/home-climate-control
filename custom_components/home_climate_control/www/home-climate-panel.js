@@ -959,7 +959,18 @@ class HomeClimatePanel extends HTMLElement {
         /* 3-col: info | centered tall thermostat | rail under pill */
         /* ── room card per the 2026-12-03 approved design ─────────── */
         #hcc-zones-wrap .zc-head {
-          display: flex; align-items: center; gap: 6px; min-width: 0;
+          display: flex; align-items: flex-start; gap: 6px; min-width: 0;
+        }
+        #hcc-zones-wrap .zc-ico { margin-top: 0; }
+        #hcc-zones-wrap .zc-name { margin-top: 0; }
+        #hcc-zones-wrap .zc-heat {
+          margin-top: 3px;   /* sits on the upper side of the name text */
+          font-size: 7px; padding: 1px 6px;
+        }
+        #hcc-zones-wrap .zc-window {
+          margin-top: 3px;   /* next to the HEATING pill, same size */
+          font-size: 7px; padding: 1px 6px;
+          border-radius: 999px; letter-spacing: .04em;
         }
         #hcc-zones-wrap .zc-ico {
           width: 30px; height: 34px; flex: 0 0 auto;
@@ -974,7 +985,7 @@ class HomeClimatePanel extends HTMLElement {
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         #hcc-zones-wrap .zc-heat {
-          font-size: 10px; padding: 2px 8px; border-radius: 999px;
+          border-radius: 999px;
           letter-spacing: .04em;
         }
         #hcc-zones-wrap .zc-sub {
@@ -1113,7 +1124,18 @@ class HomeClimatePanel extends HTMLElement {
         @media (max-width: 720px) {
           /* ── room card per the 2026-12-03 approved design ─────────── */
         #hcc-zones-wrap .zc-head {
-          display: flex; align-items: center; gap: 6px; min-width: 0;
+          display: flex; align-items: flex-start; gap: 6px; min-width: 0;
+        }
+        #hcc-zones-wrap .zc-ico { margin-top: 0; }
+        #hcc-zones-wrap .zc-name { margin-top: 0; }
+        #hcc-zones-wrap .zc-heat {
+          margin-top: 3px;   /* sits on the upper side of the name text */
+          font-size: 7px; padding: 1px 6px;
+        }
+        #hcc-zones-wrap .zc-window {
+          margin-top: 3px;   /* next to the HEATING pill, same size */
+          font-size: 7px; padding: 1px 6px;
+          border-radius: 999px; letter-spacing: .04em;
         }
         #hcc-zones-wrap .zc-ico {
           width: 30px; height: 34px; flex: 0 0 auto;
@@ -1128,7 +1150,7 @@ class HomeClimatePanel extends HTMLElement {
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         #hcc-zones-wrap .zc-heat {
-          font-size: 10px; padding: 2px 8px; border-radius: 999px;
+          border-radius: 999px;
           letter-spacing: .04em;
         }
         #hcc-zones-wrap .zc-sub {
@@ -1213,7 +1235,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .z-temp-grid button {
           width: 100%;
           height: 100%;
-          padding: 6px 12px;
+          padding: 2px 6px;
           min-height: 0;
         }
         .z-temp-grid .z-bigtemp {
@@ -1223,7 +1245,7 @@ class HomeClimatePanel extends HTMLElement {
           font-size: 1.45rem; font-weight: 600;
           text-align: center; padding: 4px 8px;
         }
-        .z-temp-grid .z-tg { padding: 6px 14px; }
+        .z-temp-grid .z-tg { padding: 2px 8px; }
         .z-row2 {
           display: flex; gap: 6px; align-items: center;
           margin-top: 8px; flex-wrap: wrap;
@@ -2568,11 +2590,11 @@ class HomeClimatePanel extends HTMLElement {
                   <span class="zc-ico">${this._zcIconHtml(z)}</span>
                   <span class="zc-name">${this._esc(z.name || z.entity_id || "Room")}</span>
                   ${!manual && heat ? '<span class="badge heat zc-heat" title="Boiler is pushing heat to this room now">HEATING</span>' : ""}
+                  ${z.window_open ? '<span class="badge heat zc-window" title="A window or door is open — this room is paused">🪟 OPEN</span>' : ""}
                 </div>
                 <div class="zc-sub">
                   ${!manual ? `demand ${Math.round((z.demand_level || 0) * 100)}% · → ${this._fmt(z.effective_setpoint ?? z.target_temperature)}°C` : `${this._fmt(z.current_temperature)}°C`}
                   ${!manual && z.preheat ? ' · <span class="badge heat" title="Optimal-start catch-up using dead-time + warm rate">pre-heat</span>' : ""}
-                  ${z.window_open ? ' · <span class="badge heat">🪟 open</span>' : ""}
                   ${!manual && health[z.name]?.flag ? ' · <span class="badge heat" title="Demands heat at full flow for a long time without getting warm — check radiator size, bleeding, or TRV">⚠ struggling</span>' : ""}
                   ${!manual && health[z.name]?.block ? ' · <span class="badge heat" title="The room is not warming while its TRV head already reads satisfied — warm air is probably streaming past or onto the TRV. The room won\'t be warm from this valve state." style="cursor:help">TRV satisfied, room cold?</span>' : ""}
                   ${!manual && calHere ? ' · <span class="badge heat">calibrating… keep the room closed</span>' : ""}
