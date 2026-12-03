@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Climate Control — multi-zone heating for Home Assistant</title>
+<meta name="description" content="Home Assistant integration that drives the boiler itself over OpenTherm — weather-compensated, multi-room, gas-minimal. Try it with no hardware in demo mode.">
+<style>
+  :root {
+    --bg:#0B1220; --bg2:#111a2c; --card:#131d31; --line:#233047;
+    --flame:#F59E0B; --flame2:#FFC454; --cool:#38BDF8; --text:#EAF1FA; --dim:#9FB3C8;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font-family:Inter,Manrope,system-ui,-apple-system,sans-serif; line-height:1.6; }
+  a { color:var(--cool); }
+  .wrap { max-width:1060px; margin:0 auto; padding:0 20px; }
+  header { padding:34px 0 8px; }
+  .banner { width:100%; max-width:720px; display:block; margin:0 auto 10px; }
+  .lead { text-align:center; color:var(--dim); font-size:1.06rem; margin:6px auto 18px; max-width:760px; }
+  .lead strong { color:var(--text); }
+  .cta { text-align:center; margin:20px 0 8px; }
+  .btn { display:inline-block; padding:13px 26px; border-radius:999px; font-weight:700;
+    text-decoration:none; font-size:1.02rem; }
+  .btn-ha { background:var(--cool); color:#06263a; }
+  .btn-ha:hover { background:#5ecbfa; }
+  .btn-ghost { border:1px solid var(--line); color:var(--text); margin-left:10px; }
+  .btn-ghost:hover { border-color:var(--cool); }
+  .demo { text-align:center; color:var(--dim); font-size:.92rem; margin:6px 0 26px; }
+  .demo b { color:var(--flame2); }
+  .shot { display:block; width:100%; max-width:900px; margin:26px auto; border-radius:12px;
+    border:1px solid var(--line); }
+  h2 { font-size:1.35rem; margin:40px 0 12px; color:var(--flame2); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; margin:18px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .card h3 { margin:0 0 6px; font-size:1rem; color:var(--text); }
+  .card p { margin:0; color:var(--dim); font-size:.93rem; }
+  table { width:100%; border-collapse:collapse; margin:16px 0; font-size:.95rem; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:600; font-size:.85rem; text-transform:uppercase; letter-spacing:.04em; }
+  td b { color:var(--flame2); }
+  footer { margin:56px 0 30px; padding-top:18px; border-top:1px solid var(--line);
+    color:var(--dim); font-size:.88rem; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <img class="banner" src="img/banner-1280.png" alt="Home Climate Control">
+  <p class="lead"><strong>Multi-zone heating control for Home Assistant</strong> — it drives
+  <strong>the boiler itself</strong> over OpenTherm (not just the TRVs), weather-compensated
+  and tuned to burn the least gas for the comfort you ask.</p>
+  <div class="cta">
+    <a class="btn btn-ha" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=ALeXXBody&amp;repository=home-climate-control&amp;category=integration">✚ Add to Home Assistant</a>
+    <a class="btn btn-ghost" href="https://github.com/ALeXXBody/home-climate-control">GitHub</a>
+  </div>
+  <p class="demo">No hardware yet? <b>Demo mode</b> runs the whole panel, schedules and
+  learning against a simulated house — straight from the Marketplace install.</p>
+</header>
+
+<img class="shot" src="img/panel-rooms.png" alt="Rooms tab — the v1.37 room cards">
+<img class="shot" src="img/panel-home.png" alt="Home tab — live overview and comfort map">
+
+<h2>What it does</h2>
+<div class="grid">
+  <div class="card"><h3>OpenTherm-native boiler control</h3>
+    <p>An ESP32/ESP8266 board (home-climate-system) speaks OpenTherm to the boiler directly — flow temperature, modulation, on/off — no gateway box.</p></div>
+  <div class="card"><h3>Weather-compensated curve</h3>
+    <p>Flow follows the outdoor temperature; the auto-tuner converges the curve on your house.</p></div>
+  <div class="card"><h3>Per-room demand</h3>
+    <p>Only rooms below target call for heat, each with its own TRVs, setpoint, profile, schedule and window sensors.</p></div>
+  <div class="card"><h3>Gas-minimal machinery</h3>
+    <p>Condensing pull-down, auto flow cap, low-load duty cycling, CycleGuard, wind and solar trim — all bounded and honest.</p></div>
+  <div class="card"><h3>Learns your house</h3>
+    <p>Per-room warm-up rates, dead times, learned setbacks and optimal start — shadow-first, promoted only when you say so.</p></div>
+  <div class="card"><h3>Measured, not guessed</h3>
+    <p>Daily gas, cost and heat-demand statistics; the panel's estimate can be calibrated against the real meter.</p></div>
+</div>
+
+<h2>How it compares</h2>
+<p>Two other excellent thermostat integrations are Versatile Thermostat and Better
+Thermostat. They are complementary tools: they <i>drive climate/TRV entities</i>.
+Home Climate Control sits one layer down and <i>drives the boiler</i> that feeds them.</p>
+<table>
+  <tr><th></th><th>Home Climate Control</th><th>Climate/TRV integrations</th></tr>
+  <tr><td>What it drives</td><td><b>The boiler</b> (OpenTherm: flow, modulation, CH)</td><td>HA climate entities / TRVs per room</td></tr>
+  <tr><td>Weather compensation</td><td>Yes — heating curve on outdoor temperature, auto-tuned</td><td>Varies by integration</td></tr>
+  <tr><td>Per-room demand aggregation</td><td>Yes — the boiler serves only rooms that call</td><td>Per-room only</td></tr>
+  <tr><td>Learns the house</td><td>Yes — warm rates, dead time, setbacks</td><td>Varies by integration</td></tr>
+  <tr><td>Built-in gas statistics</td><td>Yes — with meter calibration</td><td>No</td></tr>
+  <tr><td>Demo mode without hardware</td><td>Yes</td><td>Not typical</td></tr>
+  <tr><td>Needs extra hardware</td><td>DIY OpenTherm board (for real control)</td><td>None</td></tr>
+</table>
+<p style="color:var(--dim);font-size:.9rem">Full behaviour documentation:
+<a href="https://github.com/ALeXXBody/home-climate-control/wiki">the wiki</a>.</p>
+
+<h2>Live from the panel</h2>
+<img class="shot" src="img/panel-tour.gif" alt="Panel tour — comfort map to room cards to Insights">
+<img class="shot" src="img/panel-statistics.png" alt="Statistics tab — daily gas and heat demand">
+
+<footer>
+  <p>Home Climate Control · MIT licensed ·
+  <a href="https://github.com/ALeXXBody/home-climate-control">GitHub</a> ·
+  <a href="https://github.com/ALeXXBody/home-climate-control/wiki">Documentation</a> ·
+  <a href="compare.html">Comparison</a> ·
+  <a href="https://buymeacoffee.com/alexxbody">Buy me a coffee</a></p>
+</footer>
+
+</div>
+</body>
+</html>
