@@ -699,6 +699,23 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._preset = preset_mode
         self._preset_source = "user"  # sticky until schedule window changes
         self._preheat_active = False
+        # User-selected profile drives the dial: the profile's absolute
+        # temperature becomes the room's setpoint, and the +/- buttons
+        # fine-tune from there (a nudge off the preset grid drops the
+        # profile to none via _align_preset_to_manual). Schedule- and
+        # occupancy-applied presets deliberately do NOT move the dial —
+        # the setback model keeps the user's base setpoint.
+        temps = getattr(self.coordinator, "preset_temps", None)
+        if not isinstance(temps, dict):
+            temps = DEFAULT_PRESET_TEMPS
+        if preset_mode in ("away", "eco", "comfort", "boost"):
+            try:
+                pt = float(temps[preset_mode])
+                self._target_temp = min(
+                    self._attr_max_temp, max(self._attr_min_temp, pt)
+                )
+            except (KeyError, TypeError, ValueError):
+                pass
         await self._push_setpoint_to_trv(f"preset {preset_mode}")
         self._safe_write_ha_state()
 

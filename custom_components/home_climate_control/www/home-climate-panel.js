@@ -195,6 +195,14 @@ class HomeClimatePanel extends HTMLElement {
       this._onBoardClick(ev); // board/WC controls (no-op when unmatched)
     });
 
+    root.addEventListener("input", (ev) => {
+      const t = ev.target;
+      if (t.classList && t.classList.contains("z-bigtemp")) {
+        // keep the styled mirror in sync while the user types
+        const m = t.parentElement.querySelector(".zc-tgt-mirror");
+        if (m) m.innerHTML = HomeClimatePanel._zcTempParts(t.value, "zc-tgt");
+      }
+    });
     root.addEventListener("keydown", (ev) => {
       if (ev.key !== "Enter") return;
       const t = ev.target;
@@ -1020,7 +1028,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc-stack > details > summary {
           display: block; text-align: center; white-space: nowrap;
           padding: 0 12px; list-style: none; cursor: pointer;
-          font-size: inherit; display: flex;
+          font-size: 16px; display: flex;
           align-items: center; justify-content: center;
           height: 37px; box-sizing: border-box;
         }
@@ -1189,7 +1197,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc-stack > details > summary {
           display: block; text-align: center; white-space: nowrap;
           padding: 0 12px; list-style: none; cursor: pointer;
-          font-size: inherit; display: flex;
+          font-size: 16px; display: flex;
           align-items: center; justify-content: center;
           height: 37px; box-sizing: border-box;
         }
@@ -1247,26 +1255,49 @@ class HomeClimatePanel extends HTMLElement {
         .z-temp-grid .zc-tile {
           position: relative;
           grid-column: 2; grid-row: 1 / 3;
-          width: 100%; min-width: 92px;
-          display: flex; align-items: center; justify-content: center;
+          width: 100%; min-width: 116px;
+          display: flex; flex-direction: column;
+          align-items: center; justify-content: flex-start;
           background: #0d0f12; border-radius: 8px;
+          padding-top: 8px;
+        }
+        #hcc-zones-wrap .zc-tile-temps {
+          display: flex; align-items: baseline; justify-content: center;
+          gap: 4px; width: 100%;
+        }
+        #hcc-zones-wrap .zc-cur-int {
+          font-size: 1.7rem; font-weight: 600; color: #fff; line-height: 1.1;
+        }
+        #hcc-zones-wrap .zc-cur-dec {
+          font-size: 0.85rem; font-weight: 600; color: #fff; line-height: 1.9;
+        }
+        #hcc-zones-wrap .zc-slash {
+          color: var(--secondary-text-color, #999); font-size: 1rem;
+          align-self: center;
+        }
+        #hcc-zones-wrap .zc-tgt-wrap { position: relative; display: inline-block; }
+        #hcc-zones-wrap .zc-tgt-mirror {
+          display: inline-block; white-space: nowrap;
+        }
+        #hcc-zones-wrap .zc-tgt-int {
+          font-size: 1.7rem; font-weight: 600;
+          color: var(--cyan, #00b8d9); line-height: 1.1;
+        }
+        #hcc-zones-wrap .zc-tgt-dec {
+          font-size: 0.85rem; font-weight: 600;
+          color: var(--cyan, #00b8d9); line-height: 1.9;
+        }
+        #hcc-zones-wrap input.z-bigtemp {
+          position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+          background: transparent; border: none; padding: 0; margin: 0;
+          color: transparent; caret-color: var(--cyan, #00b8d9);
+          font-size: 1.7rem; font-weight: 600; text-align: center;
         }
         .z-temp-grid .zc-tile-temps {
           display: flex; align-items: center; justify-content: center;
           gap: 2px; width: 100%;
         }
-        .z-temp-grid .zc-cur {
-          font-size: 1.15rem; font-weight: 600; color: #fff;
-        }
-        .z-temp-grid .zc-slash {
-          color: var(--secondary-text-color, #999); font-size: 1rem;
-        }
-        .z-temp-grid .z-bigtemp {
-          background: transparent; border: none;
-          font-size: 1.15rem; font-weight: 600;
-          text-align: center; padding: 0;
-          color: var(--cyan, #00b8d9); width: 3.2ch; min-width: 3.2ch;
-        }
+
         .z-temp-grid .zc-tile-meta {
           position: absolute; bottom: 5px; left: 4px; right: 4px;
           text-align: center; font-size: 9px; line-height: 12px;
@@ -2548,6 +2579,20 @@ class HomeClimatePanel extends HTMLElement {
   static ZAP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" style="width:100%;height:100%"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></svg>';
   static FLOOR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="width:100%;height:100%"><path d="M3 19.5h18"/><path d="M3 11.5c3-2.2 6 2.2 9 0s6 2.2 9 0" transform="translate(0,-4)"/><path d="M3 15.5c3-2.2 6 2.2 9 0s6 2.2 9 0" transform="translate(0,-4)"/></svg>';
 
+  /* Temperature split for the tile: the integer part renders large, the
+     decimals at half size ("22" + ".2"). */
+  static _zcTempParts(v, cls) {
+    const esc = (x) => String(x == null ? "" : x)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const s = String(v);
+    const dot = s.indexOf(".");
+    const int_ = dot >= 0 ? s.slice(0, dot) : s;
+    const dec = dot >= 0 ? s.slice(dot) : "";
+    return '<span class="' + cls + '-int">' + esc(int_) + '</span>'
+      + '<span class="' + cls + '-dec">' + esc(dec) + '</span>';
+  }
+
   _zcIconHtml(z) {
     const manual = z.heat_control === "manual";
     if (manual || z.heat_control === "valve")
@@ -2613,7 +2658,7 @@ class HomeClimatePanel extends HTMLElement {
                   ${z.window_open ? '<span class="badge heat zc-window" title="A window or door is open — this room is paused">🪟 OPEN</span>' : ""}
                 </div>
                 <div class="zc-sub">
-                  ${!manual ? `→ ${this._fmt(z.target_temperature ?? z.effective_setpoint)}°C` : `${this._fmt(z.current_temperature)}°C`}
+                  ${manual ? `${this._fmt(z.current_temperature)}°C` : ""}
                   ${!manual && z.preheat ? ' · <span class="badge heat" title="Optimal-start catch-up using dead-time + warm rate">pre-heat</span>' : ""}
                   ${!manual && health[z.name]?.flag ? ' · <span class="badge heat" title="Demands heat at full flow for a long time without getting warm — check radiator size, bleeding, or TRV">⚠ struggling</span>' : ""}
                   ${!manual && health[z.name]?.block ? ' · <span class="badge heat" title="The room is not warming while its TRV head already reads satisfied — warm air is probably streaming past or onto the TRV. The room won\'t be warm from this valve state." style="cursor:help">TRV satisfied, room cold?</span>' : ""}
@@ -2636,8 +2681,8 @@ class HomeClimatePanel extends HTMLElement {
                   <button type="button" class="z-tg" data-zone-action="dec" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">−</button>
                   <div class="zc-tile">
                     <div class="zc-tile-temps">
-                      <span class="zc-cur" title="Room temperature">${z.current_temperature != null ? this._fmt(z.current_temperature) : "--"}</span><span class="zc-slash">/</span><input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
-                        data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" title="Target temperature" />
+                      <span class="zc-cur" title="Room temperature">${HomeClimatePanel._zcTempParts(z.current_temperature != null ? this._fmt(z.current_temperature) : "--", "zc-cur")}</span><span class="zc-slash">/</span><span class="zc-tgt-wrap" title="Target temperature"><span class="zc-tgt-mirror">${HomeClimatePanel._zcTempParts(z.target_temperature ?? 20, "zc-tgt")}</span><input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
+                        data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" /></span>
                     </div>
                     <div class="zc-tile-meta">
                       <div title="How hard this room is calling for heat">Heat Demand: ${Math.round((z.demand_level || 0) * 100)}%</div>
@@ -2687,7 +2732,7 @@ class HomeClimatePanel extends HTMLElement {
                 </div>
                 <div class="zc-stack">
                   <details class="z-insights zc-ins">
-                    <summary class="ghost" title="Per-room learning state">☰ Insights</summary>
+                    <summary class="ghost" title="Per-room learning state">ℹ️ Insights</summary>
                     <div class="z-ins-panel">
                       ${!manual && rate ? `warms ${rate} °C/h · ` : ""}
                       ${z.model?.coef ? `AI model: ${(z.model.n ?? 0) >= 1000 ? Math.round((z.model.n ?? 0) / 1000 * 10) / 10 + "k" : Intl.NumberFormat().format((z.model.n ?? 0))} samples · RMSE ${z.model.rmse ?? "?"} °C<br>` : ""}

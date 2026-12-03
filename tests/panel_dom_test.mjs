@@ -428,6 +428,12 @@ el.shadowRoot
   .dispatchEvent(new w.Event("click", { bubbles: true }));
 await new Promise((r) => setTimeout(r, 80));
 check(el._tab === "rooms", "floorplan click did not switch to Rooms tab");
+// profiles drive the dial now: the sub-line carries no "→ target" —
+// the temperature lives in the cluster tile (real / target)
+const subCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
+  .find((c) => c.textContent.includes("Office"));
+check(!subCard.querySelector(".zc-sub").textContent.includes("→"),
+  "sub-line must not duplicate the target (profiles drive the dial)");
 check(!el._fpFocus, "fp focus flag not cleared after render");
 const flashed = el.shadowRoot.querySelector(".fp-flash");
 check(!!flashed && flashed.textContent.includes("Attic"),
