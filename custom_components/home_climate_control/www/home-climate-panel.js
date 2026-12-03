@@ -15,6 +15,8 @@ class HomeClimatePanel extends HTMLElement {
     this._notice = null;
     this._addingRoom = false;
     this._editingZone = null;
+    this._schedulingZone = null;
+    this._scheduleDraft = [];
     this._busy = {};
     this._poll = null;
     this._otaFast = null;
@@ -141,6 +143,7 @@ class HomeClimatePanel extends HTMLElement {
           if (t.classList && t.classList.contains("modal-back")) {
             this._addingRoom = false;
             this._editingZone = null;
+            this._schedulingZone = null;
             this._render();
           }
           return;
@@ -2024,7 +2027,15 @@ class HomeClimatePanel extends HTMLElement {
     // "+ Add room" lives at the top of the Rooms tab, above the first
     // shown floor; add/edit forms open as a popup over the list.
     let modal = "";
-    if (this._editingZone) {
+    if (this._schedulingZone) {
+      const sz = zones.find((zz) => zz.name === this._schedulingZone);
+      if (!sz) {
+        this._schedulingZone = null;   // stale target — drop silently
+      } else {
+        modal = `<div class="modal-back" data-zone-action="modal-close"><div class="modal-card">${this._scheduleFormHtml(sz)}</div></div>`;
+      }
+    }
+    if (!modal && this._editingZone) {
       const ez = zones.find((zz) => zz.name === this._editingZone);
       if (!ez) {
         this._editingZone = null;   // stale edit target — drop silently
@@ -2033,6 +2044,105 @@ class HomeClimatePanel extends HTMLElement {
       }
     }
     return `${this._addRoomHeaderHtml()}${body}${modal}`;
+  }
+
+  _collectScheduleDraft() {
+    // Read the current inputs back into the draft so add/delete re-renders
+    // keep the user's in-progress edits.
+    const r = this.shadowRoot;
+    this._scheduleDraft = this._scheduleDraft.map((seg, i) => {
+      const dayBtns = [...r.querySelectorAll(`[data-zone-action="sched-day"][data-idx="${i}"]`)];
+      return {
+        days: dayBtns.filter((b) => b.classList.contains("a"))
+          .map((b) => parseInt(b.getAttribute("data-day"), 10)),
+        start: r.getElementById(`sched-start-${i}`)?.value || seg.start,
+        end: r.getElementById(`sched-end-${i}`)?.value || seg.end,
+        temp: parseFloat(r.getElementById(`sched-temp-${i}`)?.value) || seg.temp,
+      };
+    });
+  }
+
+  _scheduleFormHtml(z) {
+    const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+    const rows = this._scheduleDraft.map((s, i) => `
+      <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid var(--divider-color,#2a2a2a);padding-top:6px">
+        <div style="display:flex;gap:2px">
+          ${DAYS.map((d, di) => `
+            <button type="button" class="ghost ${s.days.includes(di) ? "a" : ""}" data-zone-action="sched-day" data-idx="${i}" data-day="${di}"
+              title="Toggle ${d}" style="min-width:26px;padding:2px 0;font-size:.72rem">${d}</button>`).join("")}
+        </div>
+        <input type="time" id="sched-start-${i}" value="${this._esc(s.start)}" style="width:88px">
+        <span class="sub">→</span>
+        <input type="time" id="sched-end-${i}" value="${this._esc(s.end)}" style="width:88px">
+        <input type="number" id="sched-temp-${i}" step="0.5" min="5" max="30" value="${s.temp}" style="width:64px"> °C
+        <button type="button" class="ghost" data-zone-action="sched-del" data-idx="${i}" title="Remove this window">✕</button>
+      </div>`).join("");
+    return `
+      <h3 style="margin-top:0">Schedule — ${this._esc(z.name || "")}</h3>
+      <p class="sub" style="margin:4px 0 10px">Windows set the room's target while they run. Outside them the room holds its set temperature. A window past midnight (e.g. 22:00 → 06:00) belongs to its start day. Away / Eco / Boost profiles still override the program when you set them.</p>
+      ${rows || '<p class="sub">No windows — the room heats at its set temperature around the clock.</p>'}
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button type="button" class="ghost" data-zone-action="sched-add">+ Add window</button>
+        <span style="flex:1"></span>
+        <button type="button" class="a" data-zone-action="sched-save" style="padding:8px 18px">Save</button>
+        <button type="button" class="ghost" data-zone-action="sched-cancel">Cancel</button>
+      </div>`;
+  }
+
+  async _saveSchedule() {
+    if (!this._schedulingZone) return;
+    this._collectScheduleDraft();
+    const zone = this._schedulingZone;
+    const draft = this._scheduleDraft;
+    // client-side sanity so the user sees the mistake, not a silent drop
+    for (const s of draft) {
+      if (!s.days.length) {
+        this._error = `A window has no days selected — tick at least one day.`;
+        this._render(); return;
+      }
+      if (s.start === s.end) {
+        this._error = `A window runs ${s.start} → ${s.end}: zero length.`;
+        this._render(); return;
+      }
+      if (!(s.temp >= 5 && s.temp <= 30)) {
+        this._error = `Window temperature must be between 5 and 30 °C.`;
+        this._render(); return;
+      }
+    }
+    // overlap check mirrors the backend (HH:MM compare, midnight wrap)
+    const mins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+    const spans = [];
+    for (const s of draft) {
+      const a = mins(s.start), b = mins(s.end);
+      for (const d of s.days) {
+        if (a < b) spans.push([d, a, b]);
+        else if (a > b) { spans.push([d, a, 1440]); spans.push([d, 0, b]); }
+      }
+    }
+    for (let i = 0; i < spans.length; i++)
+      for (let j = i + 1; j < spans.length; j++) {
+        const [d1, a1, b1] = spans[i], [d2, a2, b2] = spans[j];
+        if (d1 === d2 && a1 < b2 && a2 < b1) {
+          this._error = "Two windows overlap on the same day — adjust the times.";
+          this._render(); return;
+        }
+      }
+    try {
+      await this._hass.callWS({
+        type: "home_climate_control/set_zone_schedule", zone,
+        schedule: draft.map((s) => ({
+          days: [...new Set(s.days)].sort(),
+          start: s.start, end: s.end, temp: Math.round(s.temp * 2) / 2,
+        })),
+      });
+      this._schedulingZone = null;
+      this._scheduleDraft = [];
+      this._flashNotice(`Schedule saved for ${zone}.`);
+    } catch (err) {
+      this._error = err?.message || String(err);
+    }
+    await this._refresh();
+    this._render();
   }
 
   _saveAddRoomForm() {
@@ -2232,6 +2342,26 @@ class HomeClimatePanel extends HTMLElement {
     const ins = insul[z.name];
     const manual = z.heat_control === "manual";
     const calHere = cal.active && cal.zone === z.name;
+    // Schedule chip: live label while a window is in force. The zone's
+    // scheduled temp IS its effective setpoint inside a window, so the
+    // effective target double-checks the program's arithmetic.
+    const sched = (() => {
+      const prog = z.schedule || [];
+      if (manual || !prog.length) return null;
+      const eff = z.effective_setpoint;
+      const inWin = eff != null && z.target_temperature != null &&
+        Math.abs(eff - z.target_temperature) > 0.05;
+      const next = prog
+        .map((s) => s.start)
+        .sort()
+        .find((s) => s > new Date().toTimeString().slice(0, 5));
+      return {
+        active: inWin,
+        label: inWin
+          ? `${Math.round(eff * 2) / 2}°`
+          : (next ? `→${next}` : "Schedule"),
+      };
+    })();
     const infoHtml = `
               <div class="z-info">
                 <div class="zone-title">${this._esc(z.name || z.entity_id || "Room")}</div>
@@ -2286,6 +2416,10 @@ class HomeClimatePanel extends HTMLElement {
               <div class="z-rail">
                 <div class="z-ddcol">
                   <div class="z-ddrow">
+                    ${manual ? "<div></div>" : `
+                    <button type="button" class="ghost" data-zone-action="schedule"
+                      data-zone-name="${this._esc(z.name || "")}"
+                      title="Time program for this room. Empty = constant temperature (the room heats at its setpoint all day).">${sched?.active ? `🕒 ${this._esc(sched.label)}` : "🕒 Schedule"}</button>`}
                     ${manual ? "<div></div>" : `
                     <div>
                       <span class="z-lbl">Mode</span>
@@ -3335,7 +3469,49 @@ class HomeClimatePanel extends HTMLElement {
       // data-zone-action buttons are matched directly).
       this._addingRoom = false;
       this._editingZone = null;
+      this._schedulingZone = null;
       this._render();
+      return;
+    }
+    if (action === "schedule") {
+      const name = el.getAttribute("data-zone-name");
+      const z = (this._status?.systems?.[0]?.zones || []).find(
+        (zz) => zz.name === name);
+      if (!z) return;
+      this._schedulingZone = name;
+      this._scheduleDraft = (z.schedule || []).map((s) => ({
+        days: [...(s.days || [])], start: s.start, end: s.end, temp: s.temp,
+      }));
+      this._render();
+      return;
+    }
+    if (action === "sched-cancel") {
+      this._schedulingZone = null;
+      this._scheduleDraft = [];
+      this._render();
+      return;
+    }
+    if (action === "sched-add") {
+      this._collectScheduleDraft();
+      this._scheduleDraft.push({ days: [0, 1, 2, 3, 4], start: "07:00", end: "22:00", temp: 21 });
+      this._render();
+      return;
+    }
+    if (action === "sched-del") {
+      this._collectScheduleDraft();
+      const i = parseInt(el.getAttribute("data-idx") || "-1", 10);
+      if (i >= 0 && i < this._scheduleDraft.length) this._scheduleDraft.splice(i, 1);
+      this._render();
+      return;
+    }
+    if (action === "sched-day") {
+      // In-place toggle: no re-render, so open <time>/<number> inputs and
+      // their in-progress edits survive untouched.
+      el.classList.toggle("a");
+      return;
+    }
+    if (action === "sched-save") {
+      this._saveSchedule();
       return;
     }
     if (action === "cancel-add") {

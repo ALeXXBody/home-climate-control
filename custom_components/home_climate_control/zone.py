@@ -11,6 +11,7 @@ in the room (and temperature source when no wall sensor is present).
 
 from __future__ import annotations
 
+import datetime
 import logging
 import math
 from typing import Any
@@ -53,6 +54,7 @@ from .const import (
 from .balancing import BalanceMonitor
 from .co2 import Co2Guard
 from .pid import PID
+from .preheat import lead_seconds
 from .solar import SolarGain
 from .window_detect import SlopeWindowDetector
 
@@ -64,6 +66,116 @@ def _as_list(value) -> list[str]:
     if isinstance(value, str):
         return [value]
     return list(value)
+
+
+DAYS_PER_WEEK = 7
+SCHEDULE_TEMP_MIN = 5.0
+SCHEDULE_TEMP_MAX = 30.0
+
+
+def _parse_hhmm(text: Any) -> int | None:
+    """'HH:MM' → minutes since midnight; None when malformed."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split(":")
+    if len(parts) != 2:
+        return None
+    try:
+        h, m = int(parts[0]), int(parts[1])
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        return None
+    return h * 60 + m
+
+
+def validate_zone_schedule(raw: Any) -> list[dict[str, Any]]:
+    """Normalise + validate a room's time program; returns a clean list.
+
+    Accepts None/[]/garbage and returns [] — a malformed program must never
+    crash a control tick (rule 23: the failure mode is 'no schedule', not
+    'no heat'). Each segment: {days: [0-6] (0=Mon), start: 'HH:MM',
+    end: 'HH:MM', temp: °C}. A start after its end wraps midnight (the
+    window belongs to its start day). Overlapping windows on the same day
+    are dropped silently at read time — the save path rejects them loudly.
+    """
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for seg in raw:
+        if not isinstance(seg, dict):
+            continue
+        days = seg.get("days")
+        if not isinstance(days, list):
+            continue
+        try:
+            dayset = sorted({int(d) for d in days if 0 <= int(d) < DAYS_PER_WEEK})
+        except (TypeError, ValueError):
+            continue
+        if not dayset:
+            continue
+        start = _parse_hhmm(seg.get("start"))
+        end = _parse_hhmm(seg.get("end"))
+        if start is None or end is None or start == end:
+            continue
+        try:
+            temp = float(seg.get("temp"))
+        except (TypeError, ValueError):
+            continue
+        if not SCHEDULE_TEMP_MIN <= temp <= SCHEDULE_TEMP_MAX:
+            continue
+        out.append({
+            "days": dayset,
+            "start": f"{start // 60:02d}:{start % 60:02d}",
+            "end": f"{end // 60:02d}:{end % 60:02d}",
+            "temp": round(temp, 1),
+        })
+    return out
+
+
+def schedule_overlaps(schedule: list[dict[str, Any]]) -> bool:
+    """True when any two segments share a day and their ranges overlap.
+
+    Midnight-wrapping windows expand to [start, 1440) ∪ [0, end) before
+    the pairwise check, so 22:00→06:00 correctly collides with 05:00→07:00.
+    """
+    spans: list[tuple[int, int, int]] = []  # (day, from_min, to_min)
+    for seg in schedule:
+        start = _parse_hhmm(seg.get("start"))
+        end = _parse_hhmm(seg.get("end"))
+        if start is None or end is None:
+            return True  # malformed — treat as conflict
+        for day in seg.get("days", []):
+            if start < end:
+                spans.append((day, start, end))
+            elif start > end:
+                spans.append((day, start, 1440))
+                spans.append((day, 0, end))
+    for i, (d1, a1, b1) in enumerate(spans):
+        for d2, a2, b2 in spans[i + 1:]:
+            if d1 == d2 and a1 < b2 and a2 < b1:
+                return True
+    return False
+
+
+def _now_minutes(now: datetime | None = None) -> tuple[int, int]:
+    """Local (minutes-since-midnight, weekday 0=Mon)."""
+    dt = now or datetime.now()
+    return dt.hour * 60 + dt.minute, dt.weekday()
+
+
+def _in_window(seg: dict[str, Any], minutes: int, weekday: int) -> bool:
+    days = seg.get("days") or []
+    start = _parse_hhmm(seg.get("start"))
+    end = _parse_hhmm(seg.get("end"))
+    if start is None or end is None or weekday not in days:
+        return False
+    if start < end:
+        return start <= minutes < end
+    if start > end:   # wraps midnight; belongs to its start day
+        return minutes >= start or minutes < end
+    return False
+
 
 
 class ZoneClimateEntity(ClimateEntity, RestoreEntity):
@@ -116,6 +228,18 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             if control in ("smart", "valve", "manual", HEAT_CONTROL_FLOOR)
             else "smart"
         )
+        # Per-room time program (optional). Absent/empty = constant target
+        # (the room heats at its setpoint around the clock). Segments are
+        # validated at write time (validate_zone_schedule) and re-validated
+        # defensively here — a hand-edited backup must never crash a tick.
+        self.schedule: list[dict[str, Any]] = validate_zone_schedule(
+            zone_cfg.get("schedule")
+        )
+        # Single time source for every schedule decision (evaluation,
+        # optimal start). Tests inject a fixed clock; production uses the
+        # wall clock. Two sources would let the program and its pre-heat
+        # disagree — a bug the tests caught on the first run.
+        self._schedule_clock = None
         # Valve-direct drive state (rate-limit + pin bookkeeping).
         self._valve_last_write: float = 0.0
         # Stuck-valve failover (smart rooms): when the TRV's own loop holds
@@ -179,6 +303,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # an away/eco setback so the room is warm when the recovery window
         # would otherwise already be blown.
         self._preheat_active: bool = False
+        self._schedule_preheat: bool = False
 
         # ── Per-room optional extras ────────────────────────────────────
         self._lux_sensor = zone_cfg.get(CONF_ZONE_LUX_SENSOR) or None
@@ -440,7 +565,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 else ("trv" if self._trv_entity else "none")
             ),
             "effective_setpoint": self.effective_setpoint(),
-            "preheat": bool(self._preheat_active),
+            "preheat": bool(self._preheat_active or self._schedule_preheat),
+            "schedule_preheat": bool(self._schedule_preheat),
+            "schedule": self.schedule,
             "preset_source": self._preset_source,
             # optional per-room sensors
             "solar_gain": self.solar.active,
@@ -665,6 +792,65 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             deficit_c=deficit,
         )
 
+    def scheduled_target(self, now: datetime.datetime | None = None) -> float | None:
+        """Target from this room's own time program, when one applies now.
+
+        None = no program, or no window active at `now` (the room then
+        heats at its plain setpoint). Midnight-wrapping windows count for
+        their start day.
+        """
+        if not self.schedule:
+            return None
+        minutes, weekday = _now_minutes(now or self._schedule_now())
+        for seg in self.schedule:
+            if _in_window(seg, minutes, weekday):
+                try:
+                    return float(seg["temp"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+        return None
+
+    def _schedule_now(self) -> datetime.datetime:
+        return (self._schedule_clock or datetime.datetime.now)()
+
+    def _next_schedule_rise(
+        self, now: datetime.datetime | None = None,
+    ) -> tuple[datetime.datetime, float] | None:
+        """Next program window that raises the temperature above whatever
+        applies now — the optimal-start opportunity. Returns (start, temp).
+        """
+        if not self.schedule:
+            return None
+        current = self.scheduled_target(now)
+        base = current if current is not None else self._target_temp
+        dt = now or self._schedule_now()
+        for _ in range(8):  # examine today + the next week, then give up
+            minutes, weekday = _now_minutes(dt)
+            day_start = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            best: tuple[datetime.datetime, float] | None = None
+            for seg in self.schedule:
+                days = seg.get("days") or []
+                start = _parse_hhmm(seg.get("start"))
+                if start is None or weekday not in days:
+                    continue
+                # Only windows that START later today (or wrap from
+                # yesterday are handled by the day they belong to).
+                if start <= minutes:
+                    continue
+                try:
+                    temp = float(seg["temp"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if temp <= base:
+                    continue
+                cand = (day_start + datetime.timedelta(minutes=start), temp)
+                if best is None or cand[0] < best[0]:
+                    best = cand
+            if best is not None:
+                return best
+            dt = day_start + datetime.timedelta(days=1)
+        return None
+
     def effective_setpoint(self) -> float:
         """Active preset = ABSOLUTE target temperature (user-editable).
 
@@ -699,9 +885,37 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             return target + solar_off
 
         if self._preset in ("comfort", "boost") and self._preset in temps:
+            if self._preset == "boost":
+                return float(temps[self._preset]) + solar_off
+            # comfort = "normal" — an explicit program window wins over the
+            # parked profile, exactly as it wins over the plain target.
+            sched = self.scheduled_target()
+            if sched is not None:
+                return sched + solar_off
             return float(temps[self._preset]) + solar_off
 
-        # "none" — the room's own target
+        # "none" — the room's own target, unless its program says otherwise.
+        now = self._schedule_now()
+        sched = self.scheduled_target(now)
+        if sched is not None:
+            return sched + solar_off
+        # Optimal start for a program rise: inside the lead window before
+        # the next rise, drive to the rise temperature already so the room
+        # is warm on time instead of catching up (same math as the setback
+        # pre-heat: dead time + deficit / warm rate).
+        rise = self._next_schedule_rise(now)
+        if rise is not None and self._current_temp is not None:
+            rise_at, rise_t = rise
+            lead = (rise_at - now).total_seconds()
+            need = lead_seconds(
+                dead_s=self._dead_time_s(),
+                warm_cph=self._warm_rate_cph(),
+                deficit_c=rise_t - self._current_temp,
+            ) if rise_t > self._current_temp else 0.0
+            if 0 <= lead <= max(need, 0.0):
+                self._schedule_preheat = True
+                return rise_t + solar_off
+        self._schedule_preheat = False
         return self._target_temp + solar_off
 
     def _update_preheat(self) -> None:

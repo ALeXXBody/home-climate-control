@@ -147,6 +147,11 @@ def _validate_restored_zones(zones):
         hc_ok = {"smart", "valve", "manual", "floor"}
         hc = str(z.get(CONF_ZONE_HEAT_CONTROL, "smart") or "smart")
         clean[CONF_ZONE_HEAT_CONTROL] = hc if hc in hc_ok else "smart"
+        # Per-room time program: validated segment list, [] when garbage
+        # (a corrupt backup must not crash a tick — same policy as the
+        # live zone, which re-validates defensively on load).
+        from .zone import validate_zone_schedule as _vzs
+        clean["schedule"] = _vzs(z.get("schedule"))
         try:
             clean["floor"] = max(0, min(30, int(z.get("floor", 0) or 0)))
         except (TypeError, ValueError):

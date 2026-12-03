@@ -162,6 +162,7 @@ async def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_firmware_catalog)
     websocket_api.async_register_command(hass, ws_get_ot_log)
     websocket_api.async_register_command(hass, ws_get_debug_log)
+    websocket_api.async_register_command(hass, ws_set_zone_schedule)
     websocket_api.async_register_command(hass, ws_exercise_valve)
     websocket_api.async_register_command(hass, ws_train_now)
     hass.data[key] = True
@@ -2310,6 +2311,68 @@ async def ws_train_now(
         connection.send_result(msg["id"], {"ok": True})
         return
     connection.send_error(msg["id"], "not_found", "no learner")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_zone_schedule",
+        vol.Required("zone"): str,
+        vol.Required("schedule"): list,
+    }
+)
+@websocket_api.async_response
+async def ws_set_zone_schedule(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Set one room's time program (per-room schedule).
+
+    Segments: {days: [0-6] (0=Mon), start: 'HH:MM', end: 'HH:MM', temp: °C}.
+    A start after its end wraps midnight (the window belongs to its start
+    day). Overlapping windows on the same day are rejected — ambiguity in
+    a program is a bug the user would otherwise never see. Empty list
+    clears the program (the room returns to its constant setpoint).
+    Applies through the same options-update + reload path as room edits.
+    """
+    from .zone import validate_zone_schedule, schedule_overlaps
+
+    schedule = validate_zone_schedule(msg["schedule"])
+    if msg["schedule"] and not schedule:
+        connection.send_error(
+            msg["id"], "invalid_schedule",
+            "No valid segment in schedule (need days 0-6, HH:MM start/end, "
+            "temp 5-30)")
+        return
+    if schedule_overlaps(schedule):
+        connection.send_error(
+            msg["id"], "overlapping_schedule",
+            "Two windows overlap on the same day — adjust the times")
+        return
+    entry = _primary_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "No configured system")
+        return
+    zones = list((entry.options or {}).get(CONF_ZONES) or [])
+    idx = next((i for i, z in enumerate(zones)
+                if isinstance(z, dict)
+                and str(z.get(CONF_ZONE_NAME, "")) == msg["zone"]), None)
+    if idx is None:
+        connection.send_error(
+            msg["id"], "not_found", f"Unknown room: {msg['zone']}")
+        return
+    zone = dict(zones[idx])
+    if schedule:
+        zone["schedule"] = schedule
+    else:
+        zone.pop("schedule", None)
+    zones[idx] = zone
+    options = dict(entry.options or {})
+    options[CONF_ZONES] = zones
+    hass.config_entries.async_update_entry(entry, options=options)
+    await hass.config_entries.async_reload(entry.entry_id)
+    connection.send_result(msg["id"], {"ok": True, "schedule": schedule})
 
 
 @websocket_api.require_admin

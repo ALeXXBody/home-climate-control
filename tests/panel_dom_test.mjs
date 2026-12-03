@@ -917,6 +917,58 @@ if (failures.length) {
   check(el._valveCapText(noData) === "\u2014", "missing data shows an em dash, never a bare %");
 }
 
+// -- Gate: per-room schedule (card chip + editor modal + save validation) --
+{
+  const zones = el._status.systems[0].zones;
+  el._status.systems[0].zones = [
+    { name: "Office", heat_control: "smart", trv: "climate.office_trv",
+      hvac_mode: "heat", current_temperature: 21.2, target_temperature: 21.0,
+      effective_setpoint: 21.0, demand_level: 0.2, schedule: [] },
+  ];
+  el._tab = "rooms";
+  el._render();
+  await new Promise((r) => setTimeout(r, 10));
+  const btn = el.shadowRoot.querySelector('[data-zone-action="schedule"]');
+  check(btn !== null, "room card missing the schedule button");
+  check(btn && btn.textContent.includes("Schedule"), "schedule chip should read Schedule when no program");
+  // open the editor
+  btn.dispatchEvent(new w.Event("click", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 10));
+  check(el.shadowRoot.textContent.includes("Schedule — Office"), "schedule modal title missing");
+  check(el.shadowRoot.querySelector('[data-zone-action="sched-add"]') !== null, "schedule modal missing Add window");
+  check(el.shadowRoot.querySelector('[data-zone-action="sched-save"]') !== null, "schedule modal missing Save");
+  // add a window and try to save with the temp input emptied → error, modal stays
+  el.shadowRoot.querySelector('[data-zone-action="sched-add"]')
+    .dispatchEvent(new w.Event("click", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 10));
+  const tempIn = el.shadowRoot.querySelector('[id^="sched-temp-"]');
+  check(tempIn !== null, "schedule window row missing the temp input");
+  tempIn.value = "45";
+  el.shadowRoot.querySelector('[data-zone-action="sched-save"]')
+    .dispatchEvent(new w.Event("click", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 10));
+  check(el.shadowRoot.textContent.includes("between 5 and 30"),
+    "out-of-range temp must be rejected client-side with a visible message");
+  // cancel closes
+  el.shadowRoot.querySelector('[data-zone-action="sched-cancel"]')
+    .dispatchEvent(new w.Event("click", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 10));
+  check(el._schedulingZone === null, "cancel did not close the schedule editor");
+  // card with an active window shows the scheduled temp on the chip
+  el._status.systems[0].zones = [
+    { name: "Office", heat_control: "smart", trv: "climate.office_trv",
+      hvac_mode: "heat", current_temperature: 21.2, target_temperature: 20.0,
+      effective_setpoint: 21.5, demand_level: 0.2,
+      schedule: [{ days: [0], start: "07:00", end: "22:00", temp: 21.5 }] },
+  ];
+  el._render();
+  await new Promise((r) => setTimeout(r, 10));
+  const chip = el.shadowRoot.querySelector('[data-zone-action="schedule"]');
+  check(chip && chip.textContent.includes("21.5"), "active schedule chip must show the window temp");
+  el._status.systems[0].zones = zones;
+  el._render();
+}
+
 if (failures.length) {
   console.error("FAILURES:\n - " + failures.join("\n - "));
   process.exit(1);
