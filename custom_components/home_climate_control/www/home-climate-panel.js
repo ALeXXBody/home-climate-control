@@ -1315,7 +1315,7 @@ class HomeClimatePanel extends HTMLElement {
         }
 
         .z-temp-grid .zc-tile-meta {
-          margin-top: 4px;
+          position: absolute; bottom: 5px; left: 4px; right: 4px;
           text-align: center; font-size: 9px; line-height: 12px;
           color: var(--secondary-text-color, #999); pointer-events: none;
         }
