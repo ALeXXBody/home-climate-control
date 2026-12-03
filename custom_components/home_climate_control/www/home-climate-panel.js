@@ -1240,7 +1240,7 @@ class HomeClimatePanel extends HTMLElement {
         }
         .z-temp-grid {
           display: grid;
-          grid-template-columns: repeat(3, 1fr);
+          grid-template-columns: 88px minmax(96px, auto) 88px;
           grid-template-rows: 46px 46px;
           gap: 5px;
           align-items: stretch;
@@ -1255,21 +1255,21 @@ class HomeClimatePanel extends HTMLElement {
         .z-temp-grid .zc-tile {
           position: relative;
           grid-column: 2; grid-row: 1 / 3;
-          width: 100%; min-width: 116px;
+          width: 100%;
           display: flex; flex-direction: column;
           align-items: center; justify-content: flex-start;
           background: #0d0f12; border-radius: 8px;
-          padding-top: 8px;
+          padding-top: 6px;
         }
         #hcc-zones-wrap .zc-tile-temps {
           display: flex; align-items: baseline; justify-content: center;
           gap: 4px; width: 100%;
         }
         #hcc-zones-wrap .zc-cur-int {
-          font-size: 1.7rem; font-weight: 600; color: #fff; line-height: 1.1;
+          font-size: 2rem; font-weight: 600; color: #fff; line-height: 1;
         }
         #hcc-zones-wrap .zc-cur-dec {
-          font-size: 0.85rem; font-weight: 600; color: #fff; line-height: 1.9;
+          font-size: 1rem; font-weight: 600; color: #fff; line-height: 1.2;
         }
         #hcc-zones-wrap .zc-slash {
           color: var(--secondary-text-color, #999); font-size: 1rem;
@@ -1280,12 +1280,12 @@ class HomeClimatePanel extends HTMLElement {
           display: inline-block; white-space: nowrap;
         }
         #hcc-zones-wrap .zc-tgt-int {
-          font-size: 1.7rem; font-weight: 600;
-          color: var(--cyan, #00b8d9); line-height: 1.1;
+          font-size: 2rem; font-weight: 600;
+          color: var(--cyan, #00b8d9); line-height: 1;
         }
         #hcc-zones-wrap .zc-tgt-dec {
-          font-size: 0.85rem; font-weight: 600;
-          color: var(--cyan, #00b8d9); line-height: 1.9;
+          font-size: 1rem; font-weight: 600;
+          color: var(--cyan, #00b8d9); line-height: 1.2;
         }
         #hcc-zones-wrap input.z-bigtemp {
           position: absolute; top: 0; left: 0; width: 100%; height: 100%;
@@ -1299,7 +1299,7 @@ class HomeClimatePanel extends HTMLElement {
         }
 
         .z-temp-grid .zc-tile-meta {
-          position: absolute; bottom: 5px; left: 4px; right: 4px;
+          margin-top: 4px;
           text-align: center; font-size: 9px; line-height: 12px;
           color: var(--secondary-text-color, #999); pointer-events: none;
         }
