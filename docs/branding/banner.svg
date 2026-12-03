@@ -11,12 +11,6 @@
       <stop offset="0%" stop-color="#1A2230" />
       <stop offset="100%" stop-color="#0B1220" />
     </linearGradient>
-
-    <!-- Flame Soft Glow -->
-    <filter id="flameGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="16" result="blur" />
-      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-    </filter>
   </defs>
 
   
@@ -26,20 +20,28 @@
   <!-- Background Decorative Grid (Subtle) -->
   <path d="M 0 160 L 1280 160 M 0 320 L 1280 320 M 0 480 L 1280 480" stroke="#2A364F" stroke-width="1" stroke-dasharray="8 8" opacity="0.3" />
 
-  <!-- LOGO BADGE TILE (220x220 px) -->
+  <!-- LOGO BADGE TILE (220x220 px) — motif identical to logo.svg:
+       flame inside the house, the ROOFLINE IN FRONT of the flame -->
   <g transform="translate(100, 150)">
     <rect width="220" height="220" rx="44" fill="url(#cardBg)" stroke="#2A364F" stroke-width="2" />
 
-    <!-- Minimal Roofline -->
-    <path d="M 55 100 L 110 56 L 165 100" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- soft glow behind the flame (a plain gradient — renders the same
+         in every rasterizer, no filter-region surprises) -->
+    <radialGradient id="badgeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.5"/>
+      <stop offset="55%" stop-color="#F59E0B" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+    <ellipse cx="110" cy="140" rx="80" ry="68" fill="url(#badgeGlow)"/>
 
-    <!-- Flame with Glow -->
-    <g filter="url(#flameGlow)">
-      <!-- Outer Flame -->
-      <path d="M 110 88 C 110 88, 146 122, 146 146 A 36 36 0 0 1 74 146 C 74 122, 110 88, 110 88 Z" fill="#F59E0B" />
-      <!-- Inner Core Highlight -->
-      <path d="M 110 110 C 110 110, 129 131, 129 146 A 19 19 0 0 1 91 146 C 91 131, 110 110, 110 110 Z" fill="#FFC454" />
+    <!-- flame (behind the roof) — logo.svg paths at badge scale -->
+    <g transform="scale(0.4297)">
+      <path d="M 256 200 C 256 200, 340 280, 340 336 A 84 84 0 0 1 172 336 C 172 280, 256 200, 256 200 Z" fill="#F59E0B"/>
+      <path d="M 256 250 C 256 250, 300 300, 300 336 A 44 44 0 0 1 212 336 C 212 300, 256 250, 256 250 Z" fill="#FFC454"/>
     </g>
+
+    <!-- ROOFLINE — drawn last, so it passes IN FRONT of the flame -->
+    <path d="M 55 99 L 110 55 L 165 99" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 
   <!-- BRANDING TEXT BLOCK -->
