@@ -176,7 +176,15 @@ def install_ha_stubs() -> None:
     class _DeviceInfo(dict):
         def __init__(self, **kw): super().__init__(**kw)
     dr.DeviceInfo = _DeviceInfo
+    dr.async_get = MagicMock(name="dr_async_get")
     helpers.device_registry = dr
+    er_ = _mod("homeassistant.helpers.entity_registry")
+    er_.async_get = MagicMock(name="er_async_get")
+    # Deliberately NOT bound on the helpers package: `from
+    # homeassistant.helpers import entity_registry` then resolves through
+    # sys.modules, so per-test fake registries (test_battery's
+    # monkeypatch.setitem) and async_get patches (test_trv_model) both
+    # land, instead of the attribute shadowing them.
 
     net_helper = _mod("homeassistant.helpers.network")
     net_helper.get_url = lambda hass, *a, **k: (

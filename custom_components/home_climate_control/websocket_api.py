@@ -296,6 +296,11 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                         getattr(zone, "_humidity_sensor", None)
                     ),
                     "temp_sensor": getattr(zone, "temp_sensor_entity", None),
+                    # The TRV's device model (from the HA device registry) —
+                    # the panel uses it to load the model's real product
+                    # photo from zigbee2mqtt.io (dynamic per-device imagery;
+                    # falls back to a generic vector when absent).
+                    "trv_model": _trv_device_model(hass, getattr(zone, "trv_entity", None)),
                     # small battery chips for the room's own hardware
                     "batteries": zone_batteries(
                         hass,
@@ -830,6 +835,34 @@ _OPTION_VIEW_DEFAULTS = {
     "nomod_duty_factor": 0.6,
     "gas_calibration": 1.0,
 }
+
+
+def _trv_device_model(hass: HomeAssistant, trv_entity: str | None) -> str | None:
+    """The device model of a room's TRV, from the HA device registry.
+
+    Zigbee2MQTT publishes the model it pairs with (e.g. "TRVZB"); the
+    panel uses it to load that model's real product photo from
+    zigbee2mqtt.io. Never raises: a registry miss or an unusual setup
+    returns None and the panel falls back to the generic vector icon.
+    """
+    if not trv_entity or not isinstance(trv_entity, str):
+        return None
+    try:
+        from homeassistant.helpers import device_registry as dr
+        from homeassistant.helpers import entity_registry as er
+
+        ent = er.async_get(hass).async_get(trv_entity)
+        if ent is None or not ent.device_id:
+            return None
+        dev = dr.async_get(hass).async_get(ent.device_id)
+        if dev is None:
+            return None
+        for candidate in (getattr(dev, "model_id", None), getattr(dev, "model", None)):
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return None
+    except Exception:  # noqa: BLE001 — imagery is cosmetic, never heat
+        return None
 
 
 def _options_view(opts: dict) -> dict:

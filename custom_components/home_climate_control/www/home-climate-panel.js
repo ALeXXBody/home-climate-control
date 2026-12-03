@@ -957,20 +957,89 @@ class HomeClimatePanel extends HTMLElement {
         .mode-pill.manual { color: #ffb74d; border-color: #ffb74d55; }
 
         /* 3-col: info | centered tall thermostat | rail under pill */
+        /* ── room card per the 2026-12-03 approved design ─────────── */
+        #hcc-zones-wrap .zc-head {
+          display: flex; align-items: center; gap: 6px; min-width: 0;
+        }
+        #hcc-zones-wrap .zc-ico {
+          width: 30px; height: 34px; flex: 0 0 auto;
+          display: flex; align-items: center; justify-content: center;
+        }
+        #hcc-zones-wrap .zc-ico img, #hcc-zones-wrap .zc-ico svg,
+        #hcc-zones-wrap .zc-img, #hcc-zones-wrap .zc-vec svg {
+          width: 100%; height: 100%; object-fit: contain;
+        }
+        #hcc-zones-wrap .zc-name {
+          font-size: 1.55rem; font-weight: 700; line-height: 34px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        #hcc-zones-wrap .zc-heat {
+          font-size: 10px; padding: 2px 8px; border-radius: 999px;
+          letter-spacing: .04em;
+        }
+        #hcc-zones-wrap .zc-sub {
+          font-size: 11px; color: var(--secondary-text-color, #999);
+          margin: 2px 0 6px; display: flex; flex-wrap: wrap; gap: 0 4px;
+          align-items: center;
+        }
+        #hcc-zones-wrap .zc-groups { display: flex; gap: 10px; flex-wrap: wrap; }
+        #hcc-zones-wrap .zc-gcard {
+          border: 1px dashed #333a42; border-radius: 8px;
+          padding: 4px 8px 6px; min-width: 104px;
+        }
+        #hcc-zones-wrap .zc-gcap {
+          display: block; text-align: center; text-transform: uppercase;
+          font-size: 10px; font-weight: 700; letter-spacing: .07em;
+          color: #6d7883; margin-bottom: 4px;
+        }
+        #hcc-zones-wrap .zc-grow {
+          font-size: 9px; color: var(--secondary-text-color, #999);
+          line-height: 16px; white-space: nowrap;
+        }
+        #hcc-zones-wrap .zc-grow.zc-low { color: #ef9a9a; }
+        #hcc-zones-wrap .zc-stack {
+          display: flex; flex-direction: column; gap: 6px;
+          align-items: stretch;
+        }
+        #hcc-zones-wrap .zc-stack > button,
+        #hcc-zones-wrap .zc-stack > details { width: 110px; }
+        #hcc-zones-wrap .zc-ins-btn {
+          list-style: none; cursor: pointer; display: block;
+          padding: 3px 6px; font-size: .78rem; height: 24px;
+          box-sizing: border-box; text-align: center;
+          background: var(--secondary-background-color, #16181c);
+          border: 1px solid var(--cyan, #00b8d9); color: var(--cyan, #00b8d9);
+          border-radius: 8px; white-space: nowrap;
+        }
+        #hcc-zones-wrap .zc-ins-btn::-webkit-details-marker { display: none; }
+        #hcc-zones-wrap .zc-ins { position: relative; }
+        #hcc-zones-wrap .zc-ins .z-ins-panel {
+          position: absolute; top: calc(100% + 4px); right: 0; z-index: 12;
+          width: 300px; background: #101317; border: 1px solid var(--divider-color, #2a2a2a);
+          border-radius: 8px; padding: 8px 10px; font-size: 11px;
+          color: var(--secondary-text-color, #999); line-height: 1.5;
+        }
+        #hcc-zones-wrap .zc-red { border-color: #ef5350; color: #ef5350; }
+        #hcc-zones-wrap .zc-red:hover { background: rgba(239, 83, 80, .12); }
+
         #hcc-zones-wrap .z-main {
           display: grid;
-          grid-template-columns: 1fr auto 1fr;
-          align-items: stretch;
+          grid-template-columns: minmax(280px, 1fr) auto minmax(250px, auto);
+          align-items: center;
           gap: 12px;
-          min-height: 94px;
+          min-height: 0;
           min-width: 0;
         }
         #hcc-zones-wrap .z-info {
           justify-self: start;
-          align-self: center;
+          align-self: stretch;
           min-width: 0;
           max-width: 100%;
           padding-right: 8px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          gap: 8px;
         }
         #hcc-zones-wrap .z-left {
           justify-self: center;
@@ -978,21 +1047,21 @@ class HomeClimatePanel extends HTMLElement {
           display: flex;
           align-items: stretch;
         }
-        /* right rail: mode|edit / profile|delete — under pill, no overlap */
+        /* right area: MODE/PROFILE column | button stack — side by side,
+           vertically centred, as the approved design lays them */
         #hcc-zones-wrap .z-rail {
           justify-self: end;
           align-self: center;
-          width: 200px;
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-          padding-top: 30px; /* clears mode-pill */
+          display: grid;
+          grid-template-columns: auto auto;
+          gap: 8px 20px;
+          align-items: center;
           box-sizing: border-box;
         }
         #hcc-zones-wrap .z-ddcol { display: flex; flex-direction: column; gap: 6px; }
         #hcc-zones-wrap .z-ddrow {
           display: grid;
-          grid-template-columns: 1fr 72px;
+          grid-template-columns: 130px;
           gap: 6px 8px;
           align-items: end;
         }
@@ -1042,7 +1111,72 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .z-insights { max-width: 100%; }
         @media (max-width: 720px) {
-          #hcc-zones-wrap .z-main {
+          /* ── room card per the 2026-12-03 approved design ─────────── */
+        #hcc-zones-wrap .zc-head {
+          display: flex; align-items: center; gap: 6px; min-width: 0;
+        }
+        #hcc-zones-wrap .zc-ico {
+          width: 30px; height: 34px; flex: 0 0 auto;
+          display: flex; align-items: center; justify-content: center;
+        }
+        #hcc-zones-wrap .zc-ico img, #hcc-zones-wrap .zc-ico svg,
+        #hcc-zones-wrap .zc-img, #hcc-zones-wrap .zc-vec svg {
+          width: 100%; height: 100%; object-fit: contain;
+        }
+        #hcc-zones-wrap .zc-name {
+          font-size: 1.55rem; font-weight: 700; line-height: 34px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        #hcc-zones-wrap .zc-heat {
+          font-size: 10px; padding: 2px 8px; border-radius: 999px;
+          letter-spacing: .04em;
+        }
+        #hcc-zones-wrap .zc-sub {
+          font-size: 11px; color: var(--secondary-text-color, #999);
+          margin: 2px 0 6px; display: flex; flex-wrap: wrap; gap: 0 4px;
+          align-items: center;
+        }
+        #hcc-zones-wrap .zc-groups { display: flex; gap: 10px; flex-wrap: wrap; }
+        #hcc-zones-wrap .zc-gcard {
+          border: 1px dashed #333a42; border-radius: 8px;
+          padding: 4px 8px 6px; min-width: 104px;
+        }
+        #hcc-zones-wrap .zc-gcap {
+          display: block; text-align: center; text-transform: uppercase;
+          font-size: 10px; font-weight: 700; letter-spacing: .07em;
+          color: #6d7883; margin-bottom: 4px;
+        }
+        #hcc-zones-wrap .zc-grow {
+          font-size: 9px; color: var(--secondary-text-color, #999);
+          line-height: 16px; white-space: nowrap;
+        }
+        #hcc-zones-wrap .zc-grow.zc-low { color: #ef9a9a; }
+        #hcc-zones-wrap .zc-stack {
+          display: flex; flex-direction: column; gap: 6px;
+          align-items: stretch;
+        }
+        #hcc-zones-wrap .zc-stack > button,
+        #hcc-zones-wrap .zc-stack > details { width: 110px; }
+        #hcc-zones-wrap .zc-ins-btn {
+          list-style: none; cursor: pointer; display: block;
+          padding: 3px 6px; font-size: .78rem; height: 24px;
+          box-sizing: border-box; text-align: center;
+          background: var(--secondary-background-color, #16181c);
+          border: 1px solid var(--cyan, #00b8d9); color: var(--cyan, #00b8d9);
+          border-radius: 8px; white-space: nowrap;
+        }
+        #hcc-zones-wrap .zc-ins-btn::-webkit-details-marker { display: none; }
+        #hcc-zones-wrap .zc-ins { position: relative; }
+        #hcc-zones-wrap .zc-ins .z-ins-panel {
+          position: absolute; top: calc(100% + 4px); right: 0; z-index: 12;
+          width: 300px; background: #101317; border: 1px solid var(--divider-color, #2a2a2a);
+          border-radius: 8px; padding: 8px 10px; font-size: 11px;
+          color: var(--secondary-text-color, #999); line-height: 1.5;
+        }
+        #hcc-zones-wrap .zc-red { border-color: #ef5350; color: #ef5350; }
+        #hcc-zones-wrap .zc-red:hover { background: rgba(239, 83, 80, .12); }
+
+        #hcc-zones-wrap .z-main {
             grid-template-columns: 1fr;
             min-height: 0;
           }
@@ -1798,7 +1932,7 @@ class HomeClimatePanel extends HTMLElement {
   _applyRoomFlash(root) {
     const name = this._fpFlashName;
     if (!name || this._tab !== "rooms") return;
-    for (const el of root.querySelectorAll(".zone-title")) {
+    for (const el of root.querySelectorAll(".zone-title, .zc-name")) {
       if (!el.textContent.includes(name)) continue;
       const card = el.closest(".card") || el;
       if (card.classList.contains("fp-flash")) break; // already animating
@@ -2356,6 +2490,27 @@ class HomeClimatePanel extends HTMLElement {
       .join("");
   }
 
+  /* Card icon: the room's actual TRV photo (Z2M model image), the manual
+     valve photo, or a vector — per heat-control type. Photo misses fall
+     back through hccZcIconError (window scope, reachable by inline
+     onerror from inside the shadow root). */
+  static ZAP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" style="width:100%;height:100%"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></svg>';
+  static FLOOR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="width:100%;height:100%"><path d="M3 19.5h18"/><path d="M3 11.5c3-2.2 6 2.2 9 0s6 2.2 9 0" transform="translate(0,-4)"/><path d="M3 15.5c3-2.2 6 2.2 9 0s6 2.2 9 0" transform="translate(0,-4)"/></svg>';
+
+  _zcIconHtml(z) {
+    const manual = z.heat_control === "manual";
+    if (manual || z.heat_control === "valve")
+      return '<img class="zc-img" src="/home_climate_control_static/mode-valve-manual.png" alt="" data-zcfb="zap" onerror="hccZcIconError(this)">';
+    if (z.heat_control === "floor")
+      return '<span class="zc-vec">' + HomeClimatePanel.FLOOR_SVG + '</span>';
+    const model = z.trv_model;
+    if (model)
+      return '<img class="zc-img" src="https://www.zigbee2mqtt.io/images/devices/'
+        + encodeURIComponent(model) + '.png" alt="" data-zcfb="zap" title="'
+        + this._esc(model) + '" onerror="hccZcIconError(this)">';
+    return '<span class="zc-vec">' + HomeClimatePanel.ZAP_SVG + '</span>';
+  }
+
   _zoneCard(z, ctx) {
     const { compact, cal, rates, dts, health, insul } = ctx;
     const heat =
@@ -2385,33 +2540,44 @@ class HomeClimatePanel extends HTMLElement {
           : (next ? `→${next}` : "Schedule"),
       };
     })();
+    const trvBatt = (z.batteries || []).find((b) => b.kind === "trv");
+    const sensBatt = (z.batteries || []).find((b) => b.kind === "temp");
+    const gRow = (txt, low) =>
+      `<div class="zc-grow${low ? " zc-low" : ""}"${low ? ' title="battery low"' : ""}>${this._esc(txt)}</div>`;
+    const valveRows = [];
+    if (!manual) {
+      if (z.valve_pct != null)
+        valveRows.push(gRow(`Opening: ${Math.round(z.valve_pct)}%`));
+      if (trvBatt && trvBatt.level != null)
+        valveRows.push(gRow(`Battery: ${Math.round(trvBatt.level)}%`, trvBatt.low));
+    }
+    const sensorRows = [];
+    if (z.current_temperature != null)
+      sensorRows.push(gRow(`Temp: ${this._fmt(z.current_temperature)}°C`));
+    if (z.humidity != null)
+      sensorRows.push(gRow(`Humidity: ${Math.round(z.humidity)}%`));
+    if (sensBatt && sensBatt.level != null)
+      sensorRows.push(gRow(`Battery: ${Math.round(sensBatt.level)}%`, sensBatt.low));
+    const valveCard = !manual && valveRows.length ? `
+                <div class="zc-gcard"><span class="zc-gcap">Valve</span>${valveRows.join("")}</div>` : "";
+    const sensorCard = sensorRows.length ? `
+                <div class="zc-gcard"><span class="zc-gcap">Sensor</span>${sensorRows.join("")}</div>` : "";
     const infoHtml = `
               <div class="z-info">
-                <div class="zone-title">${this._esc(z.name || z.entity_id || "Room")}</div>
-                <div class="zone-meta">
-                  ${this._fmt(z.current_temperature)}°C${z.humidity != null ? ` · ${Math.round(z.humidity)}%RH` : ""}${this._batteryChips(z)}${manual ? "" : ` → ${this._fmt(z.effective_setpoint ?? z.target_temperature)}°C`}
-                  ${!manual ? ` · demand ${Math.round((z.demand_level || 0) * 100)}%` : ""}
-                  ${!manual && heat ? ' · <span class="badge heat">heating</span>' : ""}
+                <div class="zc-head">
+                  <span class="zc-ico">${this._zcIconHtml(z)}</span>
+                  <span class="zc-name">${this._esc(z.name || z.entity_id || "Room")}</span>
+                  ${!manual && heat ? '<span class="badge heat zc-heat" title="Boiler is pushing heat to this room now">HEATING</span>' : ""}
+                </div>
+                <div class="zc-sub">
+                  ${!manual ? `demand ${Math.round((z.demand_level || 0) * 100)}% · → ${this._fmt(z.effective_setpoint ?? z.target_temperature)}°C` : `${this._fmt(z.current_temperature)}°C`}
                   ${!manual && z.preheat ? ' · <span class="badge heat" title="Optimal-start catch-up using dead-time + warm rate">pre-heat</span>' : ""}
                   ${z.window_open ? ' · <span class="badge heat">🪟 open</span>' : ""}
                   ${!manual && health[z.name]?.flag ? ' · <span class="badge heat" title="Demands heat at full flow for a long time without getting warm — check radiator size, bleeding, or TRV">⚠ struggling</span>' : ""}
                   ${!manual && health[z.name]?.block ? ' · <span class="badge heat" title="The room is not warming while its TRV head already reads satisfied — warm air is probably streaming past or onto the TRV. The room won\'t be warm from this valve state." style="cursor:help">TRV satisfied, room cold?</span>' : ""}
                   ${!manual && calHere ? ' · <span class="badge heat">calibrating… keep the room closed</span>' : ""}
                 </div>
-                <details class="z-insights">
-                  <summary>insights</summary>
-                  <div class="zone-meta">
-                    ${!manual && rate ? `warms ${rate} °C/h · ` : ""}
-                    ${z.model?.coef ? `AI model: ${(z.model.n ?? 0) >= 1000 ? Math.round((z.model.n ?? 0) / 1000 * 10) / 10 + "k" : Intl.NumberFormat().format((z.model.n ?? 0))} samples · RMSE ${z.model.rmse ?? "?"} °C<br>` : ""}
-                    ${!manual && dt != null ? `responds ~${dt} min · ` : ""}
-                    ${!manual && z.lead_time_s != null && z.lead_time_s > 0 ? `lead ~${Math.round(z.lead_time_s / 60)} min · ` : ""}
-                    ${!manual && ins?.label ? `insulation ${this._esc(ins.label)} (k=${ins.k}) · ` : ""}
-                    temp source: ${z.temp_sensor ? this._esc(z.temp_sensor) : (!manual && z.temp_source === "trv" ? "TRV internal" : "—")}<br>
-                    ${!manual && z.trv ? `TRV: ${this._esc(z.trv)}<br>` : ""}
-                    ${(z.window_sensors || []).length ? `window sensors: ${this._esc((z.window_sensors || []).join(", "))}<br>` : "no window sensors<br>"}
-                    ${z.solar_gain ? `<span style="color:#ffd54f">☀️ solar gain</span> · ` : ""}${z.co2_ppm != null ? `CO₂ ${z.co2_ppm} ppm${z.needs_ventilation ? " ⚠ ventilate" : ""} · ` : ""}${this._valveStateText(z) ? `valve ${this._valveStateText(z)} · ` : ""}${z.radiator_kw_est != null ? `radiator ~${z.radiator_kw_est} kW · ` : ""}${z.balance && z.balance.state !== "learning" && z.balance.state !== "ok" ? `<span style="color:#ef9a9a">balance: ${this._esc(z.balance.state)}${z.balance.suggested_cap_pct ? ` — cap ≈ ${z.balance.suggested_cap_pct}%` : ""}</span>` : ""}
-                  </div>
-                </details>
+                <div class="zc-groups">${valveCard}${sensorCard}</div>
               </div>`;
     if (compact) {
       return `
@@ -2442,19 +2608,11 @@ class HomeClimatePanel extends HTMLElement {
                     ${manual ? "<div></div>" : `
                     <div>
                       <span class="z-lbl">Mode</span>
-                      <div class="z-mode-row">
-                        <button type="button" class="ghost sched-chip" data-zone-action="schedule"
-                          data-zone-name="${this._esc(z.name || "")}"
-                          title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">🕒</button>
-                        <select data-zone-mode data-entity="${this._esc(z.entity_id || "")}">
-                          <option value="heat" ${String(z.hvac_mode) === "heat" ? "selected" : ""}>Heat</option>
-                          <option value="off" ${String(z.hvac_mode) === "off" ? "selected" : ""}>Off</option>
-                        </select>
-                      </div>
+                      <select data-zone-mode data-entity="${this._esc(z.entity_id || "")}" style="width:100%">
+                        <option value="heat" ${String(z.hvac_mode) === "heat" ? "selected" : ""}>Heat</option>
+                        <option value="off" ${String(z.hvac_mode) === "off" ? "selected" : ""}>Off</option>
+                      </select>
                     </div>`}
-                    <button type="button" class="ghost" data-zone-action="edit"
-                      data-zone-name="${this._esc(z.name || "")}"
-                      title="Edit this room's settings">Edit</button>
                   </div>
                   <div class="z-ddrow">
                     ${manual ? "<div></div>" : `
@@ -2473,15 +2631,40 @@ class HomeClimatePanel extends HTMLElement {
                     <button type="button" class="ghost" data-zone-action="exercise-valve"
                       data-zone-name="${this._esc(z.name || "")}"
                       title="Anti-stick sweep (min → max → back), ~2 min, only while idle">Ex. valve</button>` : ""}
-                    <button type="button" class="ghost" data-zone-action="remove"
-                      data-zone-name="${this._esc(z.name || "")}"
-                      title="Remove this room">Delete</button>
                   </div>
+                </div>
+                <div class="zc-stack">
+                  <button type="button" class="ghost" data-zone-action="schedule"
+                    data-zone-name="${this._esc(z.name || "")}"
+                    title="${sched?.active ? `Schedule — holding ${this._esc(sched.label)}` : (sched?.label ? `Schedule — next window ${this._esc(sched.label)}` : "Schedule — time program for this room. Empty = constant temperature.")}">⊙ Schedule</button>
+                  <details class="z-insights zc-ins">
+                    <summary class="zc-ins-btn" title="Per-room learning state">▸ Insights</summary>
+                    <div class="z-ins-panel">
+                      ${!manual && rate ? `warms ${rate} °C/h · ` : ""}
+                      ${z.model?.coef ? `AI model: ${(z.model.n ?? 0) >= 1000 ? Math.round((z.model.n ?? 0) / 1000 * 10) / 10 + "k" : Intl.NumberFormat().format((z.model.n ?? 0))} samples · RMSE ${z.model.rmse ?? "?"} °C<br>` : ""}
+                      ${!manual && dt != null ? `responds ~${dt} min · ` : ""}
+                      ${!manual && z.lead_time_s != null && z.lead_time_s > 0 ? `lead ~${Math.round(z.lead_time_s / 60)} min · ` : ""}
+                      ${!manual && ins?.label ? `insulation ${this._esc(ins.label)} (k=${ins.k}) · ` : ""}
+                      temp source: ${z.temp_sensor ? this._esc(z.temp_sensor) : (!manual && z.temp_source === "trv" ? "TRV internal" : "—")}<br>
+                      ${!manual && z.trv ? `TRV: ${this._esc(z.trv)}<br>` : ""}
+                      ${(z.window_sensors || []).length ? `window sensors: ${this._esc((z.window_sensors || []).join(", "))}<br>` : "no window sensors<br>"}
+                      ${z.solar_gain ? `<span style="color:#ffd54f">☀️ solar gain</span> · ` : ""}${z.co2_ppm != null ? `CO₂ ${z.co2_ppm} ppm${z.needs_ventilation ? " ⚠ ventilate" : ""} · ` : ""}${this._valveStateText(z) ? `valve ${this._valveStateText(z)} · ` : ""}${z.radiator_kw_est != null ? `radiator ~${z.radiator_kw_est} kW · ` : ""}${z.balance && z.balance.state !== "learning" && z.balance.state !== "ok" ? `<span style="color:#ef9a9a">balance: ${this._esc(z.balance.state)}${z.balance.suggested_cap_pct ? ` — cap ≈ ${z.balance.suggested_cap_pct}%` : ""}</span>` : ""}
+                    </div>
+                  </details>
+                  <button type="button" class="ghost" data-zone-action="edit"
+                    data-zone-name="${this._esc(z.name || "")}"
+                    title="Edit this room's settings">✎ Edit</button>
+                  ${z.heat_control === "valve" && z.trv_position_entity ? `
+                  <button type="button" class="ghost" data-zone-action="exercise-valve"
+                    data-zone-name="${this._esc(z.name || "")}"
+                    title="Anti-stick sweep (min → max → back), ~2 min, only while idle">Ex. valve</button>` : ""}
+                  <button type="button" class="ghost zc-red" data-zone-action="remove"
+                    data-zone-name="${this._esc(z.name || "")}"
+                    title="Remove this room">🗑 Delete</button>
                 </div>
               </div>`;
     return `
           <div class="card zone" style="position:relative">
-            <span class="mode-pill ${this._modeLabel(manual, z.heat_control === "valve", z.heat_control === "floor").cls}">${this._modeLabel(manual, z.heat_control === "valve", z.heat_control === "floor").text}</span>
             <div class="z-main">
               ${infoHtml}
               ${tempHtml}
@@ -3969,5 +4152,14 @@ class HomeClimatePanel extends HTMLElement {
 // without the new page. Guarded define: first-registered wins, and an
 // already-registered element can never shadow or crash a module update.
 if (!customElements.get("home-climate-panel")) {
-  customElements.define("home-climate-panel", HomeClimatePanel);
+  window.hccZcIconError = (img) => {
+  if (!img || img.dataset.zcfbDone) return;
+  img.dataset.zcfbDone = "1";
+  const span = document.createElement("span");
+  span.className = "zc-vec";
+  span.innerHTML = HomeClimatePanel.ZAP_SVG;
+  img.replaceWith(span);
+};
+
+customElements.define("home-climate-panel", HomeClimatePanel);
 }

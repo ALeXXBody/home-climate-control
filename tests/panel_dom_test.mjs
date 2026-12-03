@@ -433,27 +433,31 @@ const flashed = el.shadowRoot.querySelector(".fp-flash");
 check(!!flashed && flashed.textContent.includes("Attic"),
   "clicked room card not highlighted on Rooms tab");
 
-// ── Room battery chips: TRV + temperature sensor, small and minimal ──
-const chips = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .batt")];
-check(chips.length === 2,
-  "room card must show one battery chip per room device, got " + chips.length);
-check(chips.some((c) => c.textContent.includes("🔘") && c.textContent.includes("76%")),
-  "TRV battery chip must use the knob icon");
-check(chips.some((c) => c.textContent.includes("🌡") && c.textContent.includes("18%")),
-  "temperature-sensor battery chip must use the thermometer icon");
-check(!chips.some((c) => c.textContent.includes("🔥")),
-  "TRV chip must not use the heating flame as its device icon");
-check(!chips.some((c) => c.textContent.includes("🎛")),
-  "control-knobs emoji reads as a window and must not be used");
-check(chips.some((c) => c.classList.contains("low")),
+// ── Group cards carry the battery/temp readings (approved 2026-12-03) ──
+const officeCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
+  .find((c) => c.textContent.includes("Office"));
+const rows = [...officeCard.querySelectorAll(".zc-grow")];
+check(rows.some((r) => r.textContent.trim() === "Battery: 76%"),
+  "valve card must show the TRV battery row");
+check(rows.some((r) => r.textContent.trim() === "Temp: 18°C"),
+  "sensor card must show the room temp row");
+const lowRow = rows.find((r) => r.textContent.includes("Battery: 18%"));
+check(!!lowRow && lowRow.classList.contains("zc-low"),
   "low battery must be marked");
-check(chips.every((c) => /battery \d+%/.test(c.getAttribute("title") || "")),
-  "battery chip tooltip missing");
-// Rooms without battery data must render no chip at all.
+check(!!lowRow && /battery low/.test(lowRow.getAttribute("title") || ""),
+  "battery row tooltip missing");
+// Rooms without battery data must show no battery row at all.
 const atticCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
   .find((c) => c.textContent.includes("Attic"));
-check(atticCard && !atticCard.querySelector(".batt"),
-  "room without battery data must not render a battery chip");
+check(atticCard && !atticCard.textContent.includes("Battery:"),
+  "room without battery data must not render a battery row");
+// Card head: icon + name + heating pill per the approved design
+check(officeCard.querySelector(".zc-ico") !== null, "room card missing the mode icon");
+check(officeCard.querySelector(".zc-name") !== null, "room card missing the name element");
+check(officeCard.querySelector(".zc-heat") !== null, "heating room missing the HEATING pill");
+const icoHtml = officeCard.querySelector(".zc-ico").innerHTML;
+check(icoHtml.includes("<img") || icoHtml.includes("<svg"),
+  "smart rooms must carry the Z2M photo <img> (falls back to the vector)");
 
 
 // ── OpenTherm console gates (Device tab) ─────────────────────────────
@@ -930,14 +934,13 @@ if (failures.length) {
   await new Promise((r) => setTimeout(r, 10));
   const btn = el.shadowRoot.querySelector('[data-zone-action="schedule"]');
   check(btn !== null, "room card missing the schedule button");
-  check(btn && btn.textContent.trim() === "\u{1f552}", "schedule chip must be icon-only (no layout shift)");
-  // the Mode row grid must be untouched: exactly one select in that cell,
-  // and the chip lives inside the same cell, not as a third grid child
-  const modeCell = btn && btn.closest("div");
-  check(modeCell && modeCell.querySelector("select[data-zone-mode]") !== null,
-    "schedule chip must sit inside the Mode cell");
-  check(btn.parentElement.classList.contains("z-mode-row"),
-    "chip must be inside the inline mode row");
+  // the schedule affordance lives in the right-rail stack (approved design);
+  // the Mode cell carries only its dropdown — no chip in the head
+  check(btn && btn.textContent.includes("Schedule"),
+    "schedule button must be the labelled rail button");
+  const zoneCard = btn.closest(".card.zone");
+  check(zoneCard && !zoneCard.querySelector(".sched-chip"),
+    "the old mode-row schedule chip must be gone (superseded by the rail)");
   // open the editor
   btn.dispatchEvent(new w.Event("click", { bubbles: true }));
   await new Promise((r) => setTimeout(r, 10));
