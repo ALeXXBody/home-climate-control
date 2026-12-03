@@ -1054,9 +1054,9 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .z-left {
           justify-self: center;
-          align-self: stretch;
+          align-self: center;
           display: flex;
-          align-items: stretch;
+          align-items: center;
         }
         /* right area: MODE/PROFILE column | button stack — side by side,
            vertically centred, as the approved design lays them */
@@ -1225,11 +1225,9 @@ class HomeClimatePanel extends HTMLElement {
         .z-temp-grid {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
-          grid-template-rows: 1fr 1fr;
+          grid-template-rows: 46px 46px;
           gap: 5px;
           align-items: stretch;
-          height: 100%;
-          min-height: 94px;
           width: fit-content;
         }
         #hcc-zones-wrap .z-temp-grid button {
