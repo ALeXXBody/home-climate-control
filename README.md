@@ -61,8 +61,12 @@ Live data, captured from the sidebar app (v1.37.2).
 
 - **Weather-compensated heating curve** — flow follows the outdoor temperature;
   the lowest workable curve wins
-- **Outdoor source priority** — boiler outdoor sensor → HA sensor or weather
-  entity → last known boiler reading
+- **Outdoor source priority** — boiler outdoor sensor → 1-Wire probe on the
+  board → HA sensor or weather entity → last known boiler reading
+- **Board temperature probes** — 1-Wire DS18B20 sensors on the HCS board with
+  roles: **outdoor** feeds the curve, **CH return** feeds the condensing
+  pull-down and auto flow cap, and any **custom** probe is published straight
+  to MQTT for your own automations
 - **Auto-tuned curve** — the coefficient converges on your house, bounded and
   backed off when it rails
 - **PID flow boost** with anti-windup when rooms lag
