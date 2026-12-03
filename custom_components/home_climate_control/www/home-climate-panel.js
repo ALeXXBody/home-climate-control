@@ -1243,12 +1243,21 @@ class HomeClimatePanel extends HTMLElement {
           display: flex; align-items: center; justify-content: center;
           background: #0d0f12; border-radius: 8px;
         }
+        .z-temp-grid .zc-tile-temps {
+          display: flex; align-items: center; justify-content: center;
+          gap: 2px; width: 100%;
+        }
+        .z-temp-grid .zc-cur {
+          font-size: 1.15rem; font-weight: 600; color: #fff;
+        }
+        .z-temp-grid .zc-slash {
+          color: var(--secondary-text-color, #999); font-size: 1rem;
+        }
         .z-temp-grid .z-bigtemp {
-          width: 100%; height: 100%;
           background: transparent; border: none;
-          font-size: 1.45rem; font-weight: 600;
-          text-align: center; padding: 4px 8px 18px;
-          color: inherit;
+          font-size: 1.15rem; font-weight: 600;
+          text-align: center; padding: 0;
+          color: var(--cyan, #00b8d9); width: 3.2ch; min-width: 3.2ch;
         }
         .z-temp-grid .zc-tile-demand {
           position: absolute; bottom: 6px; left: 4px; right: 4px;
@@ -2584,8 +2593,6 @@ class HomeClimatePanel extends HTMLElement {
         valveRows.push(gRow(`Battery: ${Math.round(trvBatt.level)}%`, trvBatt.low));
     }
     const sensorRows = [];
-    if (z.current_temperature != null)
-      sensorRows.push(gRow(`Temp: ${this._fmt(z.current_temperature)}°C`));
     if (z.humidity != null)
       sensorRows.push(gRow(`Humidity: ${Math.round(z.humidity)}%`));
     if (sensBatt && sensBatt.level != null)
@@ -2625,8 +2632,10 @@ class HomeClimatePanel extends HTMLElement {
                 <div class="z-temp-grid">
                   <button type="button" class="z-tg" data-zone-action="dec" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">−</button>
                   <div class="zc-tile">
-                    <input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
-                      data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" />
+                    <div class="zc-tile-temps">
+                      <span class="zc-cur" title="Room temperature">${z.current_temperature != null ? this._fmt(z.current_temperature) : "--"}</span><span class="zc-slash">/</span><input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
+                        data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" title="Target temperature" />
+                    </div>
                     <div class="zc-tile-demand" title="How hard this room is calling for heat">demand ${Math.round((z.demand_level || 0) * 100)}%</div>
                   </div>
                   <button type="button" class="z-tg" data-zone-action="inc" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">+</button>

@@ -439,8 +439,14 @@ const officeCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
 const rows = [...officeCard.querySelectorAll(".zc-grow")];
 check(rows.some((r) => r.textContent.trim() === "Battery: 76%"),
   "valve card must show the TRV battery row");
-check(rows.some((r) => r.textContent.trim() === "Temp: 18°C"),
-  "sensor card must show the room temp row");
+// the tile carries real / target — the Sensor card no longer repeats temp
+const tile = officeCard.querySelector(".zc-tile");
+check(tile && tile.querySelector(".zc-cur") !== null
+  && tile.querySelector(".zc-cur").textContent.trim() === "18",
+  "tile must show the real room temperature");
+check(tile && tile.querySelector(".z-bigtemp") !== null
+  && tile.querySelector(".z-bigtemp").value === "20",
+  "tile must show the editable target");
 const lowRow = rows.find((r) => r.textContent.includes("Battery: 18%"));
 check(!!lowRow && lowRow.classList.contains("zc-low"),
   "low battery must be marked");
