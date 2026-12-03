@@ -4,12 +4,22 @@
 
 # Home Climate Control
 
-**Multi-zone heating control for Home Assistant** — weather-compensated,
-OpenTherm-native, and gentle on the gas bill.
+**Multi-zone heating control for Home Assistant** — drives the **boiler itself**
+over OpenTherm (not just the TRVs), weather-compensated and tuned to burn the
+least gas for the comfort you ask.
+
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=ALeXXBody&amp;repository=home-climate-control&amp;category=integration">
+    <img src="https://img.shields.io/badge/%E2%9C%9A%20Add%20to%20Home%20Assistant-41BDF5.svg?style=for-the-badge" alt="Add to Home Assistant">
+  </a>
+</p>
 
 ![Marketplace](https://img.shields.io/badge/HA-Marketplace-41BDF5.svg)
 ![HA min version](https://img.shields.io/badge/HA-2026.10%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
+
+**No hardware yet? Try it in Demo mode** — the full panel, schedules and
+learning run against a simulated house, straight from the Marketplace install.
 
 Companion hardware + firmware: **[home-climate-system](https://github.com/ALeXXBody/home-climate-system)**
 — an ESP32/ESP8266 board that speaks OpenTherm to the boiler directly, so no
@@ -18,8 +28,8 @@ extra gateway box is needed.
 | | |
 |---|---|
 | **Repo** | https://github.com/ALeXXBody/home-climate-control |
-| **Current version** | **v1.32.0** |
-| **Companion firmware** | [HCS v1.5.32](https://github.com/ALeXXBody/home-climate-system/releases/tag/v1.5.32) |
+| **Current version** | **v1.37.2** |
+| **Companion firmware** | [HCS v1.5.37](https://github.com/ALeXXBody/home-climate-system/releases/tag/v1.5.37) |
 | **Minimum Home Assistant** | 2026.10 (Marketplace install: 2026.11+) |
 | **Domain** | `home_climate_control` |
 | **License** | MIT |
@@ -36,12 +46,14 @@ room, schedule and learning rule; the board only speaks OpenTherm.
 
 ## Screenshots
 
-| | |
-|---|---|
-| ![Home tab](docs/screenshots/panel-home.png) | ![Rooms tab](docs/screenshots/panel-rooms.png) |
-| ![Device tab](docs/screenshots/panel-devices.png) | ![Diagnostics tab](docs/screenshots/panel-diagnostics.png) |
+| | | |
+|---|---|---|
+| ![Home tab](docs/screenshots/panel-home.png) | ![Rooms tab](docs/screenshots/panel-rooms.png) | ![Statistics tab](docs/screenshots/panel-statistics.png) |
+| ![Device tab](docs/screenshots/panel-device.png) | ![Settings tab](docs/screenshots/panel-settings.png) | ![Diagnostics tab](docs/screenshots/panel-diagnostics.png) |
 
-Live data, captured from the sidebar app.
+![Panel tour](docs/screenshots/panel-tour.gif)
+
+Live data, captured from the sidebar app (v1.37.2).
 
 ## Features
 
@@ -186,7 +198,7 @@ are newer than the running code.
 ## Status
 
 - Backends: demo · native HCS (HTTP portal + MQTT)
-- Tests: `pytest` in this repo — 622 tests across 75 test modules
+- Tests: `pytest` in this repo — 677 tests across 83 test modules
 - Tested hardware: Viessmann Vitodens 100-W B1KF, DIYLess Master/Slave OT
   shields, LOLIN C3 mini v2.1, ESP8266 D1 mini, LOLIN S2 mini
 
