@@ -26,7 +26,6 @@
       <rect width="342" height="46" rx="12" fill="none" stroke="#F59E0B" stroke-width="2.5"/>
       <text x="17" y="32" font-family="DejaVu Sans, Verdana, sans-serif" font-weight="700" font-size="24" fill="#F59E0B">Home Assistant · HACS</text>
     </g>
-    <text x="3" y="188" font-family="DejaVu Sans, Verdana, sans-serif" font-size="24" fill="#9FB3C8">HCC integration + HCS board — one system</text>
   </g>
 
   <!-- house badge (roof in front of the flame), fully inside the canvas -->
