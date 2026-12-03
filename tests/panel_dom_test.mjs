@@ -437,9 +437,9 @@ check(!!flashed && flashed.textContent.includes("Attic"),
 const officeCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
   .find((c) => c.textContent.includes("Office"));
 const rows = [...officeCard.querySelectorAll(".zc-grow")];
-check(rows.some((r) => r.textContent.trim() === "Battery: 76%"),
-  "valve card must show the TRV battery row");
-// the tile carries real / target — the Sensor card no longer repeats temp
+check(rows.some((r) => r.textContent.trim() === "Valve Battery: 76%"),
+  "the info stack must show the valve battery row");
+// the tile carries real / target, Heat Demand and Valve Opening
 const tile = officeCard.querySelector(".zc-tile");
 check(tile && tile.querySelector(".zc-cur") !== null
   && tile.querySelector(".zc-cur").textContent.trim() === "18",
@@ -447,7 +447,7 @@ check(tile && tile.querySelector(".zc-cur") !== null
 check(tile && tile.querySelector(".z-bigtemp") !== null
   && tile.querySelector(".z-bigtemp").value === "20",
   "tile must show the editable target");
-const lowRow = rows.find((r) => r.textContent.includes("Battery: 18%"));
+const lowRow = rows.find((r) => r.textContent.includes("Sensor Battery: 18%"));
 check(!!lowRow && lowRow.classList.contains("zc-low"),
   "low battery must be marked");
 check(!!lowRow && /battery low/.test(lowRow.getAttribute("title") || ""),
@@ -464,6 +464,11 @@ check(officeCard.querySelector(".zc-heat") !== null, "heating room missing the H
 const icoHtml = officeCard.querySelector(".zc-ico").innerHTML;
 check(icoHtml.includes("<img") || icoHtml.includes("<svg"),
   "smart rooms must carry the Z2M photo <img> (falls back to the vector)");
+const tileMeta = (tile.querySelector(".zc-tile-meta") || {textContent: ""}).textContent;
+check(tileMeta.includes("Heat Demand: 40%"), "tile must show Heat Demand");
+// the floorplan fixture has no opening entity: no Valve Opening row
+check(!tileMeta.includes("Valve Opening"),
+  "no Valve Opening row when the room has no opening entity");
 
 
 // ── OpenTherm console gates (Device tab) ─────────────────────────────

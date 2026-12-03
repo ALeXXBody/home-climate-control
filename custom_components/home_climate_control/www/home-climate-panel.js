@@ -1003,9 +1003,12 @@ class HomeClimatePanel extends HTMLElement {
           font-size: 10px; font-weight: 700; letter-spacing: .07em;
           color: #6d7883; margin-bottom: 4px;
         }
+        #hcc-zones-wrap .zc-info-rows {
+          display: flex; flex-direction: column; gap: 2px;
+        }
         #hcc-zones-wrap .zc-grow {
           font-size: 9px; color: var(--secondary-text-color, #999);
-          line-height: 16px; white-space: nowrap;
+          line-height: 14px; white-space: nowrap;
         }
         #hcc-zones-wrap .zc-grow.zc-low { color: #ef9a9a; }
         #hcc-zones-wrap .zc-stack {
@@ -1014,15 +1017,16 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-stack > button,
         #hcc-zones-wrap .zc-stack > details { width: 110px; }
-        #hcc-zones-wrap .zc-ins-btn {
-          list-style: none; cursor: pointer; display: block;
-          padding: 3px 6px; font-size: .78rem; height: 24px;
-          box-sizing: border-box; text-align: center;
-          background: var(--secondary-background-color, #16181c);
-          border: 1px solid var(--cyan, #00b8d9); color: var(--cyan, #00b8d9);
-          border-radius: 8px; white-space: nowrap;
+        #hcc-zones-wrap .zc-stack > details > summary {
+          display: block; text-align: center; white-space: nowrap;
+          padding: 0 12px; list-style: none; cursor: pointer;
+          font-size: inherit; display: flex;
+          align-items: center; justify-content: center;
+          height: 37px; box-sizing: border-box;
         }
-        #hcc-zones-wrap .zc-ins-btn::-webkit-details-marker { display: none; }
+        #hcc-zones-wrap .zc-stack > details > summary::-webkit-details-marker {
+          display: none;
+        }
         #hcc-zones-wrap .zc-ins { position: relative; }
         #hcc-zones-wrap .zc-ins .z-ins-panel {
           position: absolute; top: calc(100% + 4px); right: 0; z-index: 12;
@@ -1168,9 +1172,12 @@ class HomeClimatePanel extends HTMLElement {
           font-size: 10px; font-weight: 700; letter-spacing: .07em;
           color: #6d7883; margin-bottom: 4px;
         }
+        #hcc-zones-wrap .zc-info-rows {
+          display: flex; flex-direction: column; gap: 2px;
+        }
         #hcc-zones-wrap .zc-grow {
           font-size: 9px; color: var(--secondary-text-color, #999);
-          line-height: 16px; white-space: nowrap;
+          line-height: 14px; white-space: nowrap;
         }
         #hcc-zones-wrap .zc-grow.zc-low { color: #ef9a9a; }
         #hcc-zones-wrap .zc-stack {
@@ -1179,15 +1186,16 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-stack > button,
         #hcc-zones-wrap .zc-stack > details { width: 110px; }
-        #hcc-zones-wrap .zc-ins-btn {
-          list-style: none; cursor: pointer; display: block;
-          padding: 3px 6px; font-size: .78rem; height: 24px;
-          box-sizing: border-box; text-align: center;
-          background: var(--secondary-background-color, #16181c);
-          border: 1px solid var(--cyan, #00b8d9); color: var(--cyan, #00b8d9);
-          border-radius: 8px; white-space: nowrap;
+        #hcc-zones-wrap .zc-stack > details > summary {
+          display: block; text-align: center; white-space: nowrap;
+          padding: 0 12px; list-style: none; cursor: pointer;
+          font-size: inherit; display: flex;
+          align-items: center; justify-content: center;
+          height: 37px; box-sizing: border-box;
         }
-        #hcc-zones-wrap .zc-ins-btn::-webkit-details-marker { display: none; }
+        #hcc-zones-wrap .zc-stack > details > summary::-webkit-details-marker {
+          display: none;
+        }
         #hcc-zones-wrap .zc-ins { position: relative; }
         #hcc-zones-wrap .zc-ins .z-ins-panel {
           position: absolute; top: calc(100% + 4px); right: 0; z-index: 12;
@@ -1259,9 +1267,9 @@ class HomeClimatePanel extends HTMLElement {
           text-align: center; padding: 0;
           color: var(--cyan, #00b8d9); width: 3.2ch; min-width: 3.2ch;
         }
-        .z-temp-grid .zc-tile-demand {
-          position: absolute; bottom: 6px; left: 4px; right: 4px;
-          text-align: center; font-size: 9px;
+        .z-temp-grid .zc-tile-meta {
+          position: absolute; bottom: 5px; left: 4px; right: 4px;
+          text-align: center; font-size: 9px; line-height: 12px;
           color: var(--secondary-text-color, #999); pointer-events: none;
         }
         .z-temp-grid .z-tg { padding: 2px 8px; }
@@ -1331,11 +1339,13 @@ class HomeClimatePanel extends HTMLElement {
           border: none;
           font-weight: 500;
         }
-        button.ghost {
+        button.ghost,
+        summary.ghost {
           background: transparent;
           color: var(--primary-color, #03a9f4);
           border: 1px solid var(--primary-color, #03a9f4);
         }
+        summary.ghost { border-radius: 8px; }
         button:disabled { opacity: 0.5; cursor: default; }
         .row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
         .row label { flex: 0 0 130px; font-size: 0.9rem; }
@@ -2585,22 +2595,15 @@ class HomeClimatePanel extends HTMLElement {
     const sensBatt = (z.batteries || []).find((b) => b.kind === "temp");
     const gRow = (txt, low) =>
       `<div class="zc-grow${low ? " zc-low" : ""}"${low ? ' title="battery low"' : ""}>${this._esc(txt)}</div>`;
-    const valveRows = [];
-    if (!manual) {
-      if (z.valve_pct != null)
-        valveRows.push(gRow(`Opening: ${Math.round(z.valve_pct)}%`));
-      if (trvBatt && trvBatt.level != null)
-        valveRows.push(gRow(`Battery: ${Math.round(trvBatt.level)}%`, trvBatt.low));
-    }
-    const sensorRows = [];
+    const infoRows = [];
     if (z.humidity != null)
-      sensorRows.push(gRow(`Humidity: ${Math.round(z.humidity)}%`));
+      infoRows.push(gRow(`Humidity: ${Math.round(z.humidity)}%`));
     if (sensBatt && sensBatt.level != null)
-      sensorRows.push(gRow(`Battery: ${Math.round(sensBatt.level)}%`, sensBatt.low));
-    const valveCard = !manual && valveRows.length ? `
-                <div class="zc-gcard"><span class="zc-gcap">Valve</span>${valveRows.join("")}</div>` : "";
-    const sensorCard = sensorRows.length ? `
-                <div class="zc-gcard"><span class="zc-gcap">Sensor</span>${sensorRows.join("")}</div>` : "";
+      infoRows.push(gRow(`Sensor Battery: ${Math.round(sensBatt.level)}%`, sensBatt.low));
+    if (!manual && trvBatt && trvBatt.level != null)
+      infoRows.push(gRow(`Valve Battery: ${Math.round(trvBatt.level)}%`, trvBatt.low));
+    const infoRowsHtml = infoRows.length
+      ? `<div class="zc-info-rows">${infoRows.join("")}</div>` : "";
     const infoHtml = `
               <div class="z-info">
                 <div class="zc-head">
@@ -2616,7 +2619,7 @@ class HomeClimatePanel extends HTMLElement {
                   ${!manual && health[z.name]?.block ? ' · <span class="badge heat" title="The room is not warming while its TRV head already reads satisfied — warm air is probably streaming past or onto the TRV. The room won\'t be warm from this valve state." style="cursor:help">TRV satisfied, room cold?</span>' : ""}
                   ${!manual && calHere ? ' · <span class="badge heat">calibrating… keep the room closed</span>' : ""}
                 </div>
-                <div class="zc-groups">${valveCard}${sensorCard}</div>
+                ${infoRowsHtml}
               </div>`;
     if (compact) {
       return `
@@ -2636,7 +2639,10 @@ class HomeClimatePanel extends HTMLElement {
                       <span class="zc-cur" title="Room temperature">${z.current_temperature != null ? this._fmt(z.current_temperature) : "--"}</span><span class="zc-slash">/</span><input type="number" step="0.5" min="5" max="30" value="${z.target_temperature ?? 20}"
                         data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" title="Target temperature" />
                     </div>
-                    <div class="zc-tile-demand" title="How hard this room is calling for heat">demand ${Math.round((z.demand_level || 0) * 100)}%</div>
+                    <div class="zc-tile-meta">
+                      <div title="How hard this room is calling for heat">Heat Demand: ${Math.round((z.demand_level || 0) * 100)}%</div>
+                      ${!manual && z.valve_pct != null ? `<div title="The TRV's opening-degree limit">Valve Opening: ${Math.round(z.valve_pct)}%</div>` : ""}
+                    </div>
                   </div>
                   <button type="button" class="z-tg" data-zone-action="inc" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">+</button>
                   <button type="button" class="z-tg" data-zone-action="schedule"
@@ -2681,7 +2687,7 @@ class HomeClimatePanel extends HTMLElement {
                 </div>
                 <div class="zc-stack">
                   <details class="z-insights zc-ins">
-                    <summary class="zc-ins-btn" title="Per-room learning state">▸ Insights</summary>
+                    <summary class="ghost" title="Per-room learning state">☰ Insights</summary>
                     <div class="z-ins-panel">
                       ${!manual && rate ? `warms ${rate} °C/h · ` : ""}
                       ${z.model?.coef ? `AI model: ${(z.model.n ?? 0) >= 1000 ? Math.round((z.model.n ?? 0) / 1000 * 10) / 10 + "k" : Intl.NumberFormat().format((z.model.n ?? 0))} samples · RMSE ${z.model.rmse ?? "?"} °C<br>` : ""}
