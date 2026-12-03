@@ -501,6 +501,7 @@ Marketplace listing card.
 | 2026-08-23 | **v1.0.10** | `brand/logo` normalised to 1× ≤ 256, 2× = 512 |
 | 2026-08-23 | **v1.0.14** | Origin-relative cache-busted icon URL — absolute `get_url` links break off-origin |
 | 2026-08-24 | **v1.1.0** | Panel logo in the sidebar app |
+| 2026-12-03 | `docs-only` | Banner badge rebuilt to the logo motif (roofline drawn in front of the flame; filter glow replaced by a gradient); social preview redesigned around the corrected house badge |
 | 2026-08-28 | `22f2821` | Documented that HA 2026.3+ proxies `brand/` locally first. No request of any kind is needed: the bundled folder is served first, so the brands-repo route stays closed |
 
 ### 6.4 Current asset state (verified 2026-11-06)

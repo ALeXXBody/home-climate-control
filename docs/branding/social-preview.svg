@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1220"/>
+      <stop offset="100%" stop-color="#1A2230"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1A2230"/>
+      <stop offset="100%" stop-color="#0B1220"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.5"/>
+      <stop offset="55%" stop-color="#F59E0B" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <path d="M 0 213 L 1280 213 M 0 426 L 1280 426" stroke="#2A364F" stroke-width="1" stroke-dasharray="8 8" opacity="0.3"/>
+
+  <!-- text block (left, max x ~ 850) -->
+  <g transform="translate(90, 235)">
+    <text x="0" y="0" font-family="DejaVu Sans, Verdana, sans-serif" font-weight="700" font-size="56" fill="#FFFFFF">Home Climate Control</text>
+    <text x="3" y="58" font-family="DejaVu Sans, Verdana, sans-serif" font-size="26" fill="#9FB3C8">Multi-zone heating · OpenTherm · Gas-minimal</text>
+    <g transform="translate(3, 96)">
+      <rect width="342" height="46" rx="12" fill="none" stroke="#F59E0B" stroke-width="2.5"/>
+      <text x="17" y="32" font-family="DejaVu Sans, Verdana, sans-serif" font-weight="700" font-size="24" fill="#F59E0B">Home Assistant · HACS</text>
+    </g>
+    <text x="3" y="188" font-family="DejaVu Sans, Verdana, sans-serif" font-size="24" fill="#9FB3C8">HCC integration + HCS board — one system</text>
+  </g>
+
+  <!-- house badge (roof in front of the flame), fully inside the canvas -->
+  <g transform="translate(900, 140)">
+    <rect width="360" height="360" rx="72" fill="url(#card)" stroke="#2A364F" stroke-width="3"/>
+    <ellipse cx="180" cy="230" rx="135" ry="112" fill="url(#glow)"/>
+    <g transform="scale(0.703)">
+      <path d="M 256 200 C 256 200, 340 280, 340 336 A 84 84 0 0 1 172 336 C 172 280, 256 200, 256 200 Z" fill="#F59E0B"/>
+      <path d="M 256 250 C 256 250, 300 300, 300 336 A 44 44 0 0 1 212 336 C 212 300, 256 250, 256 250 Z" fill="#FFC454"/>
+    </g>
+    <path d="M 90 162 L 180 90 L 270 162" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
