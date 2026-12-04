@@ -604,14 +604,15 @@ class HomeClimatePanel extends HTMLElement {
     root.innerHTML = `
       <style>
         :host {
-          /* Fill whatever container HA gives us and scroll internally.
-             This isolates layout from HA ancestors whose transforms would
-             otherwise break position:fixed/sticky on the footer. */
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
+          /* Live INSIDE the panel container (in flow), not over the whole
+             window: HA's sidebar overlays the window's left edge, and an
+             absolutely-positioned host resolves against the viewport —
+             the app slid under the sidebar. Relative + full viewport
+             height keeps the internal scrolling and the sticky footer. */
+          position: relative;
+          display: block;
+          width: 100%;
+          height: 100vh;
           display: flex;
           flex-direction: column;
           overflow-y: auto;
