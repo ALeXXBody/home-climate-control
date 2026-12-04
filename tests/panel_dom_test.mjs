@@ -32,6 +32,17 @@ w.eval(src);
 const el = w.document.createElement("home-climate-panel");
 w.document.body.appendChild(el);
 
+// v2-beta: room cards are slim by default. Most gates exercise the FULL
+// card, so auto-expand every room before each render — except in gates
+// that explicitly clear this.
+const __origRender = el._render.bind(el);
+el._render = (...a) => {
+  const zs = el._status?.systems?.[0]?.zones || [];
+  if (!(el._expandedZones instanceof Set)) el._expandedZones = new Set();
+  for (const z of zs) el._expandedZones.add(z.entity_id || z.name);
+  return __origRender(...a);
+};
+
 const STATUS = {
   domain: "home_climate_control",
   version: "9.9.9",
@@ -493,6 +504,35 @@ check(footRow !== null && footRow.querySelector('[data-preset-chip="comfort"]') 
   && footRow.querySelector('[data-zone-action="schedule"]') !== null
   && footRow.querySelector('[data-zone-action="edit"]') !== null,
   "card footer must carry the profile chips, Schedule and the edit icon");
+
+// ── v2-beta: slim-by-default room cards ──
+{
+  el._render = __origRender;   // true render: no auto-expand
+  el._expandedZones = new Set();
+  el._tab = "rooms";
+  el._render();
+  const slimCard = el.shadowRoot.querySelector(".card.zone.slim");
+  check(el.shadowRoot.querySelectorAll(".card.zone.slim").length > 0,
+    "room cards must render slim by default");
+  check(slimCard && !slimCard.querySelector(".zc2-fpill"),
+    "slim card must not carry the fact pills");
+  check(slimCard && !slimCard.querySelector(".zc2-chartwrap svg path"),
+    "slim card must not carry the chart");
+  check(!!slimCard?.getAttribute("data-zone-expand"),
+    "slim card must carry its expand key");
+  const expandKey = slimCard.getAttribute("data-zone-expand");
+  slimCard.querySelector(".zc2-idcol")
+    .dispatchEvent(new w.Event("click", { bubbles: true }));
+  check(el._expandedZones.has(expandKey), "clicking a slim card expands it");
+  // restore the auto-expand wrapper for the remaining gates
+  el._render = (...a) => {
+    const zs = el._status?.systems?.[0]?.zones || [];
+    for (const z of zs) el._expandedZones.add(z.entity_id || z.name);
+    return __origRender(...a);
+  };
+  el._tab = "rooms";
+  el._render();
+}
 
 
 // ── OpenTherm console gates (Device tab) ─────────────────────────────

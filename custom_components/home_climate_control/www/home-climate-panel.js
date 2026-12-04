@@ -10,6 +10,7 @@ class HomeClimatePanel extends HTMLElement {
     this._narrow = false;
     this._status = null;
     this._tab = "rooms";
+    this._expandedZones = new Set(); // slim-by-default room cards
     this._loading = true;
     this._error = null;
     this._notice = null;
@@ -72,10 +73,26 @@ class HomeClimatePanel extends HTMLElement {
         ev.stopPropagation();
         return;
       }
+      // Slim room cards: clicking the row expands it to the full card;
+      // clicking the name block of a full card collapses it again.
+      const collapser = t.closest("[data-zone-collapse]");
+      if (collapser) {
+        const key = collapser.getAttribute("data-zone-collapse");
+        this._expandedZones.delete(key);
+        this._render();
+        return;
+      }
+      const slim = t.closest("[data-zone-expand]");
+      if (slim && !t.closest("button, input, select, .zc2-tgtchip, .zc2-adj")) {
+        this._expandedZones.add(slim.getAttribute("data-zone-expand"));
+        this._render();
+        return;
+      }
       const fp = t.closest("[data-fp-zone]");
       if (fp) {
         this._fpFlashName = fp.getAttribute("data-fp-zone");
         this._tab = "rooms";
+    this._expandedZones = new Set(); // slim-by-default room cards
         this._render();
         return;
       }
@@ -1027,6 +1044,31 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .card.zone.zc2-window::before  { background:#4fc3f7; }
         #hcc-zones-wrap .card.zone.zc2-manual::before  { background:#c9a227; opacity:.18; }
         #hcc-zones-wrap .card.zone.zc2-off::before     { background:#555; opacity:.12; }
+        #hcc-zones-wrap .card.zone.zc2.slim {
+          padding: 8px 18px 8px 12px; border-radius: 18px;
+        }
+        #hcc-zones-wrap .card.zone.zc2.slim::before { opacity: .16; }
+        #hcc-zones-wrap .zc2-slim-ico {
+          width: 32px; height: 32px; border-radius: 10px;
+        }
+        #hcc-zones-wrap .zc2-slim-ico img.zc-img,
+        #hcc-zones-wrap .zc2-slim-ico .zc-vec svg { width: 19px; height: 19px; }
+        #hcc-zones-wrap .zc2-slim-ico + .zc2-idcol { min-width: 0; }
+        #hcc-zones-wrap .zc2-slim-ico + .zc2-idcol .zc-name { font-size: 1.02rem; }
+        #hcc-zones-wrap .card.zone.zc2.slim .zc2-big { font-size: 2rem; }
+        #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i.dec { font-size: 1rem; margin-top: .4em; }
+        #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i { font-size: .72rem; margin-top: .6em; }
+        #hcc-zones-wrap .zc2-tgtchip.slim { padding: 4px 10px; border-radius: 12px; }
+        #hcc-zones-wrap .zc2-tgtchip.slim .v { font-size: .95rem; }
+        #hcc-zones-wrap .zc2-tgtchip.slim .lbl { font-size: .48rem; }
+        #hcc-zones-wrap .card.zone.zc2.slim .zc2-adj button { width: 27px; height: 27px; font-size: .95rem; }
+        #hcc-zones-wrap .zc2-chev {
+          flex: 0 0 auto; font-size: 1.1rem; color: #5a6570;
+          transition: transform .18s ease; line-height: 1;
+        }
+        #hcc-zones-wrap .zc2-chev.open { transform: rotate(-90deg); color: #8b98a5; }
+        #hcc-zones-wrap [data-zone-collapse] { cursor: pointer; }
+        #hcc-zones-wrap .card.zone.zc2.slim { cursor: pointer; }
         #hcc-zones-wrap .zc2-head { display: flex; align-items: center; gap: 13px; }
         #hcc-zones-wrap .zc2-head .zc-ico {
           flex: 0 0 auto; width: 44px; height: 44px; border-radius: 14px;
@@ -3271,10 +3313,39 @@ class HomeClimatePanel extends HTMLElement {
     if (!manual && health[z.name]?.block) fPill("TRV satisfied, room cold?", null, { cls: "warn" });
     if (!manual && calHere) fPill("calibrating… keep the room closed", null, { cls: "warn" });
     if (!manual && z.blocked_by === "no_temperature") fPill("no temperature data", null, { cls: "low" });
-    const cardBody = `                <div class="zc2-head">
-                  <span class="zc-ico">${this._zcIconHtml(z)}</span>
+    const zkey = z.entity_id || z.name || "";
+    const expanded = this._expandedZones.has(zkey);
+    if (!expanded && !compact) {
+      // ── SLIM card: one row, the essentials ──
+      const slimBody = `                <div class="zc2-head">
+                  <span class="zc-ico zc2-slim-ico">${this._zcIconHtml(z)}</span>
                   <div class="zc2-idcol">
                     <span class="zc-name">${this._esc(z.name || z.entity_id || "Room")}</span>
+                    <span class="zc2-state"><span class="dot"></span>${stInfo.label}</span>
+                  </div>
+                  <span class="spacer"></span>
+                  <div class="zc2-temp">
+                    <span class="zc2-big">${HomeClimatePanel._zcTempParts2(z.current_temperature != null ? this._fmt(z.current_temperature) : "--")}<i>°C</i></span>
+                    ${manual
+                      ? (z.target_temperature != null
+                          ? `<span class="zc2-tgtchip slim muted"><span class="v">${HomeClimatePanel._zcTempParts2(this._fmt(z.target_temperature))}</span><span class="lbl">ref</span></span>` : "")
+                      : `<span class="zc2-tgtchip slim"><span class="v"><span class="zc-tgt-mirror">${HomeClimatePanel._zcTempParts2(z.effective_setpoint ?? z.target_temperature ?? 20)}</span></span>
+                         <span class="lbl">target</span>
+                         <input type="number" step="0.5" min="5" max="30" value="${z.effective_setpoint ?? z.target_temperature ?? 20}"
+                           data-entity="${this._esc(z.entity_id || "")}" class="temp-input z-bigtemp" style="position:absolute;opacity:0;width:2px;height:2px" /></span>`}
+                    ${!manual ? `<div class="zc2-adj">
+                      <button type="button" class="z-tg" data-zone-action="dec" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">−</button>
+                      <button type="button" class="z-tg" data-zone-action="inc" data-entity="${this._esc(z.entity_id || "")}" data-temp="${z.target_temperature ?? 20}">+</button>
+                    </div>` : ""}
+                  </div>
+                  <span class="zc2-chev" title="Expand">›</span>
+                </div>`;
+      return `<div class="card zone zc2 slim ${stInfo.cls}" data-zone-expand="${this._esc(zkey)}">${slimBody}</div>`;
+    }
+    const cardBody = `                <div class="zc2-head">
+                  <span class="zc-ico">${this._zcIconHtml(z)}</span>
+                  <div class="zc2-idcol" data-zone-collapse="${this._esc(zkey)}" title="Collapse">
+                    <span class="zc-name">${this._esc(z.name || z.entity_id || "Room")}<span class="zc2-chev open">⌄</span></span>
                     <span class="zc2-state"><span class="dot"></span>${stInfo.label}</span>
                   </div>
                   <span class="spacer"></span>
