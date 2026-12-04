@@ -48,8 +48,8 @@ room, schedule and learning rule; the board only speaks OpenTherm.
 
 | | | |
 |---|---|---|
-| ![Home tab](docs/screenshots/panel-home.png) | ![Rooms tab](docs/screenshots/panel-rooms.png) | ![Statistics tab](docs/screenshots/panel-statistics.png) |
-| ![Device tab](docs/screenshots/panel-device.png) | ![Settings tab](docs/screenshots/panel-settings.png) | ![Diagnostics tab](docs/screenshots/panel-diagnostics.png) |
+| ![Home tab](docs/screenshots/panel-home-v139.png) | ![Rooms tab](docs/screenshots/panel-rooms-v139.png) | ![Statistics tab](docs/screenshots/panel-statistics-v139.png) |
+| ![Device tab](docs/screenshots/panel-device-v139.png) | ![Settings tab](docs/screenshots/panel-settings-v139.png) | ![Diagnostics tab](docs/screenshots/panel-diagnostics-v139.png) |
 
 ![Panel tour](docs/screenshots/panel-tour.gif)
 
