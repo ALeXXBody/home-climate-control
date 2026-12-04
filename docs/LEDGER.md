@@ -526,7 +526,10 @@ session does not re-litigate them.
 
 1. A release ships only after the user's explicit go; field testing is the
    user's gate afterwards.
-2. Release notes are impersonal. Competitor app names never appear in notes.
+2. Release notes are impersonal. No public surface — release notes, README, wiki,
+   website, or shipped code/comments — names or compares competitor projects.
+   Competitor work is inspiration only: studied privately, rebuilt our own way,
+   never cited, never mentioned.
 3. UI copy describes behaviour only — never "better than <app>", never filler.
 4. **Never bump the version to correct a mistake.** A correction amends the
    same release: amend the commit, force-update the tag, rewrite the notes in
@@ -607,7 +610,7 @@ drift that still exists.
 |---|---|---|
 | Root `icon.png` / `logo.png` | 1024 × 1024, 76 KB, byte-identical to each other | Legacy root images from 2026-08-23; `brand/` holds the normalised `@1x`/`@2x` set that Home Assistant actually serves |
 | `docs/screenshots/*.png` | Captured 2026-08-28 | Predate the floor plan, the Statistics tab, the merged Device card and the battery chips — the first thing a Marketplace visitor sees |
-| `docs/AUDIT.md`, `docs/AUDIT-1.4.0.md`, `docs/research.md`, `docs/functions-analysis.md` | Current-tense findings from the 1.4–1.18 era | Historical audit artifacts, not descriptions of today's code |
+| `docs/AUDIT.md`, `docs/AUDIT-1.4.0.md`, `docs/functions-analysis.md` | Current-tense findings from the 1.4–1.18 era | Historical audit artifacts, not descriptions of today's code. `docs/research.md` left the repo on 2026-12-04 (moved to private notes) |
 | `docs/decision-flows.md` | Contains `[OPEN]` items (orphan learner timer, unvalidated backup restore) | Left open deliberately; both are recorded here in §9 |
 | `docs/hacs-default-pr.md` | Obsolete banner, but the body still plans a PR to `hacs/default` and quotes "continuous releases since 2024", "current version v1.5.3", "283 unit tests" | The plan is dead: HACS is the built-in Marketplace since 2026.11, so there is no `hacs/default` list to PR. Its numbers are stale too (first commit 2026-08-22; current 1.32.0; 533 test functions across 75 modules, 622 tests collected) |
 | HCS `docs/wiki/Changelog.md` | Latest entry **v1.4.8** | v1.5.32; the 1.5.x line has no changelog entries |

@@ -10,7 +10,6 @@ License plan: private during development, MIT on first release.
 | Home Climate Control | `ALeXXBody/home-climate-control` | HA software (this doc) |
 | Home Climate System | `ALeXXBody/home-climate-system` | ESP32/ESP8266 firmware + hardware |
 
-Do not confuse with third-party **SAT** (Alexwijn/SAT) — research reference only.
 
 ## Design goals
 
@@ -104,7 +103,7 @@ Underfloor variant = same formula, lower clamps + longer sample time.
 - diagnostics entities + basic gas estimate
 
 **Phase 2 — optimization:**
-- auto-gains PID tuning wizard (SAT-style calibration run)
+- auto-gains PID tuning wizard (one-click calibration run)
 - low-load duty cycling, slope-based overshoot cutoff (auto start/stop)
 - TRV calibration offsets learned over time
 

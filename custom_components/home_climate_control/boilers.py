@@ -6,10 +6,8 @@ The model is therefore chosen manually from a dropdown; the manufacturer is
 auto-detected from the member ID when the boiler announces itself.
 
 Member-ID table sources:
-  - SAT project "Boiler compatibility list" (github.com/Alexwijn/SAT
-    discussion #21) and its comment thread
-  - Laxilef/OTGateway issue reports (Viessmann = 33 confirmed)
-  - community compatibility lists
+  - community compatibility lists and issue reports, cross-checked against
+    what real boilers announce on the bus (Viessmann = 33 confirmed)
 
 Images: the panel looks up `www/boilers/<make>_<model>.<ext>` first, then
 `www/boilers/<make>.<ext>`, then falls back to `generic.svg`.  Every model
@@ -19,7 +17,7 @@ fallback for makes without a manual model selection.
 
 from __future__ import annotations
 
-# MemberID -> manufacturer display name (SAT-verified codes)
+# MemberID -> manufacturer display name (community-verified codes)
 MEMBER_ID_TO_MAKE: dict[int, str] = {
     4: "Geminox",
     6: "Ideal",

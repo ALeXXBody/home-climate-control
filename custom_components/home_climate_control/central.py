@@ -910,7 +910,7 @@ class CentralController:
         # flow runs saturated is struggling (undersized/blocked radiator or
         # stuck TRV). Feed every room each tick so flags can also clear.
         flow_now = self.flow_setpoint
-        sat = bool(
+        flow_saturated = bool(
             self._ch_on
             and flow_now is not None
             and flow_now >= getattr(self, "flow_max_eff", self.max_flow) - FLOW_NEAR_MAX_K
@@ -941,7 +941,7 @@ class CentralController:
                     now,
                     demanding=dem,
                     deficit_c=deficit,
-                    flow_at_max=sat,
+                    flow_at_max=flow_saturated,
                     tick_s=CONTROL_LOOP_SECONDS,
                     outdoor=outdoor,
                     design_outdoor=self.design_outdoor,
