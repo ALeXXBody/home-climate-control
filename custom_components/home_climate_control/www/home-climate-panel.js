@@ -3158,7 +3158,6 @@ class HomeClimatePanel extends HTMLElement {
       : '<span class="bl-state"><span class="dot"></span>Idle</span>';
     return `<div class="hcc-boiler-strip">
       ${bImg}
-      ${this._boilerPillHtml(sys)}
       ${bMake || bModel ? `<span class="bl-name">${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}</span>` : ""}
       ${state}
       <span class="bl-stat">${stats.map(([k, v]) => `<span><i>${k}</i>${v}</span>`).join("")}</span>
