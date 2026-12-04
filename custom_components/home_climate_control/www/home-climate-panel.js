@@ -65,6 +65,42 @@ class HomeClimatePanel extends HTMLElement {
         if (flr) flr.style.display = isFloor ? "" : "none";
       }
     });
+    // Interactive Energy curves: crosshair + glowing point + tooltip
+    // (day · value · unit) following the cursor.
+    root.addEventListener("mousemove", (ev) => {
+      const chart = ev.target.closest ? ev.target.closest(".e-chart") : null;
+      if (this._hoverChart && this._hoverChart !== chart) {
+        const h = this._hoverChart;
+        h.querySelectorAll(".e-x, .e-hdot, .e-tip").forEach((el) => el.style.display = "none");
+        this._hoverChart = null;
+      }
+      if (!chart) return;
+      this._hoverChart = chart;
+      const svg = chart.querySelector("svg");
+      const rect = svg.getBoundingClientRect();
+      const days = JSON.parse(chart.dataset.days || "[]");
+      const vals = JSON.parse(chart.dataset.vals || "[]");
+      if (!days.length || !vals.length) return;
+      const i = Math.max(0, Math.min(days.length - 1,
+        Math.round(((ev.clientX - rect.left) / rect.width) * (days.length - 1))));
+      const H = Number((svg.getAttribute("viewBox") || "0 0 1000 110").split(" ")[3]) || 110;
+      const y1 = Math.max(...vals) * 1.18 || 1;
+      const px = 4 + (i / Math.max(1, days.length - 1)) * (1000 - 8);
+      const py = H - 6 - (vals[i] / y1) * (H - 16 - 6);
+      const line = chart.querySelector(".e-x");
+      line.setAttribute("x1", px); line.setAttribute("x2", px);
+      line.style.display = "block";
+      const dot = chart.querySelector(".e-hdot");
+      dot.setAttribute("cx", px); dot.setAttribute("cy", py);
+      dot.style.display = "block";
+      const tip = chart.querySelector(".e-tip");
+      tip.textContent = `${days[i]} · ${vals[i]} ${chart.dataset.unit || ""}`;
+      tip.style.display = "block";
+      const crect = chart.getBoundingClientRect();
+      const lx = Math.min(Math.max(ev.clientX - crect.left, 60), crect.width - 60);
+      tip.style.left = lx + "px";
+      tip.style.top = Math.max(4, (ev.clientY - crect.top) - 34) + "px";
+    });
     root.addEventListener("click", (ev) => {      const t = ev.target;
       // Settings switches are controls, never navigation. Stop the click at
       // the panel root so HA or another delegated handler cannot interpret it
@@ -2024,6 +2060,16 @@ class HomeClimatePanel extends HTMLElement {
           margin-left: auto; font-size: .8rem; color: #c7d0d9;
           font-variant-numeric: tabular-nums;
         }
+        .e-chart { position: relative; cursor: crosshair; }
+        .e-tip {
+          position: absolute; z-index: 6; transform: translateX(-50%);
+          background: rgba(10,14,18,.96); border: 1px solid rgba(255,255,255,.14);
+          border-radius: 9px; padding: 5px 10px;
+          font-size: .74rem; color: #e8ecf1; white-space: nowrap;
+          font-variant-numeric: tabular-nums;
+          box-shadow: 0 8px 24px rgba(0,0,0,.45);
+          pointer-events: none;
+        }
         .e-fold {
           margin: 10px 0; border-radius: 14px;
           border: 1px solid rgba(255,255,255,.06);
@@ -2302,7 +2348,7 @@ class HomeClimatePanel extends HTMLElement {
 
     // ── glow charts: gas (full width), efficiency + heat demand (two-up) ──
     const gasChartBig = this._glowSeries(rows, "gas_kwh", "#ffb469", {
-      days: 30, h: 250,
+      unit: "kWh/day", days: 30, h: 250,
     });
     const ddRows = rows.filter(r => r.kwh_per_dd != null);
     const effChart = this._glowSeries(ddRows, "kwh_per_dd", "#3ecf8e", {
@@ -2439,22 +2485,26 @@ class HomeClimatePanel extends HTMLElement {
   /** Glasshouse series chart: a thin glowing curve over daily rows with a
       gradient area — the same language as the room graphs. */
   _glowSeries(rows, key, color, { title = "", unit = "", days = 30, minPts = 2, empty = "", h = 110 } = {}) {
-    const pts = rows.filter(r => r[key] != null).map(r => r[key]);
-    if (pts.length < minPts) return "";
-    const n = Math.min(days, pts.length);
-    const vis = pts.slice(-n);
+    // keep the day labels aligned with the drawn values for hover readout
+    const pairs = rows.filter(r => r[key] != null).map(r => [r[key], r.day]);
+    if (pairs.length < minPts) return "";
+    const n = Math.min(days, pairs.length);
+    const vis = pairs.slice(-n);
+    const vals = vis.map(p => p[0]);
+    const labels = vis.map(p => p[1]);
     const W = 1000, H = h, PADT = 16, PADB = 6;
-    const y1 = Math.max(...vis) * 1.18 || 1;
-    const X = (i) => (i / Math.max(1, vis.length - 1)) * (W - 8) + 4;
+    const y1 = Math.max(...vals) * 1.18 || 1;
+    const X = (i) => (i / Math.max(1, vals.length - 1)) * (W - 8) + 4;
     const Y = (v) => H - PADB - (v / y1) * (H - PADT - PADB);
-    const scaled = vis.map((v, i) => [X(i), Y(v)]);
+    const scaled = vals.map((v, i) => [X(i), Y(v)]);
     const line = HomeClimatePanel._smoothPath(scaled);
-    const area = `${line} L${X(vis.length - 1).toFixed(1)},${H - PADB} L${X(0).toFixed(1)},${H - PADB} Z`;
-    const last = vis[vis.length - 1];
+    const area = `${line} L${X(vals.length - 1).toFixed(1)},${H - PADB} L${X(0).toFixed(1)},${H - PADB} Z`;
+    const last = vals[vals.length - 1];
     const cap = title
       ? `<div class="e-cap"><span class="e-cap-t">${this._esc(title)}</span>
          <span class="e-cap-v">${last} ${this._esc(unit)}</span></div>` : "";
     return `${cap}
+      <div class="e-chart" data-days="${this._esc(JSON.stringify(labels))}" data-vals="${this._esc(JSON.stringify(vals))}" data-unit="${this._esc(unit)}">
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;display:block">
         <defs><linearGradient id="eg-${this._esc(key)}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="${color}" stop-opacity=".28"/>
@@ -2463,8 +2513,12 @@ class HomeClimatePanel extends HTMLElement {
         <path d="${area}" fill="url(#eg-${this._esc(key)})"/>
         <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8"
           style="filter:drop-shadow(0 0 5px ${color}66)"/>
-        <circle cx="${X(vis.length - 1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="3" fill="#fff"/>
-      </svg>`;
+        <line class="e-x" style="display:none" y1="0" y2="${H}" stroke="rgba(255,255,255,.28)" stroke-dasharray="3 3"/>
+        <circle class="e-hdot" r="4" fill="#fff" style="display:none"/>
+        <circle cx="${X(vals.length - 1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="3" fill="#fff"/>
+      </svg>
+      <div class="e-tip" style="display:none"></div>
+      </div>`;
   }
 
   _maybeFetchRoomHistory() {
