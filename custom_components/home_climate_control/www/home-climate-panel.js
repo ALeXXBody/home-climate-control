@@ -1644,6 +1644,15 @@ class HomeClimatePanel extends HTMLElement {
           header { gap: 8px; }
           h1 { font-size: 1.2rem; }
         }
+        .board-binding .zone-title {
+          font-weight: 300; letter-spacing: .02em; font-size: 1.2rem;
+        }
+        .badge {
+          background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1);
+          color: #9aa7b5; border-radius: 999px; padding: 2px 10px;
+          font-size: .6rem; letter-spacing: .16em; text-transform: uppercase;
+        }
+        .badge.on { color: #3ecf8e; border-color: rgba(62,207,142,.35); background: rgba(62,207,142,.08); }
         .zone-title { font-size: 1.1rem; font-weight: 500; }
         .zone-meta { font-size: 0.85rem; color: var(--secondary-text-color, #aaa); margin-top: 4px; }
         .batt {
@@ -1797,6 +1806,92 @@ class HomeClimatePanel extends HTMLElement {
         * {
           scrollbar-color: rgba(255,255,255,.16) transparent;
           scrollbar-width: thin;
+        }
+        /* ── Energy page ── */
+        .e-page { max-width: 1100px; }
+        .e-empty {
+          position: relative; overflow: hidden; text-align: left;
+        }
+        .e-empty-glow {
+          position: absolute; top: -60px; left: 30%; width: 40%; height: 140px;
+          border-radius: 50%; filter: blur(50px);
+          background: rgba(0,210,245,.10); pointer-events: none;
+        }
+        .e-tiles {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+          gap: 12px; margin-bottom: 14px;
+        }
+        .e-tile {
+          position: relative; overflow: hidden;
+          border-radius: 18px; padding: 14px 18px 12px;
+          background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.02) 55%, rgba(0,0,0,.12));
+          border: 1px solid rgba(255,255,255,.075);
+          box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+        }
+        .e-tile::before {
+          content: ""; position: absolute; top: -46px; left: 12%; width: 55%; height: 110px;
+          border-radius: 50%; filter: blur(34px); opacity: .28; pointer-events: none;
+        }
+        .e-t-cyan::before  { background: #00d2f5; }
+        .e-t-green::before { background: #3ecf8e; }
+        .e-t-amber::before { background: #ff9d3c; }
+        .e-tile-k {
+          display: block; font-size: .58rem; letter-spacing: .24em;
+          text-transform: uppercase; color: #5a6570; margin-bottom: 6px;
+        }
+        .e-tile-v {
+          font-size: 2rem; font-weight: 200; letter-spacing: -.02em;
+          color: #e8ecf1; font-variant-numeric: tabular-nums;
+          display: flex; align-items: baseline; gap: 4px; line-height: 1.05;
+        }
+        .e-tile-v i { font-style: normal; font-size: .8rem; font-weight: 200; color: #8b98a5; }
+        .e-tile-s {
+          display: block; font-size: .68rem; color: #6b7784; margin-top: 3px;
+        }
+        .e-tile-s .e-cost, .e-cost { color: #67e1f7; }
+        .e-card {
+          border-radius: 18px; padding: 14px 18px;
+          background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.015) 55%, rgba(0,0,0,.1));
+          border: 1px solid rgba(255,255,255,.07);
+          margin-bottom: 12px;
+        }
+        .e-duo {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+          gap: 12px;
+        }
+        .e-duo .e-card { margin-bottom: 12px; }
+        .e-cap {
+          display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px;
+        }
+        .e-cap-t {
+          font-size: .58rem; letter-spacing: .24em; text-transform: uppercase;
+          color: #5a6570;
+        }
+        .e-cap-v {
+          margin-left: auto; font-size: .8rem; color: #c7d0d9;
+          font-variant-numeric: tabular-nums;
+        }
+        .e-fold {
+          margin: 10px 0; border-radius: 14px;
+          border: 1px solid rgba(255,255,255,.06);
+          background: rgba(255,255,255,.02); padding: 8px 14px;
+        }
+        .e-fold summary {
+          cursor: pointer; list-style: none;
+          font-size: .58rem; letter-spacing: .24em; text-transform: uppercase;
+          color: #5a6570;
+        }
+        .e-fold summary:hover { color: #9aa7b5; }
+        .e-fold[open] summary { color: #9aa7b5; margin-bottom: 8px; }
+        .e-table { width: 100%; font-size: .8rem; border-collapse: collapse; }
+        .e-table th {
+          text-align: left; font-weight: 400; font-size: .58rem;
+          letter-spacing: .14em; text-transform: uppercase; color: #5a6570;
+          padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.08);
+        }
+        .e-table td {
+          padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.045);
+          color: #c7d0d9; font-variant-numeric: tabular-nums;
         }
       </style>
       <div class="wrap">
@@ -2019,30 +2114,57 @@ class HomeClimatePanel extends HTMLElement {
   _statsHtml(d) {
     if (this._tab !== "stats") return "";
     if (!d || !d.available) {
-      return `<div class="card"><h3>Statistics</h3>
+      return `<div class="e-empty card">
+        <div class="e-empty-glow"></div>
+        <div class="floor-head" style="margin:0">Energy</div>
         <p class="sub">No statistics yet — data appears after a control loop
         has run with the HCC controller active.</p></div>`;
     }
     const sm = d.summary || {};
     const price = sm.price_per_kwh != null;
     const rows = d.rows || [];
-    const trend = d.trend || {};
-    const fmt = (v, unit = "", d = 1) =>
-      v == null ? "—" : `${v}${unit}`;
-    // Heat demand as an AVERAGE PERCENTAGE of full aggregate demand.
-    // Raw storage is Σ total_demand × seconds (0–1 per demanding zone);
-    // ÷864 s/°×100 → 100% = every room at full demand all day.
-    const hd30 = rows.slice(-30);
-    const hdToday = (sm.today?.heat_degmin ?? 0) / 864;
-    const hdAvg30 = hd30.length ? sm.heat_degmin_30d / hd30.length / 864 : 0;
+    const fmtCost = (c) => (c != null && price) ? ` <span class="e-cost">${c}</span>` : "";
+
+    // ── the four tiles: today · 30 days · efficiency · burner ──
+    const tiles = [
+      { k: "Today", v: `${sm.today?.gas_kwh ?? 0}`, u: "kWh", s: price && sm.today?.cost != null ? `${sm.today.cost}` : "", cls: "e-t-cyan" },
+      { k: "30 days", v: `${sm.gas_kwh_30d}`, u: "kWh", s: price && sm.cost_30d != null ? `${sm.cost_30d}` : "", cls: "e-t-cyan" },
+      { k: "Efficiency", v: sm.kwh_per_dd_30d != null ? `${sm.kwh_per_dd_30d}` : "—", u: "kWh/°D",
+        s: "weather-honest · base 15.5°", tip: "Gas normalised by heating degree days (base 15.5 °C) — the weather-honest efficiency number. Days warmer than the base are excluded.", cls: "e-t-green" },
+      { k: "Burner", v: `${sm.burner_h_30d}`, u: "h", s: "runtime · 30 d", cls: "e-t-amber" },
+    ];
+    const tilesHtml = `<div class="e-tiles">${tiles.map((x) =>
+      `<div class="e-tile ${x.cls}"${x.tip ? ` title="${this._esc(x.tip)}"` : ""}>
+        <span class="e-tile-k">${x.k}</span>
+        <span class="e-tile-v">${x.v}<i>${x.u}</i></span>
+        ${x.s ? `<span class="e-tile-s">${this._esc(x.s)}</span>` : ""}
+      </div>`).join("")}</div>`;
+
+    // ── glow charts: gas (full width), efficiency + heat demand (two-up) ──
+    const gasChart = this._glowSeries(rows, "gas_kwh", "#ffb469", {
+      unit: "kWh/day", days: 30,
+    });
+    const ddRows = rows.filter(r => r.kwh_per_dd != null);
+    const effChart = this._glowSeries(ddRows, "kwh_per_dd", "#3ecf8e", {
+      title: "Efficiency", unit: "kWh/°D", days: 30, minPts: 3,
+      empty: "appears once ≥3 days have degree-day data (warmer days excluded)",
+    });
     const hdRows = rows.map(r => ({
       day: r.day,
-      heat_pct: typeof r.heat_degmin === "number" ? r.heat_degmin / 864 : 0,
+      heat_pct: typeof r.heat_degmin === "number" ? +(r.heat_degmin / 864).toFixed(2) : null,
     }));
-    // Scatter: gas kWh vs outdoor average temp (least-squares trend line)
-    const pts = (d.rows || []).filter(r => r.out_avg != null);
+    const hdChart = this._glowSeries(hdRows, "heat_pct", "#4fc3f7", {
+      title: "Heat demand", unit: "% of full demand/day", days: 30, minPts: 3,
+      empty: "how hard the house called for heat, day by day",
+    });
+
+    // ── meter comparison, fused ──
+    const meter = this._meterCard();
+
+    // ── advanced: scatter + recent days, folded away ──
+    const pts = rows.filter(r => r.out_avg != null);
     const W = 640, H = 220, PAD = 36;
-    let chart = "";
+    let scatter = "";
     if (pts.length >= 3) {
       const xs = pts.map(p => p.out_avg);
       const ys = pts.map(p => p.gas_kwh);
@@ -2052,73 +2174,88 @@ class HomeClimatePanel extends HTMLElement {
       const sx = (v) => PAD + ((v - x0) / Math.max(0.1, x1 - x0)) * (W - PAD * 2);
       const sy = (v) => H - PAD / 2 - (v / Math.max(0.1, y1)) * (H - PAD * 2);
       const dots = pts.map(p =>
-        `<circle cx="${sx(p.out_avg).toFixed(1)}" cy="${sy(p.gas_kwh).toFixed(1)}" r="3">` +
+        `<circle cx="${sx(p.out_avg).toFixed(1)}" cy="${sy(p.gas_kwh).toFixed(1)}" r="3" fill="#67e1f7">` +
         `<title>${p.day}: ${p.gas_kwh} kWh @ ${p.out_avg}°C</title></circle>`).join("");
-      // trend line from the least-squares fit (server-computed)
       let line = "";
       const tr = d.trend || {};
       if (tr.slope != null) {
-        const yA = sy(tr.intercept + tr.slope * x0);
-        const yB = sy(tr.intercept + tr.slope * x1);
-        line = `<line x1="${sx(x0).toFixed(1)}" y1="${yA.toFixed(1)}" x2="${sx(x1).toFixed(1)}" y2="${yB.toFixed(1)}" stroke="#ef9a9a" stroke-dasharray="5 4"/>`;
+        line = `<line x1="${sx(x0).toFixed(1)}" y1="${sy(tr.intercept + tr.slope * x0).toFixed(1)}"
+          x2="${sx(x1).toFixed(1)}" y2="${sy(tr.intercept + tr.slope * x1).toFixed(1)}"
+          stroke="#ffb469" stroke-opacity=".7" stroke-dasharray="5 4"/>`;
       }
-      chart = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;background:#10151c;border-radius:10px">
-        <text x="${PAD}" y="${PAD - 12}" fill="#8ab" font-size="11">gas kWh / day vs outdoor °C — slope ${tr.slope != null ? tr.slope : "?"} kWh/°C (per day, ${tr.points} points)</text>
+      scatter = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px">
+        <text x="${PAD}" y="${PAD - 12}" fill="#5a6570" font-size="11" style="letter-spacing:.08em">gas kWh / day vs outdoor °C — slope ${tr.slope != null ? tr.slope : "?"} kWh/°C (${tr.points} points)</text>
         ${line}${dots}
       </svg>`;
     }
-    const heatChart = this._dailyBars({
-      title: `Heat demand — avg % of full demand/day · last ${Math.min(30, rows.length)} days`,
-      rows: hdRows, key: "heat_pct", unit: "%", color: "#4fc3f7",
-    });
-    const gasChart = this._dailyBars({
-      title: `Gas · kWh/day — last ${Math.min(30, rows.length)} days`,
-      rows, key: "gas_kwh", unit: "kWh", color: "#ffb74d",
-    });
-    const ddRows = rows.filter(r => r.kwh_per_dd != null);
-    const ddChart = ddRows.length >= 3 ? this._dailyBars({
-      title: `Efficiency · kWh per degree-day (base 15.5 °C) — last ${Math.min(30, ddRows.length)} days`,
-      rows: ddRows, key: "kwh_per_dd", unit: "kWh/°D", color: "#aed581",
-    }) : "";
-    const rowsHtml = (d.rows || []).slice().reverse().slice(0, 21).map(r => `
+    const rowsHtml = rows.slice().reverse().slice(0, 21).map(r => `
       <tr><td>${this._esc(r.day)}</td><td>${r.gas_kwh}</td>${price ? `<td>${r.cost != null ? r.cost : "—"}</td>` : ""}
       <td>${r.out_avg != null ? r.out_avg : "—"}/ ${r.out_min != null ? r.out_min : "—"}/${r.out_max != null ? r.out_max : "—"}</td>
       <td>${r.kwh_per_dd != null ? r.kwh_per_dd : "—"}</td>
       <td>${typeof r.heat_degmin === "number" ? (r.heat_degmin / 864).toFixed(1) : "—"}</td><td>${r.burner_h}</td><td>${r.flow_avg != null ? r.flow_avg : "—"}</td></tr>`).join("");
+
     return `
-      <div class="card">
-        <div class="row">
-          <h3 style="margin:0">Statistics</h3>
-          <span style="margin-left:auto">
-            <button type="button" class="ghost" data-action="stats-reset">Reset statistics</button>
+      <div class="e-page">
+        <div class="row" style="margin:0 0 10px">
+          <div class="floor-head" style="margin:0">Energy</div>
+          <span style="margin-left:auto" title="Persisted locally (survives HA restarts and integration updates). Reset clears all history and zeroes the gas meter.">
+            <button type="button" class="ghost" data-action="stats-reset">Reset</button>
           </span>
         </div>
-        <p class="sub">Persisted locally (survives HA restarts and integration updates). Reset clears all history and zeroes the gas meter.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:8px">
-          <div><small>Today — gas</small><br><b>${sm.today?.gas_kwh ?? "0"} kWh</b>${price && sm.today?.cost != null ? ` (${sm.today.cost})` : ""}</div>
-          <div><small>7 days — gas</small><br><b>${sm.gas_kwh_7d} kWh</b>${price && sm.cost_7d != null ? ` (${sm.cost_7d})` : ""}</div>
-          <div><small>30 days — gas</small><br><b>${sm.gas_kwh_30d} kWh</b>${price && sm.cost_30d != null ? ` (${sm.cost_30d})` : ""}</div>
-          <div><small>Today — heat demand (avg)</small><br><b>${hdToday.toFixed(1)} %</b></div>
-          <div><small>30 days — heat demand (avg/day)</small><br><b>${hdAvg30.toFixed(1)} %</b></div>
-          <div><small>30 days — burner</small><br><b>${sm.burner_h_30d} h</b></div>
-          <div title="Gas normalised by heating degree days (base 15.5 °C) — the weather-honest efficiency number. Days warmer than the base are excluded."><small>30 days — efficiency</small><br><b>${sm.kwh_per_dd_30d != null ? sm.kwh_per_dd_30d + " kWh/°D" : "—"}</b></div>
-          <div><small>Days collected</small><br><b>${sm.days}</b></div>
+        ${tilesHtml}
+        <div class="e-card">
+          <div class="e-cap"><span class="e-cap-t">Gas · last 30 days</span>
+            <span class="e-cap-v">${sm.gas_kwh_7d} kWh · 7 d${price && sm.cost_7d != null ? ` · ${sm.cost_7d}` : ""}</span></div>
+          ${gasChart || `<p class="sub" style="margin:6px 0 0">The curve appears once ≥2 days of gas data exist.</p>`}
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px">
-          <div style="flex:1 1 440px;min-width:320px">${heatChart}</div>
-          <div style="flex:1 1 440px;min-width:320px">${gasChart}</div>
+        <div class="e-duo">
+          <div class="e-card">${effChart || `<div class="e-cap"><span class="e-cap-t">Efficiency</span></div><p class="sub" style="margin:6px 0 0">${"appears once ≥3 days have degree-day data (warmer days excluded)"}</p>`}</div>
+          <div class="e-card">${hdChart || `<div class="e-cap"><span class="e-cap-t">Heat demand</span></div><p class="sub" style="margin:6px 0 0">how hard the house called for heat, day by day</p>`}</div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px">
-          <div style="flex:1 1 440px;min-width:320px">${ddChart || '<div class="card" style="margin:0"><p class="sub">Efficiency chart appears once ≥3 days have degree-day data (days warmer than 15.5 °C are excluded).</p></div>'}</div>
-        </div>
-        ${chart || '<p class="sub">Not enough outdoor/gas data yet — the scatter appears once ≥3 days have both an outdoor average and gas consumption.</p>'}
-        ${this._meterCard()}
-        <h4 style="margin:14px 0 6px">Recent days</h4>
-        <table style="width:100%;font-size:.85rem;border-collapse:collapse">
-          <tr style="opacity:.6;text-align:left"><th>Day</th>${price ? "<th>Cost</th>" : ""}<th>kWh</th><th>Out °C (avg/min/max)</th><th>kWh/°D</th><th>Heat demand (avg %)</th><th>Burner h</th><th>Flow °C</th></tr>
-          ${rowsHtml}
-        </table>
+        ${meter}
+        <details class="e-fold">
+          <summary>Weather sensitivity — gas vs outdoor</summary>
+          ${scatter || `<p class="sub">Not enough outdoor/gas data yet — appears once ≥3 days have both.</p>`}
+        </details>
+        <details class="e-fold">
+          <summary>Recent days</summary>
+          <table class="e-table">
+            <tr><th>Day</th>${price ? "<th>Cost</th>" : ""}<th>kWh</th><th>Out °C (avg/min/max)</th><th>kWh/°D</th><th>Heat demand</th><th>Burner h</th><th>Flow °C</th></tr>
+            ${rowsHtml}
+          </table>
+        </details>
       </div>`;
+  }
+
+  /** Glasshouse series chart: a thin glowing curve over daily rows with a
+      gradient area — the same language as the room graphs. */
+  _glowSeries(rows, key, color, { title = "", unit = "", days = 30, minPts = 2, empty = "" } = {}) {
+    const pts = rows.filter(r => r[key] != null).map(r => r[key]);
+    if (pts.length < minPts) return "";
+    const n = Math.min(days, pts.length);
+    const vis = pts.slice(-n);
+    const W = 1000, H = 110, PADT = 10, PADB = 6;
+    const y1 = Math.max(...vis) * 1.18 || 1;
+    const X = (i) => (i / Math.max(1, vis.length - 1)) * (W - 8) + 4;
+    const Y = (v) => H - PADB - (v / y1) * (H - PADT - PADB);
+    const scaled = vis.map((v, i) => [X(i), Y(v)]);
+    const line = HomeClimatePanel._smoothPath(scaled);
+    const area = `${line} L${X(vis.length - 1).toFixed(1)},${H - PADB} L${X(0).toFixed(1)},${H - PADB} Z`;
+    const last = vis[vis.length - 1];
+    const cap = title
+      ? `<div class="e-cap"><span class="e-cap-t">${this._esc(title)}</span>
+         <span class="e-cap-v">${last} ${this._esc(unit)}</span></div>` : "";
+    return `${cap}
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;display:block">
+        <defs><linearGradient id="eg-${this._esc(key)}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${color}" stop-opacity=".28"/>
+          <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+        </linearGradient></defs>
+        <path d="${area}" fill="url(#eg-${this._esc(key)})"/>
+        <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8"
+          style="filter:drop-shadow(0 0 5px ${color}66)"/>
+        <circle cx="${X(vis.length - 1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="3" fill="#fff"/>
+      </svg>`;
   }
 
   _maybeFetchRoomHistory() {
@@ -2410,7 +2547,9 @@ class HomeClimatePanel extends HTMLElement {
       ? "loading…"
       : (lines.length ? this._esc(lines.join("\n")) : "(no frames yet)");
     return `
-      <div class="card wide">
+      <details class="e-fold">
+        <summary>OpenTherm console</summary>
+        <div class="card wide" style="margin-top:8px">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
           <div class="zone-title" style="margin:0">OpenTherm console</div>
           <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
@@ -2421,7 +2560,8 @@ class HomeClimatePanel extends HTMLElement {
           </div>
         </div>
         <pre id="hcc-otlog-pre" style="max-height:260px;overflow:auto;font-size:.72rem;line-height:1.35;margin:8px 0 0;white-space:pre">${body}</pre>
-      </div>`;
+        </div>
+      </details>`;
   }
 
   _otAutoTick_() {
@@ -3611,6 +3751,7 @@ class HomeClimatePanel extends HTMLElement {
       <span class="sopt-msg" data-sopt-msg="${group}" style="margin-left:8px;font-size:.85rem"></span>`;
     return `
       <div class="settings-grid">
+      <div class="floor-head" style="grid-column:1/-1;margin:0 2px 0">Heating control</div>
       <div class="card">
         <h3>Curve &amp; flow limits</h3>
         <label>Heating curve coefficient</label>
@@ -3647,6 +3788,7 @@ class HomeClimatePanel extends HTMLElement {
         ${ck("duty_cycle_enabled", "Low-load duty cycling", o.duty_cycle_enabled)}
         <div class="settings-save">${saveBtn("load")}</div>
       </div>
+      <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Presence & schedule</div>
       <div class="card">
         <h3>Schedule</h3>
         <label>Schedule entity</label>
@@ -3674,6 +3816,7 @@ class HomeClimatePanel extends HTMLElement {
         <select id="so-occ-home" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.occupancy_home_preset ? "selected" : ""}>${p}</option>`).join("")}</select>
         <div class="settings-save">${saveBtn("occupancy")}</div>
       </div>
+      <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Energy & metering</div>
       <div class="card">
         <h3>Gas metering</h3>
         <label>Nameplate heat input (kW)</label>
@@ -3712,6 +3855,7 @@ class HomeClimatePanel extends HTMLElement {
         <p class="sub">Absolute target a room gets while the preset is active. Smart setbacks may deepen away/eco per room.</p>
         <div class="settings-save">${saveBtn("presets")}</div>
       </div>
+      <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Boiler & safety</div>
       <div class="card">
         <h3>Your boiler</h3>
         ${detected}

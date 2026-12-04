@@ -571,8 +571,8 @@ check(footRow !== null && footRow.querySelector('[data-preset-chip="comfort"]') 
     "stats: efficiency chip (kWh/°D) missing from the summary");
   check(statsWrap.textContent.includes("9.5"),
     "stats: 30-day kWh/°D value missing");
-  check(statsWrap.textContent.includes("kWh per degree-day"),
-    "stats: efficiency chart title missing");
+  check(statsWrap.textContent.includes("Efficiency"),
+    "stats: efficiency chart caption missing");
   check(statsWrap.textContent.includes("10") &&
         statsWrap.textContent.includes("—"),
     "stats: table must show kWh/°D with a dash for warm days");
