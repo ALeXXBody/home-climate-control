@@ -608,6 +608,8 @@ class CentralController:
         # (each redundant call re-runs _update_preheat and the setback learner).
         # Compute once and reuse for this tick's demand/flow work.
         snap = {}
+        import time as _hist_t
+        _hist_now = _hist_t.time()
         for z in self.zones:
             if z.wants_heat() and not z.paused():
                 cur = (
@@ -616,7 +618,25 @@ class CentralController:
                 )
                 snap[z] = (True, z.demand_level(), z.effective_setpoint(), cur)
             else:
-                snap[z] = (False, 0.0, None, None)
+                cur = (
+                    getattr(z, "native_current_temperature", None)
+                    or getattr(z, "_current_temp", None)
+                )
+                snap[z] = (False, 0.0, None, cur)
+        # Per-room temperature history (the card sparkline / room chart /
+        # time-on-target data): one sample per room per tick spacing.
+        hist = getattr(self, "room_history", None)
+        if hist is not None:
+            try:
+                changed = False
+                for z in self.zones:
+                    cur = snap[z][3]
+                    if cur is not None:
+                        changed = hist.observe(z.name, cur, _hist_now) or changed
+                if changed:
+                    hist.maybe_persist()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("room history observe failed", exc_info=True)
         demanding = [z for z in self.zones if snap[z][0]]
         raw_demand = sum(snap[z][1] for z in demanding) if demanding else 0.0
 

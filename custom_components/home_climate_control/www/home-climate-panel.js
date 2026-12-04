@@ -1014,6 +1014,16 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc-info-rows {
           display: flex; flex-direction: column; gap: 2px;
         }
+        #hcc-zones-wrap .zc-spark {
+          margin-top: 4px; width: 100%;
+        }
+        #hcc-zones-wrap .zc-spark-empty {
+          font-size: 9px; color: var(--secondary-text-color, #999); opacity: .6;
+        }
+        #hcc-zones-wrap .zc-tot {
+          font-size: 9px; color: var(--secondary-text-color, #999);
+          display: inline-block; margin-top: 1px;
+        }
         #hcc-zones-wrap .zc-grow {
           font-size: 9px; color: var(--secondary-text-color, #999);
           line-height: 14px; white-space: nowrap;
@@ -1193,6 +1203,16 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-info-rows {
           display: flex; flex-direction: column; gap: 2px;
+        }
+        #hcc-zones-wrap .zc-spark {
+          margin-top: 4px; width: 100%;
+        }
+        #hcc-zones-wrap .zc-spark-empty {
+          font-size: 9px; color: var(--secondary-text-color, #999); opacity: .6;
+        }
+        #hcc-zones-wrap .zc-tot {
+          font-size: 9px; color: var(--secondary-text-color, #999);
+          display: inline-block; margin-top: 1px;
         }
         #hcc-zones-wrap .zc-grow {
           font-size: 9px; color: var(--secondary-text-color, #999);
@@ -1609,6 +1629,7 @@ class HomeClimatePanel extends HTMLElement {
     }
     switch (this._tab) {
       case "rooms":
+        this._maybeFetchRoomHistory();
         return `<div id="hcc-zones-wrap">${this._zonesHtml(sys)}</div>`;
       case "devices":
         return `<div id="hcc-device-wrap" class="board-binding compact" style="margin-bottom:14px">${this._deviceHtml()}</div>
@@ -1792,6 +1813,59 @@ class HomeClimatePanel extends HTMLElement {
           ${rowsHtml}
         </table>
       </div>`;
+  }
+
+  _maybeFetchRoomHistory() {
+    if (this._roomHistFetching) return;
+    const now = Date.now();
+    if (this._roomHistAt && now - this._roomHistAt < 60000) return;
+    this._roomHistFetching = true;
+    this.hass.callWS({ type: "home_climate_control/get_room_history" })
+      .then((res) => {
+        this._roomHistAt = Date.now();
+        if (res && res.available) {
+          this._roomHistData = res;
+          if (this._tab === "rooms") this._render();
+        }
+      })
+      .catch(() => {})
+      .finally(() => { this._roomHistFetching = false; });
+  }
+
+  /** 12 h temp-vs-target sparkline for a room card (from room history). */
+
+  /** 12 h temp-vs-target sparkline for a room card (from room history). */
+  _sparklineHtml(z, ctx) {
+    const data = (ctx && ctx.rooms && ctx.rooms[z.name]) || null;
+    if (!data || !data.points || data.points.length < 6) {
+      return '<span class="zc-spark-empty">learning…</span>';
+    }
+    const pts = data.points;
+    const now = pts[pts.length - 1][0];
+    const W = 300, H = 44, PAD = 3;
+    const window = 12 * 3600;
+    const xs = pts.filter(([t0]) => now - t0 <= window);
+    const vis = xs.length >= 6 ? xs : pts;
+    let lo = Infinity, hi = -Infinity;
+    for (const [, v] of vis) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    const tgt = z.effective_setpoint ?? z.target_temperature;
+    if (tgt != null) { lo = Math.min(lo, tgt - 0.5); hi = Math.max(hi, tgt + 0.5); }
+    const span = Math.max(0.6, hi - lo);
+    lo -= span * 0.08; hi += span * 0.08;
+    const X = (t0) => PAD + ((t0 - (now - window)) / window) * (W - PAD * 2);
+    const Y = (v) => H - PAD - ((v - lo) / (hi - lo)) * (H - PAD * 2);
+    const t0 = vis[0][0] < now - window ? now - window : vis[0][0];
+    const line = vis.map(([t0p, v], i) =>
+      `${i ? "L" : "M"}${X(Math.max(t0p, now - window)).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+    const area = `${line} L${X(now).toFixed(1)},${H - PAD} L${X(t0).toFixed(1)},${H - PAD} Z`;
+    const tgtY = tgt != null ? Y(tgt).toFixed(1) : null;
+    const tot = data.time_on_target;
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:44px;display:block" role="img">
+      ${tgtY ? `<line x1="${PAD}" y1="${tgtY}" x2="${W - PAD}" y2="${tgtY}" stroke="#00b8d9" stroke-opacity=".45" stroke-dasharray="3 3"/>` : ""}
+      <path d="${area}" fill="#00b8d9" fill-opacity=".08"/>
+      <path d="${line}" fill="none" stroke="#00b8d9" stroke-width="1.6"/>
+      <circle cx="${X(now).toFixed(1)}" cy="${Y(vis[vis.length - 1][1]).toFixed(1)}" r="2.4" fill="#fff"/>
+    </svg>${tot != null ? `<span class="zc-tot" title="Share of the last 24 h spent within ±0.5 °C of the target">${Math.round(tot * 100)}% on target</span>` : ""}`;
   }
 
   _meterCard() {
@@ -2335,6 +2409,7 @@ class HomeClimatePanel extends HTMLElement {
       dts: sys.boiler?.deadtime?.rooms || {},
       health: sys.boiler?.health?.rooms || {},
       insul: sys.boiler?.insulation?.rooms || {},
+      hist: this._roomHistData || { rooms: {} },
     };
     // Group rooms by floor (0 = ground); stable order inside each floor.
     const byFloor = new Map();
@@ -2703,7 +2778,7 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _zoneCard(z, ctx) {
-    const { compact, cal, rates, dts, health, insul } = ctx;
+    const { compact, cal, rates, dts, health, insul, hist } = ctx;
     const heat =
       String(z.hvac_action).includes("heat") || z.hvac_action === "heating";
     const rate = rates[z.name]?.warm_rate;
@@ -2761,6 +2836,7 @@ class HomeClimatePanel extends HTMLElement {
                   ${!manual && z.blocked_by === "no_temperature" ? ' · <span class="badge heat" title="No usable temperature reading and the TRV reports no heating — the loop cannot tell whether this room needs heat">no temperature data</span>' : ""}
                 </div>
                 ${infoRowsHtml}
+                ${!manual ? `<div class="zc-spark" data-room="${this._esc(z.name || "")}">${this._sparklineHtml(z, hist)}</div>` : ""}
               </div>`;
     if (compact) {
       return `

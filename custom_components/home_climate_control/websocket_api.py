@@ -141,6 +141,7 @@ async def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_rename_zone)
     websocket_api.async_register_command(hass, ws_remove_zone)
     websocket_api.async_register_command(hass, ws_get_stats)
+    websocket_api.async_register_command(hass, ws_get_room_history)
     websocket_api.async_register_command(hass, ws_get_meter_comparison)
     websocket_api.async_register_command(hass, ws_reset_stats)
     websocket_api.async_register_command(hass, ws_set_failsafe)
@@ -1598,6 +1599,10 @@ async def ws_rename_zone(
     # Migrate learned history before the reload swaps the entity out.
     if new_name:
         controller.rename_zone_learning(msg["zone"], new_name)
+        data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        hist = data.get("room_history") if isinstance(data, dict) else None
+        if hist is not None:
+            hist.rename(msg["zone"], new_name)
         await _migrate_balance_store(hass, entry, msg["zone"], new_name)
     _LOGGER.info(
         "rename_zone %r → trv=%r temp=%r hum=%r floor=%r ctrl=%r (%d rooms)",
@@ -1748,6 +1753,9 @@ async def ws_remove_zone(
     for data in (hass.data.get(DOMAIN) or {}).values():
         if isinstance(data, dict) and data.get("controller"):
             data["controller"].forget_zone_learning(msg["zone"])
+            hist = data.get("room_history")
+            if hist is not None:
+                hist.forget(msg["zone"])
     await _remove_balance_store(hass, entry, msg["zone"])
     hass.config_entries.async_update_entry(entry, options=new_options)
     ZonesBackup(hass).save(new_zones, hass)
@@ -1775,6 +1783,43 @@ def _stats_controller(hass: HomeAssistant):
         if isinstance(data, dict) and getattr(data.get("controller"), "stats", None):
             return data["controller"].stats
     return None
+
+
+def _room_history(hass: HomeAssistant):
+    for data in (hass.data.get(DOMAIN) or {}).values():
+        if isinstance(data, dict) and data.get("room_history") is not None:
+            return data["room_history"]
+    return None
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/get_room_history",
+    }
+)
+@websocket_api.async_response
+async def ws_get_room_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Per-room temperature history for the card sparkline and charts."""
+    hist = _room_history(hass)
+    if hist is None:
+        connection.send_result(msg["id"], {"available": False})
+        return
+    targets: dict[str, float | None] = {}
+    for data in (hass.data.get(DOMAIN) or {}).values():
+        if not isinstance(data, dict):
+            continue
+        for z in getattr(data.get("controller"), "zones", []) or []:
+            try:
+                targets[getattr(z, "name", "?")] = z.effective_setpoint()
+            except Exception:  # noqa: BLE001
+                targets[getattr(z, "name", "?")] = None
+    connection.send_result(
+        msg["id"], {"available": True, "rooms": hist.as_payload(targets)}
+    )
 
 
 def _meter_comparator(hass: HomeAssistant):

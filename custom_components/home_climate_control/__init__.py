@@ -365,6 +365,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "node_id": entry.data.get(CONF_NODE_ID, ""),
     }
 
+    # Per-room temperature history: the data behind the room-card
+    # sparkline, the room chart and the time-on-target metric. Observed on
+    # every control tick; persisted in the HA Store.
+    from .room_history import RoomHistory
+
+    room_hist = RoomHistory(hass)
+    await room_hist.async_load()
+    hass.data[DOMAIN][entry.entry_id]["room_history"] = room_hist
+    controller.room_history = room_hist
+    entry.async_on_unload(room_hist.async_stop)
+
     # Optional real-meter comparison: records one last reading per local
     # day from the configured meter sensor; the panel's Statistics tab
     # compares it against the estimate and suggests a calibration (the
