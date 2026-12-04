@@ -1199,7 +1199,9 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc2-adj button {
           width: 34px; height: 34px; border-radius: 50%;
           border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05);
-          color: #e8ecf1; font-size: 1.15rem; font-weight: 300; cursor: pointer; line-height: 1;
+          color: #e8ecf1; font-size: 1.15rem; font-weight: 300; cursor: pointer;
+          display: inline-flex; align-items: center; justify-content: center;
+          padding: 0; line-height: 1; flex: 0 0 auto;
         }
         #hcc-zones-wrap .zc2-adj button:hover { background: rgba(255,255,255,.11); border-color: rgba(255,255,255,.25); }
         #hcc-zones-wrap .zc2-chartwrap { margin-top: 4px; }
@@ -1243,6 +1245,9 @@ class HomeClimatePanel extends HTMLElement {
           background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.09);
           color: #aeb9c5; font-size: 1rem;
           display: inline-flex; align-items: center; justify-content: center;
+        }
+        #hcc-zones-wrap .zc2-icobtn svg {
+          width: 15px; height: 15px; display: block; margin: 0 !important;
         }
         #hcc-zones-wrap .zc2-icobtn:hover { background: rgba(255,255,255,.1); color: #fff; }
         #hcc-zones-wrap .zc2-icobtn.red:hover { color: #ff8a80; border-color: #ef535055; }
