@@ -378,6 +378,11 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                         else False
                     ),
                     "valve_pct": getattr(zone, "_valve_pct", None),
+                    "blocked_by": (
+                        zone.heating_blocked_by()
+                        if hasattr(zone, "heating_blocked_by")
+                        else None
+                    ),
                     # Display-honest valve state ("open"/"closed"/None).
                     # valve_pct mirrors the TRV number entity, which is an
                     # opening limit, not a live position — the panel must

@@ -111,6 +111,18 @@ def install_ha_stubs() -> None:
     helpers.restore_state = restore
     entity_platform = _mod("homeassistant.helpers.entity_platform")
     entity_platform.AddEntitiesCallback = object
+    issue_registry = _mod("homeassistant.helpers.issue_registry")
+    class _IssueSeverity:
+        ERROR = "error"
+        WARNING = "warning"
+        CRITICAL = "critical"
+        def __init__(self, value):
+            self.value = value
+    issue_registry.IssueSeverity = _IssueSeverity
+    issue_registry.async_create_issue = MagicMock(name="create_issue")
+    issue_registry.async_delete_issue = MagicMock(name="delete_issue")
+    issue_registry.async_get = MagicMock(name="ir_get")
+    helpers.issue_registry = issue_registry
     aiohttp_client = _mod("homeassistant.helpers.aiohttp_client")
     aiohttp_client.async_get_clientsession = MagicMock()
 

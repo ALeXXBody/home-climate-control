@@ -51,7 +51,7 @@ class _NodeState:
     __slots__ = (
         "node_id", "last_rx", "telemetry_rx", "online", "ot_valid", "outdoor_temp",
         "outdoor_rx", "flow_temp", "return_temp", "modulation", "pressure",
-        "flame", "ch_active", "fault_text", "commanded_setpoint",
+        "flame", "ch_active", "fault_text", "diag_state", "commanded_setpoint",
         "custom", "sensors_snapshot", "tset_cap", "ot_map",
     )
 
@@ -72,6 +72,9 @@ class _NodeState:
         self.flame: bool | None = None
         self.ch_active: bool | None = None
         self.fault_text: str | None = None
+        # "fault" / "ok" / "unknown" — the board's own verdict on the
+        # boiler's ASF/OEM diagnostic state (boiler_state topic).
+        self.diag_state: str | None = None
         self.commanded_setpoint: float | None = None
         self.custom: dict[str, float] = {}
         self.sensors_snapshot: list = []
@@ -195,6 +198,14 @@ class HcsMqttBackend(BoilerBackend):
         if outdoor is not None:
             st.outdoor_temp = outdoor
             st.outdoor_rx = time.monotonic()
+        # Boiler diagnostic verdict rides the same primary path (October
+        # 2026: MQTT went blind for a week while HTTP stayed alive).
+        bd = d.get("boiler_diag")
+        if isinstance(bd, dict):
+            state = bd.get("state")
+            if state in ("fault", "ok", "unknown"):
+                st.diag_state = state
+            st.fault_text = bd.get("text") or None
         # Absent keys must not wipe a value MQTT already delivered.
         if "ot_valid" in d:
             st.ot_valid = bool(d.get("ot_valid"))
@@ -526,7 +537,12 @@ class HcsMqttBackend(BoilerBackend):
         elif key == "ch_active":
             st.ch_active = _onoff(text)
         elif key == "boiler_diag":
-            st.fault_text = text
+            # The board republishes this every tick: healthy = empty text.
+            # An empty payload must CLEAR the cached fault — otherwise the
+            # last fault would read as active forever after it resolved.
+            st.fault_text = text or None
+        elif key == "boiler_state":
+            st.diag_state = text or None
 
     # --- board binding ----------------------------------------------------------
     def _maybe_adopt(self, st: _NodeState) -> None:

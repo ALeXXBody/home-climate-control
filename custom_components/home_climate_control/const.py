@@ -116,6 +116,8 @@ OUTDOOR_STALE_AFTER_SECONDS = 1800
 # Curve fallback when NO outdoor source is available (dead boiler + no HA
 # sensor): a mild estimate instead of design-outdoor (-10 °C → full load).
 NO_OUTDOOR_FALLBACK_C = 0.0
+# UK heating-degree-day base (matches the meter-side billing convention).
+DEGREE_DAY_BASE_C = 15.5
 
 # --- Control loop ------------------------------------------------------------
 CONTROL_LOOP_SECONDS = 60

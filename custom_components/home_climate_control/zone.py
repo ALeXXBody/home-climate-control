@@ -548,6 +548,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         dead = self._dead_time_s()
         return {
             "demand_level": round(self._demand, 3),
+            "heating_blocked_by": self.heating_blocked_by(),
             "pid_flow_contribution": round(self._pid_output, 2),
             "window_open": self._window_open,
             "floor": self.floor,
@@ -1018,6 +1019,35 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
 
     def paused(self) -> bool:
         return self._window_open
+
+    def heating_blocked_by(self) -> str | None:
+        """Why this room is not calling for heat, as a stable token.
+
+        None when heating is possible. Tokens describe behaviour only and
+        mirror exactly what wants_heat() checks, in the same order:
+
+        * ``off`` — the room is switched off;
+        * ``window`` — a window/door contact or the slope detector has
+          the room paused;
+        * ``manual`` — observe-only room, never drives boiler demand;
+        * ``no_temperature`` — smart room with no usable temperature
+          reading whose TRV also reports no heating: the loop cannot
+          tell whether the room needs heat.
+
+        Floor rooms are exempt from the last case — the loop is their
+        only control mechanism, so they always call when below target.
+        """
+        if self._hvac_mode != HVACMode.HEAT:
+            return "off"
+        if self._window_open:
+            return "window"
+        if self.heater_control == "manual":
+            return "manual"
+        if self.heater_control == HEAT_CONTROL_FLOOR:
+            return None
+        if self._temp_current() is None and not self._trv_requests_heat():
+            return "no_temperature"
+        return None
 
     @callback
     def on_sensor_update(

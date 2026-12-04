@@ -107,5 +107,35 @@
         }
       }
     }
+  },
+  "issues": {
+    "board_telemetry_stalled": {
+      "title": "Board telemetry stalled",
+      "description": "The linked Home Climate System board has not sent any telemetry for over 15 minutes. Control continues on the last known values; check the board's power and the MQTT connection. The integration re-asserts its subscription automatically."
+    },
+    "outdoor_temperature_missing": {
+      "title": "No outdoor temperature source",
+      "description": "Heating is on but no outdoor temperature is available (boiler sensor, 1-Wire probe or HA sensor). The curve is holding its last value. Provide any outdoor source to restore weather compensation."
+    },
+    "room_temperature_missing": {
+      "title": "No temperature reading for {room}",
+      "description": "The room {room} has no usable temperature reading and its TRV reports no heating, so the loop cannot tell whether the room needs heat. Check the room's temperature sensor and TRV."
+    },
+    "boiler_fault_active": {
+      "title": "Boiler reports a fault",
+      "description": "The boiler's OpenTherm diagnostics report an active fault: {detail}. Check the boiler itself; the fault text in the Boiler diagnostic sensor updates as the boiler reports."
+    },
+    "boiler_pressure_low": {
+      "title": "Boiler pressure low ({pressure} bar)",
+      "description": "The system pressure has fallen below the sealed-system floor. Top up the filling loop; a repeated need to top up usually means a leak."
+    },
+    "boiler_pressure_slow_loss": {
+      "title": "Boiler pressure is slowly dropping",
+      "description": "The recorded pressure fell by 0.3 bar or more over the last week or longer. Watch for a micro-leak (radiator bleed valves, expansion vessel)."
+    },
+    "boiler_pressure_topups": {
+      "title": "Frequent pressure top-ups ({count} in 30 days)",
+      "description": "The pressure history shows repeated rises of 0.15 bar or more — the pattern of a top-up-then-leak cycle. The system is losing water somewhere."
+    }
   }
 }

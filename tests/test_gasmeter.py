@@ -240,3 +240,20 @@ def test_controller_feeds_meter_from_backend_telemetry():
     diag = c.diagnostics()
     assert "gas" in diag
     assert diag["gas"]["mode"] == "modulating"
+
+
+def test_frozen_return_treated_as_no_reading():
+    """A return at or below 0 °C is a frozen system / fault, not a number:
+    the ΔT estimate must refuse it and fall back to the on/off estimate."""
+    g = meter(rated_power_kw=24.0)
+    hyd, dtk = g.hydronic_kw(flow_temp=60.0, return_temp=0.0)
+    assert hyd is None and dtk is None
+    rate, mode = g.current_rate_kw(
+        flame_on=True, modulation=None, flow_temp=60.0, return_temp=0.0
+    )
+    assert mode == "on/off estimate"
+    # negative return is equally implausible
+    hyd, dtk = g.hydronic_kw(flow_temp=60.0, return_temp=-1.5)
+    assert hyd is None and dtk is None
+    # last_dt must not carry the garbage ΔT either
+    assert g.last_dt_k is None

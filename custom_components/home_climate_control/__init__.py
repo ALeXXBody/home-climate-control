@@ -362,6 +362,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "node_id": entry.data.get(CONF_NODE_ID, ""),
     }
 
+    # Repair issues (Settings → Repairs): the conditions the panel badges
+    # show, surfaced where HA users look for problems. Demo entries simulate
+    # a house — nothing to watch there.
+    repairs_watch = None
+    if entry.data.get(CONF_BACKEND, BACKEND_HCS) != BACKEND_DEMO:
+        from datetime import timedelta as _td
+
+        from homeassistant.helpers.event import async_track_time_interval
+
+        from .repairs_watch import RECHECK_INTERVAL_S, RepairsWatch
+
+        repairs_watch = RepairsWatch(hass, controller, backend)
+        hass.data[DOMAIN][entry.entry_id]["repairs_watch"] = repairs_watch
+        _repairs_unsub = async_track_time_interval(
+            hass, repairs_watch.async_tick, _td(seconds=RECHECK_INTERVAL_S)
+        )
+        await repairs_watch.async_tick()
+
+        def _stop_repairs_watch(_event=None):
+            if _repairs_unsub:
+                _repairs_unsub()
+            hass.async_create_task(repairs_watch.async_stop())
+
+        entry.async_on_unload(_stop_repairs_watch)
+
     await async_setup_websocket(hass)
     await async_register_panel(hass)
 

@@ -23,6 +23,8 @@ from typing import Any
 
 from homeassistant.helpers.storage import Store
 
+from .const import DEGREE_DAY_BASE_C
+
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY = "home_climate_control_stats"
@@ -194,6 +196,19 @@ class HccStats:
                              if d.get("flow_n") else None),
                 "max_demand": round(d.get("max_demand", 0.0), 1),
             })
+        # Degree days (base 15.5 °C, the UK billing convention) and gas
+        # normalised by them — the weather-honest efficiency number.
+        for r in out:
+            if r.get("out_avg") is None:
+                r["degdays"] = None
+                r["kwh_per_dd"] = None
+                continue
+            dd = max(0.0, DEGREE_DAY_BASE_C - r["out_avg"])
+            r["degdays"] = round(dd, 2)
+            # A day with <1 degree-day carries no meaningful normalisation
+            # (summer days); the raw kWh stays visible in the table.
+            r["kwh_per_dd"] = (round(r["gas_kwh"] / dd, 2)
+                               if dd >= 1.0 and r["gas_kwh"] > 0 else None)
         return out
 
     def summary(self) -> dict[str, Any]:
@@ -202,7 +217,13 @@ class HccStats:
         def sum_key(key: str, days: int) -> float:
             return round(sum(r.get(key) or 0.0 for r in rows[-days:]), 2)
 
+        dd30 = sum(r.get("degdays") or 0.0 for r in rows[-30:])
+        gas30 = sum_key("gas_kwh", 30)
+        kwh_per_dd_30d = (
+            round(gas30 / dd30, 2) if dd30 >= 5.0 and gas30 > 0 else None
+        )
         return {
+            "kwh_per_dd_30d": kwh_per_dd_30d,
             "today": rows[-1] if rows else None,
             "gas_kwh_7d": sum_key("gas_kwh", 7),
             "gas_kwh_30d": sum_key("gas_kwh", 30),

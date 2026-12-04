@@ -181,6 +181,15 @@ class GasMeter:
         """
         if flow_temp is None or return_temp is None:
             return None, None
+        # A heating return at or below 0 °C is not a measurement — it is a
+        # frozen system (or a fault), and burner-on ΔT from it would be
+        # garbage. Treat it as no reading; the estimate falls back to
+        # modulation/on-off until a plausible return arrives.
+        try:
+            if float(return_temp) <= 0.0:
+                return None, None
+        except (TypeError, ValueError):
+            return None, None
         try:
             dtk = float(flow_temp) - float(return_temp)
         except (TypeError, ValueError):

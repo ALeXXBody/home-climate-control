@@ -1717,9 +1717,15 @@ class HomeClimatePanel extends HTMLElement {
       title: `Gas · kWh/day — last ${Math.min(30, rows.length)} days`,
       rows, key: "gas_kwh", unit: "kWh", color: "#ffb74d",
     });
+    const ddRows = rows.filter(r => r.kwh_per_dd != null);
+    const ddChart = ddRows.length >= 3 ? this._dailyBars({
+      title: `Efficiency · kWh per degree-day (base 15.5 °C) — last ${Math.min(30, ddRows.length)} days`,
+      rows: ddRows, key: "kwh_per_dd", unit: "kWh/°D", color: "#aed581",
+    }) : "";
     const rowsHtml = (d.rows || []).slice().reverse().slice(0, 21).map(r => `
       <tr><td>${this._esc(r.day)}</td><td>${r.gas_kwh}</td>${price ? `<td>${r.cost != null ? r.cost : "—"}</td>` : ""}
       <td>${r.out_avg != null ? r.out_avg : "—"}/ ${r.out_min != null ? r.out_min : "—"}/${r.out_max != null ? r.out_max : "—"}</td>
+      <td>${r.kwh_per_dd != null ? r.kwh_per_dd : "—"}</td>
       <td>${typeof r.heat_degmin === "number" ? (r.heat_degmin / 864).toFixed(1) : "—"}</td><td>${r.burner_h}</td><td>${r.flow_avg != null ? r.flow_avg : "—"}</td></tr>`).join("");
     return `
       <div class="card">
@@ -1737,16 +1743,20 @@ class HomeClimatePanel extends HTMLElement {
           <div><small>Today — heat demand (avg)</small><br><b>${hdToday.toFixed(1)} %</b></div>
           <div><small>30 days — heat demand (avg/day)</small><br><b>${hdAvg30.toFixed(1)} %</b></div>
           <div><small>30 days — burner</small><br><b>${sm.burner_h_30d} h</b></div>
+          <div title="Gas normalised by heating degree days (base 15.5 °C) — the weather-honest efficiency number. Days warmer than the base are excluded."><small>30 days — efficiency</small><br><b>${sm.kwh_per_dd_30d != null ? sm.kwh_per_dd_30d + " kWh/°D" : "—"}</b></div>
           <div><small>Days collected</small><br><b>${sm.days}</b></div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px">
           <div style="flex:1 1 440px;min-width:320px">${heatChart}</div>
           <div style="flex:1 1 440px;min-width:320px">${gasChart}</div>
         </div>
+        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px">
+          <div style="flex:1 1 440px;min-width:320px">${ddChart || '<div class="card" style="margin:0"><p class="sub">Efficiency chart appears once ≥3 days have degree-day data (days warmer than 15.5 °C are excluded).</p></div>'}</div>
+        </div>
         ${chart || '<p class="sub">Not enough outdoor/gas data yet — the scatter appears once ≥3 days have both an outdoor average and gas consumption.</p>'}
         <h4 style="margin:14px 0 6px">Recent days</h4>
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
-          <tr style="opacity:.6;text-align:left"><th>Day</th>${price ? "<th>Cost</th>" : ""}<th>kWh</th><th>Out °C (avg/min/max)</th><th>Heat demand (avg %)</th><th>Burner h</th><th>Flow °C</th></tr>
+          <tr style="opacity:.6;text-align:left"><th>Day</th>${price ? "<th>Cost</th>" : ""}<th>kWh</th><th>Out °C (avg/min/max)</th><th>kWh/°D</th><th>Heat demand (avg %)</th><th>Burner h</th><th>Flow °C</th></tr>
           ${rowsHtml}
         </table>
       </div>`;
@@ -2681,6 +2691,7 @@ class HomeClimatePanel extends HTMLElement {
                   ${!manual && health[z.name]?.flag ? ' · <span class="badge heat" title="Demands heat at full flow for a long time without getting warm — check radiator size, bleeding, or TRV">⚠ struggling</span>' : ""}
                   ${!manual && health[z.name]?.block ? ' · <span class="badge heat" title="The room is not warming while its TRV head already reads satisfied — warm air is probably streaming past or onto the TRV. The room won\'t be warm from this valve state." style="cursor:help">TRV satisfied, room cold?</span>' : ""}
                   ${!manual && calHere ? ' · <span class="badge heat">calibrating… keep the room closed</span>' : ""}
+                  ${!manual && z.blocked_by === "no_temperature" ? ' · <span class="badge heat" title="No usable temperature reading and the TRV reports no heating — the loop cannot tell whether this room needs heat">no temperature data</span>' : ""}
                 </div>
                 ${infoRowsHtml}
               </div>`;

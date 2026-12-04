@@ -391,7 +391,8 @@ check(
 el._status.systems[0].zones = [
   { name: "Office", floor: 0, current_temperature: 18.0, target_temperature: 20,
     effective_setpoint: 20, demand_level: 0.4, hvac_action: "heating",
-    heat_control: "smart", window_open: false,
+    heat_control: "smart", window_open: false, blocked_by: null,
+    blocked_by: "no_temperature",
     batteries: [
       { entity: "climate.office_trv", kind: "trv", name: "Office TRV", level: 76, low: false },
       { entity: "sensor.office_temp", kind: "temp", name: "Office sensor", level: 18, low: true },
@@ -435,6 +436,18 @@ const subCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
 check(!subCard.querySelector(".zc-sub").textContent.includes("→"),
   "sub-line must not duplicate the target (profiles drive the dial)");
 check(!el._fpFocus, "fp focus flag not cleared after render");
+{
+// heating_blocked_by (2026-12-04): the sub-line explains WHY a room is
+// not calling for heat when the reason is not already visible
+const blockedCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
+  .find((c) => c.textContent.includes("Office"));
+check(blockedCard.querySelector(".zc-sub").textContent.includes("no temperature data"),
+  "no_temperature must surface as a sub-line badge");
+const atticCard2 = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
+  .find((c) => c.textContent.includes("Attic"));
+check(!atticCard2.querySelector(".zc-sub").textContent.includes("no temperature data"),
+  "rooms without a block reason must not carry the badge");
+}
 const flashed = el.shadowRoot.querySelector(".fp-flash");
 check(!!flashed && flashed.textContent.includes("Attic"),
   "clicked room card not highlighted on Rooms tab");
@@ -478,6 +491,52 @@ check(!tileMeta.includes("Valve Opening"),
 
 
 // ── OpenTherm console gates (Device tab) ─────────────────────────────
+// ── Gate: degree-day efficiency (2026-12-04) ────────────────────────────
+// summary chip, daily chart and a table column — all weather-honest kWh/°D
+{
+  el._statsData = {
+    available: true,
+    summary: {
+      today: { gas_kwh: 100, cost: 7.9, heat_degmin: 17280, day: "2026-12-03" },
+      gas_kwh_7d: 700, gas_kwh_30d: 2800, cost_7d: 55, cost_30d: 221,
+      heat_degmin_30d: 864000, burner_h_30d: 240,
+      kwh_per_dd_30d: 9.5, price_per_kwh: 0.079, days: 12,
+    },
+    rows: [
+      { day: "2026-11-30", gas_kwh: 110, cost: 8.7, heat_degmin: 17280,
+        out_avg: 4.5, out_min: 1, out_max: 7, degdays: 11, kwh_per_dd: 10,
+        burner_h: 8.5, ch_h: 8.7, flow_avg: 56, max_demand: 0.7 },
+      { day: "2026-12-01", gas_kwh: 100, cost: 7.9, heat_degmin: 17280,
+        out_avg: 5.5, out_min: 2, out_max: 8, degdays: 10, kwh_per_dd: 10,
+        burner_h: 8, ch_h: 8.2, flow_avg: 55, max_demand: 0.6 },
+      { day: "2026-12-02", gas_kwh: 100, cost: 7.9, heat_degmin: 17280,
+        out_avg: 15.0, out_min: 13, out_max: 17, degdays: 0.5, kwh_per_dd: null,
+        burner_h: 8, ch_h: 8.2, flow_avg: 55, max_demand: 0.6 },
+      { day: "2026-12-03", gas_kwh: 90, cost: 7.1, heat_degmin: 17280,
+        out_avg: 3.5, out_min: 0, out_max: 6, degdays: 12, kwh_per_dd: 7.5,
+        burner_h: 7.5, ch_h: 7.9, flow_avg: 54, max_demand: 0.5 },
+    ],
+    trend: { slope: -4.1, intercept: 129, points: 2 },
+  };
+  el._tab = "stats";
+  el._render();
+  await new Promise((r) => setTimeout(r, 20));
+  const statsWrap = el.shadowRoot.getElementById("hcc-stats-wrap");
+  check(statsWrap.textContent.includes("kWh/°D"),
+    "stats: efficiency chip (kWh/°D) missing from the summary");
+  check(statsWrap.textContent.includes("9.5"),
+    "stats: 30-day kWh/°D value missing");
+  check(statsWrap.textContent.includes("kWh per degree-day"),
+    "stats: efficiency chart title missing");
+  check(statsWrap.textContent.includes("10") &&
+        statsWrap.textContent.includes("—"),
+    "stats: table must show kWh/°D with a dash for warm days");
+  // regression: nothing about the scatter/charts broke
+  check(statsWrap.querySelector("svg") !== null,
+    "stats: charts missing after the degree-day addition");
+  el._tab = "devices";
+}
+
 el._otlogNodeId = "hcs-test";
 el._otlogLines = [
   "[  12.30] READ Status      0041 -> OK   R-ACK Status     0141 = 21.50",
