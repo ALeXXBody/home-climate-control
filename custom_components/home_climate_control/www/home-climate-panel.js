@@ -1859,6 +1859,34 @@ class HomeClimatePanel extends HTMLElement {
           font-size: .55rem; letter-spacing: .22em; text-transform: uppercase; color: #5a6570;
         }
 
+        /* ── compact control deck (System) ── */
+        .ctl-grid {
+          display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+          gap: 10px;
+        }
+        .ctl-grid .row {
+          margin-top: 0 !important;
+          flex-wrap: wrap;          /* never spill outside the tile */
+          row-gap: 6px;
+        }
+        .ctl-grid .row input[type="number"],
+        .ctl-grid .row button,
+        .ctl-grid .row span { flex: 0 0 auto; }
+        .ctl-grid .row:has(input[type="range"]) { grid-column: 1 / -1; }
+        /* ── settings rows: label left, control right ── */
+        .set-row {
+          display: flex; align-items: center; justify-content: space-between;
+          gap: 14px; padding: 7px 0;
+          border-bottom: 1px solid rgba(255,255,255,.05);
+        }
+        .set-row:last-child { border-bottom: 0; }
+        .set-row .set-l { font-size: .8rem; color: #c7d0d9; flex: 1 1 auto; }
+        .set-row input, .set-row select {
+          flex: 0 1 auto; width: auto; min-width: 120px; max-width: 220px;
+          padding: 6px 10px;
+        }
+        .settings-grid .card h3 { margin-bottom: 2px; }
+
         /* ── Glasshouse controls: the whole app speaks one language ── */
         button {
           cursor: pointer;
@@ -3982,7 +4010,7 @@ class HomeClimatePanel extends HTMLElement {
         ).join("");
       return `<option value="" ${!selected ? "selected" : ""}>${placeholder}</option>${opts}`;
     };
-    const selCls = 'style="width:100%;padding:8px;background:var(--secondary-background-color,#1c1c1c);color:inherit;border:1px solid var(--divider-color,#333);border-radius:6px"';
+    const selCls = 'data-row-ctl';
     const numCls = selCls;
     // Presence chips: draft survives re-renders until Save commits it.
     const occSel = Array.isArray(this._occDraft)
@@ -4016,10 +4044,10 @@ class HomeClimatePanel extends HTMLElement {
       <div class="floor-head" style="grid-column:1/-1;margin:0 2px 0">Heating control</div>
       <div class="card">
         <h3>Curve &amp; flow limits</h3>
-        <label>Heating curve coefficient</label>
-        <input type="number" id="so-curve" step="0.1" min="0.2" max="3" value="${num(o.curve_coeff)}" ${numCls}>
-        <label>Design outdoor temperature (°C)</label>
-        <input type="number" id="so-design-outdoor" step="1" min="-35" max="15" value="${num(o.design_outdoor ?? -10)}" ${numCls}>
+        <div class="set-row"><label>Heating curve coefficient</label>
+        <input type="number" id="so-curve" step="0.1" min="0.2" max="3" value="${num(o.curve_coeff)}" ${numCls}></div>
+        <div class="set-row"><label>Design outdoor temperature (°C)</label>
+        <input type="number" id="so-design-outdoor" step="1" min="-35" max="15" value="${num(o.design_outdoor ?? -10)}" ${numCls}></div>
         <label style="margin-top:6px">Min flow °C</label>
         <input type="number" id="so-minflow" step="1" min="10" max="90" value="${num(o.min_flow_temp)}" ${numCls}>
         <label style="margin-top:6px">Max flow °C</label>
@@ -4034,27 +4062,27 @@ class HomeClimatePanel extends HTMLElement {
       </div>
       <div class="card">
         <h3>Outdoor &amp; wind</h3>
-        <label>Outdoor temperature fallback</label>
-        <select id="so-outdoor" ${selCls}>${optList(["sensor", "weather"], o.outdoor_sensor, "— none (boiler only) —")}</select>
+        <div class="set-row"><label>Outdoor temperature fallback</label>
+        <select id="so-outdoor" ${selCls}>${optList(["sensor", "weather"], o.outdoor_sensor, "— none (boiler only) —")}</select></div>
         ${ck("wind_compensation", "Wind compensation", o.wind_compensation)}
-        <label>Weather entity (wind)</label>
-        <select id="so-wind-entity" ${selCls}>${optList(["weather"], o.wind_entity, "— none —")}</select>
+        <div class="set-row"><label>Weather entity (wind)</label>
+        <select id="so-wind-entity" ${selCls}>${optList(["weather"], o.wind_entity, "— none —")}</select></div>
         <label style="margin-top:6px">Wind trim cap (°C)</label>
         <input type="number" id="so-wind-cap" step="0.5" min="1" max="6" value="${num(o.wind_max_delta)}" ${numCls}>
         <div class="settings-save">${saveBtn("outdoor")}</div>
       </div>
       <div class="card">
         <h3>Low-load behaviour</h3>
-        <label>Boiler minimum modulation (%)</label>
-        <input type="number" id="so-minmod" step="1" min="5" max="80" value="${num(o.boiler_min_modulation)}" ${numCls}>
+        <div class="set-row"><label>Boiler minimum modulation (%)</label>
+        <input type="number" id="so-minmod" step="1" min="5" max="80" value="${num(o.boiler_min_modulation)}" ${numCls}></div>
         ${ck("duty_cycle_enabled", "Low-load duty cycling", o.duty_cycle_enabled)}
         <div class="settings-save">${saveBtn("load")}</div>
       </div>
       <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Presence & schedule</div>
       <div class="card">
         <h3>Schedule</h3>
-        <label>Schedule entity</label>
-        <select id="so-sched" ${selCls}>${optList(["schedule", "input_select", "sensor", "input_text"], o.schedule_entity, "— none —")}</select>
+        <div class="set-row"><label>Schedule entity</label>
+        <select id="so-sched" ${selCls}>${optList(["schedule", "input_select", "sensor", "input_text"], o.schedule_entity, "— none —")}</select></div>
         <label style="margin-top:6px">Preset when ON</label>
         <select id="so-sched-on" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.schedule_on_preset ? "selected" : ""}>${p}</option>`).join("")}</select>
         <label style="margin-top:6px">Preset when OFF</label>
@@ -4081,8 +4109,8 @@ class HomeClimatePanel extends HTMLElement {
       <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Energy & metering</div>
       <div class="card">
         <h3>Gas metering</h3>
-        <label>Nameplate heat input (kW)</label>
-        <input type="number" id="so-gas-rated" step="0.1" min="0" max="200" value="${num(o.rated_heat_input_kw)}" ${numCls}>
+        <div class="set-row"><label>Nameplate heat input (kW)</label>
+        <input type="number" id="so-gas-rated" step="0.1" min="0" max="200" value="${num(o.rated_heat_input_kw)}" ${numCls}></div>
         <label style="margin-top:6px">Minimum heat input (kW)</label>
         <input type="number" id="so-gas-min" step="0.1" min="0" max="200" value="${num(o.min_heat_input_kw)}" ${numCls}>
         <label style="margin-top:6px">No-modulation duty factor</label>
@@ -4106,8 +4134,8 @@ class HomeClimatePanel extends HTMLElement {
       </div>
             <div class="card">
         <h3>Preset temperatures (°C)</h3>
-        <label>Comfort</label>
-        <input type="number" id="so-pre-comfort" step="0.5" min="5" max="35" value="${num(o.preset_temps?.comfort)}" ${numCls}>
+        <div class="set-row"><label>Comfort</label>
+        <input type="number" id="so-pre-comfort" step="0.5" min="5" max="35" value="${num(o.preset_temps?.comfort)}" ${numCls}></div>
         <label style="margin-top:6px">Eco</label>
         <input type="number" id="so-pre-eco" step="0.5" min="5" max="35" value="${num(o.preset_temps?.eco)}" ${numCls}>
         <label style="margin-top:6px">Away</label>
@@ -4121,10 +4149,10 @@ class HomeClimatePanel extends HTMLElement {
       <div class="card">
         <h3>Your boiler</h3>
         ${detected}
-        <label>Manufacturer</label>
+        <div class="set-row"><label>Manufacturer</label>
         <select id="hcc-bi-make" data-role="bi-make" ${selCls}>
           <option value="">— auto-detected —</option>
-        </select>
+        </select></div>
         <label style="margin-top:8px">Model</label>
         <select id="hcc-bi-model" ${selCls}>
           <option value="">—</option>
@@ -4141,10 +4169,10 @@ class HomeClimatePanel extends HTMLElement {
         <label style="display:flex;align-items:center;gap:8px;margin:8px 0">
           <input type="checkbox" id="hcc-fs-en"> Enable failsafe heating
         </label>
-        <label>Flow setpoint °C</label>
-        <input type="number" id="hcc-fs-flow" min="20" max="90" step="1" value="40">
-        <label>Grace period (minutes)</label>
-        <input type="number" id="hcc-fs-grace" min="1" max="120" step="1" value="10">
+        <div class="set-row"><label>Flow setpoint °C</label>
+        <input type="number" id="hcc-fs-flow" min="20" max="90" step="1" value="40"></div>
+        <div class="set-row"><label>Grace period (minutes)</label>
+        <input type="number" id="hcc-fs-grace" min="1" max="120" step="1" value="10"></div>
         <button class="ghost" type="button" data-action="save-failsafe"
           style="margin-top:8px;padding:6px 14px">Save to device</button>
         <span id="hcc-fs-msg" style="margin-left:8px;font-size:.85rem"></span>
@@ -4356,7 +4384,10 @@ class HomeClimatePanel extends HTMLElement {
         <div class="card"><h3>Curve coefficient</h3><div class="metric">${this._fmt(sys.curve_coeff)}</div>
         ${this._curveAdviceHtml(sys)}</div>
         <div class="card"><h3>Flow limits</h3><div class="metric">${this._fmt(sys.min_flow)}<span class="unit"> / </span>${this._fmt(sys.max_flow)}<span class="unit">°C</span></div>${(sys.tset_cap ?? sys.boiler?.tset_cap) != null ? `<p class="sub">Boiler maximum: ${this._fmt(sys.tset_cap ?? sys.boiler.tset_cap)} °C</p>` : ""}</div>
-        ${this._otMapHtml(sys.ot)}
+        <details class="e-fold">
+          <summary>Advanced telemetry — OpenTherm map · rooms table · training data · probes</summary>
+          <div class="diag-compact" style="margin-top:8px">
+                  ${this._otMapHtml(sys.ot)}
         ${sys.cycle_guard ? `<div class="card"><h3>Burner cycles</h3><div class="metric">${sys.cycle_guard.starts_1h}<span class="unit">/h</span></div><p class="sub">${this._esc(sys.cycle_guard.last_reason || sys.cycle_guard.state)} · patience ×${this._esc(sys.cycle_guard.multiplier)}</p></div>` : ""}
         ${sys.gas ? `<div class="card"><h3>Gas (est.)</h3>
           <div class="metric">${this._esc(sys.gas.today_kwh)}<span class="unit">kWh today</span></div>
@@ -4429,6 +4460,8 @@ class HomeClimatePanel extends HTMLElement {
           ${sys.probes.map(p => `<p class="sub"><strong>${this._esc((p.addr || "").slice(-8) || "?")}</strong>: ${p.temp_c != null ? this._esc(p.temp_c) + "°C" : "—"} · ${this._esc(p.health || "?")} · ${this._esc(p.role || "none")}${p.name ? " · " + this._esc(p.name) : ""}</p>`).join("")}
         </div>` : ""}
         <div class="card"><h3>Entry</h3><div class="sub">${this._esc(sys.entry_id || "")}</div></div>
+          </div>
+        </details>
       </div>`;
   }
 
@@ -4467,6 +4500,7 @@ class HomeClimatePanel extends HTMLElement {
         ${fs !== "OFF" ? `<span class="badge heat">failsafe: ${this._esc(fs)}</span>` : ""}
       </div>
 
+        <div class="ctl-grid">
         <div class="row"><label>Central heating</label>
           <button type="button" class="${c.ch_enable === false ? "" : "a"}" data-ctl-node="${node}" data-ctl-key="ch_enable" data-ctl-value="true">CH on</button>
           <button type="button" class="ghost" data-ctl-node="${node}" data-ctl-key="ch_enable" data-ctl-value="false">CH off</button>
@@ -4514,7 +4548,8 @@ class HomeClimatePanel extends HTMLElement {
             value="${dv("wc_fmax", "")}" data-draft-node="${node}" data-draft-key="wc_fmax">
           <input type="number" step="1" style="max-width:80px" title="Flow min" placeholder="Min"
             value="${dv("wc_fmin", "")}" data-draft-node="${node}" data-draft-key="wc_fmin">
-          <button type="button" class="a" data-wc-apply="${node}">Apply curve</button></div>`;
+          <button type="button" class="a" data-wc-apply="${node}">Apply curve</button></div>
+        </div>`;
     }).join("");
   }
 
