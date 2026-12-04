@@ -722,6 +722,22 @@ class HomeClimatePanel extends HTMLElement {
           border: 1px solid rgba(255,255,255,.07);
           margin-bottom: 10px;
         }
+        .hcc-boiler-strip .bl-img {
+          flex: 0 0 56px; height: 46px; display: flex;
+          align-items: center; justify-content: center;
+          border-radius: 10px; padding: 3px; box-sizing: border-box;
+          background: rgba(255,255,255,.05);
+          border: 1px solid rgba(255,255,255,.07);
+        }
+        .hcc-boiler-strip .bl-img img {
+          max-width: 100%; max-height: 100%; object-fit: contain;
+          filter: drop-shadow(0 3px 6px rgba(0,0,0,.55));
+        }
+        .hcc-boiler-strip .bl-name {
+          font-size: .62rem; letter-spacing: .18em; text-transform: uppercase;
+          color: #9aa7b5; white-space: nowrap; overflow: hidden;
+          text-overflow: ellipsis; max-width: 200px;
+        }
         .hcc-boiler-strip .bl-state {
           display: inline-flex; align-items: center; gap: 7px;
           font-size: .6rem; letter-spacing: .2em; text-transform: uppercase;
@@ -2724,8 +2740,16 @@ class HomeClimatePanel extends HTMLElement {
 
   _boilerStripHtml(sys) {
     // Compact fused boiler status — lives at the top of the Rooms tab.
+    // The real selected boiler's product photo stays visible (same look-up
+    // as the settings catalog: www/boilers/<make>_<model>.<ext>).
     const b = sys?.boiler || {};
     const gas = sys?.gas;
+    const bi = sys?.boiler_info || {};
+    const bMake = bi.make || bi.detected_make || "";
+    const bModel = bi.model || "";
+    const bImg = bi.image
+      ? `<span class="bl-img" title="${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}"><img src="${this._esc(bi.image)}" alt="${this._esc(bMake)} ${this._esc(bModel)}"></span>`
+      : "";
     const hot = b.ch_active || b.flame_on;
     const mod = this._fmt(b.modulation_level);
     const flowT = this._fmt(b.flow_temp);
@@ -2744,7 +2768,9 @@ class HomeClimatePanel extends HTMLElement {
       ? '<span class="bl-state on"><span class="dot"></span>Heating</span>'
       : '<span class="bl-state"><span class="dot"></span>Idle</span>';
     return `<div class="hcc-boiler-strip">
+      ${bImg}
       ${this._boilerPillHtml(sys)}
+      ${bMake || bModel ? `<span class="bl-name">${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}</span>` : ""}
       ${state}
       <span class="bl-stat">${stats.map(([k, v]) => `<span><i>${k}</i>${v}</span>`).join("")}</span>
       ${gas ? `<span class="bl-gas">${this._esc(gas.today_kwh)} kWh today</span>` : ""}
