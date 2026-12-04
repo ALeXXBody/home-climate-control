@@ -4360,16 +4360,15 @@ class HomeClimatePanel extends HTMLElement {
     const last = pts.length ? pts[pts.length - 1] : null;
     const lastDot = last ? `<circle cx="${X(last.o).toFixed(1)}" cy="${Y(last.f).toFixed(1)}" r="4.5" fill="#fff"/>` : "";
     return `
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
-        <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="none" stroke="var(--divider-color,#333)"/>
-        <line x1="${L}" x2="${W - R}" y1="${Y(0.5 * (y0 + y1)).toFixed(1)}" y2="${Y(0.5 * (y0 + y1)).toFixed(1)}" stroke="var(--divider-color,#333)" stroke-dasharray="4 4"/>
-        <text x="${L + 6}" y="${T + 14}" fill="#999" font-size="11">max ${this._esc(y1)}°C</text>
-        <text x="${L + 4}" y="${H - B - 6}" fill="#999" font-size="11">min ${this._esc(y0)}°C</text>
-        <text x="${L}" y="${H - 8}" fill="#888" font-size="11">${this._esc(x0)}°C out</text>
-        <text x="${W - R - 70}" y="${H - 8}" fill="#888" font-size="11">+25°C out</text>
-        <polyline points="${line}" fill="none" stroke="#ffb74d" stroke-width="2"/>
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+        <text x="${L + 6}" y="${T + 16}" fill="#8b98a5" font-size="15">max ${this._esc(y1)}°C</text>
+        <text x="${L + 4}" y="${H - B - 8}" fill="#8b98a5" font-size="15">min ${this._esc(y0)}°C</text>
+        <text x="${L}" y="${H - 8}" fill="#5a6570" font-size="12">${this._esc(x0)}°C out</text>
+        <text x="${W - R - 78}" y="${H - 8}" fill="#5a6570" font-size="12">+25°C out</text>
+        <line x1="${L}" x2="${W - R}" y1="${Y(0.5 * (y0 + y1)).toFixed(1)}" y2="${Y(0.5 * (y0 + y1)).toFixed(1)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="4 5"/>
+        <polyline points="${line}" fill="none" stroke="#ffb469" stroke-width="2.4" style="filter:drop-shadow(0 0 5px #ffb46966)"/>
         ${dots}${lastDot}
-        <text x="${W - R - 4}" y="${T + 14}" fill="#ffcc80" font-size="11" text-anchor="end">${this._esc(P.ref_setpoint)}°C SP · coeff ${this._esc(P.coeff)}</text>
+        <text x="${W - R - 4}" y="${T + 16}" fill="#67e1f7" font-size="13" text-anchor="end">${this._esc(P.ref_setpoint)}°C SP · coeff ${this._esc(P.coeff)}</text>
       </svg>
       ${pts.length ? "" : '<p class="sub" style="margin:4px 0" id="hcc-curve-msg">No operating points yet — the chart fills as the control loop runs.</p>'}`;
   }
@@ -4697,7 +4696,8 @@ class HomeClimatePanel extends HTMLElement {
             <div class="gcap"><span>Heating curve · 24 h operating points</span></div>
             <div id="hcc-curve-wrap">${this._curveChartHtml()}</div>
           </div>
-          <div class="card gauge"><div class="gcap"><span>Curve coefficient</span><b>${this._fmt(sys.curve_coeff)}</b></div>
+          <div class="card gauge"><div class="gcap"><span>Curve coefficient</span></div>
+          <div class="metric">${this._fmt(sys.curve_coeff)}</div>
           ${this._curveAdviceHtml(sys)}</div>
           <div class="card gauge"><div class="gcap"><span>Flow limits</span><b>${this._fmt(sys.min_flow)} / ${this._fmt(sys.max_flow)} °C</b></div>${(sys.tset_cap ?? sys.boiler?.tset_cap) != null ? `<p class="sub">Boiler maximum: ${this._fmt(sys.tset_cap ?? sys.boiler.tset_cap)} °C</p>` : ""}</div>
           ${sys.cycle_guard ? `<div class="card gauge"><div class="gcap"><span>Burner cycles</span><b>${sys.cycle_guard.starts_1h}/h</b></div><p class="sub">${this._esc(sys.cycle_guard.last_reason || sys.cycle_guard.state)} · patience ×${this._esc(sys.cycle_guard.multiplier)}</p></div>` : ""}
