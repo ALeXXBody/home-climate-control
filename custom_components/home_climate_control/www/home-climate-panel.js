@@ -4567,7 +4567,7 @@ class HomeClimatePanel extends HTMLElement {
   /* Device tab — one explicit board binding, plus its firmware controls. */
   _deviceHtml() {
     const sys = this._status?.systems?.[0] || null;
-    const linked = String(sys?.linked_node || "").trim();
+    const linked = String(sys?.linked_node || "").trim() || (sys?.demo ? "demo" : "");
     const entryId = String(sys?.entry_id || "");
     const devices = [...(this._status?.devices || [])];
     const linkedKnown = linked

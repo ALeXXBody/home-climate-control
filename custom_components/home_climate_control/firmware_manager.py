@@ -388,6 +388,40 @@ class FirmwareManager:
         except Exception:  # noqa: BLE001
             pass
 
+    def _demo_mode(self) -> bool:
+        return any(
+            e.domain == "home_climate_control" and e.data.get("backend") == "demo"
+            for e in self.hass.config_entries.async_entries()
+        )
+
+    def _refresh_demo_device(self, force: bool = False) -> None:
+        if not self._demo_mode():
+            return
+        from .const import INTEGRATION_VERSION
+
+        dev = self.devices.get("demo") or HcsDevice(node_id="demo")
+        dev.name = "Demo board"
+        dev.board = "demo"
+        dev.version = INTEGRATION_VERSION
+        dev.ip = ""
+        dev.ota_http = ""
+        dev.api_status = ""
+        dev.api_ota = ""
+        dev.online = True
+        dev.seen_lwt_offline = False
+        dev.last_seen = datetime.now(timezone.utc).isoformat()
+        if force or not dev.ctl:
+            dev.ctl = {
+                "ch_enable": True,
+                "dhw_enable": True,
+                "dhw_setpoint": 45,
+                "flow_setpoint": 45,
+                "max_modulation": 80,
+                "wc_enable": False,
+            }
+        self.devices["demo"] = dev
+        self._notify_update_listeners()
+
     async def async_start(self) -> None:
         await self._async_load_board_admin_pw()
 
@@ -433,6 +467,10 @@ class FirmwareManager:
         self._unsub_ctl = await mqtt.async_subscribe(
             self.hass, "hcs/+/ctl", self._on_ctl, 0
         )
+        # Demo installs have no real board: register a virtual one so the
+        # System page's cockpit, controls and gauges render with live demo
+        # data. _prune_stale keeps it alive for as long as demo mode lasts.
+        self._refresh_demo_device(force=True)
         if self._watchdog_task is None:
             import asyncio
 
@@ -1013,6 +1051,9 @@ class FirmwareManager:
         now = datetime.now(timezone.utc)
         for node in list(self.devices):
             dev = self.devices[node]
+            if node == "demo":
+                self._refresh_demo_device()
+                continue
             try:
                 seen = datetime.fromisoformat(dev.last_seen)
             except (ValueError, TypeError):
