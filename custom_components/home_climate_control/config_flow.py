@@ -61,6 +61,7 @@ from .const import (
     MAX_FLOW_TEMP_LIMIT,
     MIN_FLOW_TEMP_LIMIT,
     NAME,
+    CONF_GAS_METER_SENSOR,
 )
 
 CONF_MIN_FLOW = "min_flow_temp"
@@ -569,6 +570,19 @@ class HomeClimateControlOptionsFlow(config_entries.OptionsFlow):
                     default=opts.get(CONF_GAS_CALIB, 1.0),
                     description="gas_calibration",
                 ): vol.All(vol.Coerce(float), vol.Range(min=0.01, max=10)),
+                vol.Optional(
+                    CONF_GAS_METER_SENSOR,
+                    description="gas_meter_sensor",
+                    **(
+                        {"default": opts[CONF_GAS_METER_SENSOR]}
+                        if opts.get(CONF_GAS_METER_SENSOR)
+                        else {}
+                    ),
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain="sensor", multiple=False
+                    )
+                ),
                 vol.Required(
                     CONF_GAS_PRICE,
                     default=opts.get(CONF_GAS_PRICE),

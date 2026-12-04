@@ -534,6 +534,33 @@ check(!tileMeta.includes("Valve Opening"),
   // regression: nothing about the scatter/charts broke
   check(statsWrap.querySelector("svg") !== null,
     "stats: charts missing after the degree-day addition");
+
+  // meter comparison (2026-12-04): table + a clamped suggestion button
+  el._meterData = {
+    available: true, enough_data: true, pairs: 5, suggested: 0.8,
+    current_calibration: 1.0,
+    days: [
+      { day: "2026-12-01", estimated: 100, metered: 80, ratio: 0.8 },
+      { day: "2026-12-02", estimated: 110, metered: 88, ratio: 0.8 },
+    ],
+  };
+  el._render();
+  await new Promise((r) => setTimeout(r, 20));
+  const meterCard = el.shadowRoot.getElementById("hcc-stats-wrap");
+  check(meterCard.textContent.includes("Meter comparison"),
+    "stats: meter comparison card missing");
+  check(meterCard.textContent.includes("Metered/estimated"),
+    "stats: meter comparison table header missing");
+  const applyBtn = meterCard.querySelector('[data-action="meter-apply"]');
+  check(!!applyBtn && applyBtn.getAttribute("data-value") === "0.8",
+    "stats: Apply button must carry the suggested calibration");
+  // insufficient data → suggestion UI suppressed
+  el._meterData = { available: true, enough_data: false, pairs: 2,
+    suggested: null, current_calibration: 1.0, days: [] };
+  el._render();
+  await new Promise((r) => setTimeout(r, 20));
+  check(!el.shadowRoot.querySelector('[data-action="meter-apply"]'),
+    "stats: no Apply button without enough paired days");
   el._tab = "devices";
 }
 

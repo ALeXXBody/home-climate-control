@@ -38,13 +38,16 @@ from .const import (
     DEFAULT_MIN_FLOW_TEMP,
     DEMO_DEFAULT_OUTDOOR,
     DOMAIN,
+    CONF_GAS_METER_SENSOR,
 )
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
-    from .central import CentralController
+from homeassistant.helpers.event import async_track_state_change_event
+
+from .central import CentralController
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -361,6 +364,38 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "backend_type": entry.data.get(CONF_BACKEND, BACKEND_HCS),
         "node_id": entry.data.get(CONF_NODE_ID, ""),
     }
+
+    # Optional real-meter comparison: records one last reading per local
+    # day from the configured meter sensor; the panel's Statistics tab
+    # compares it against the estimate and suggests a calibration (the
+    # suggestion is applied only when the user clicks Apply).
+    if opts.get(CONF_GAS_METER_SENSOR):
+        from .gascal import GasMeterComparator
+
+        meter_cmp = GasMeterComparator(hass)
+        await meter_cmp.async_load()
+        hass.data[DOMAIN][entry.entry_id]["meter_comparator"] = meter_cmp
+
+        def _on_meter_state(event) -> None:
+            new = event.data.get("new_state")
+            if new is None or new.state in ("unknown", "unavailable"):
+                return
+            try:
+                value = float(new.state)
+            except (TypeError, ValueError):
+                return
+            if meter_cmp.observe(value):
+                hass.async_create_task(meter_cmp.async_save())
+
+        entry.async_on_unload(async_track_state_change_event(
+            hass, [opts[CONF_GAS_METER_SENSOR]], _on_meter_state
+        ))
+        st0 = hass.states.get(opts[CONF_GAS_METER_SENSOR])
+        if st0 is not None and st0.state not in ("unknown", "unavailable"):
+            try:
+                meter_cmp.observe(float(st0.state))
+            except (TypeError, ValueError):
+                pass
 
     # Repair issues (Settings → Repairs): the conditions the panel badges
     # show, surfaced where HA users look for problems. Demo entries simulate

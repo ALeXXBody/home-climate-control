@@ -1637,6 +1637,12 @@ class HomeClimatePanel extends HTMLElement {
         type: "home_climate_control/get_stats",
       });
       this._statsData = res;
+      this.hass.callWS({ type: "home_climate_control/get_meter_comparison" })
+        .then((mres) => {
+          this._meterData = mres;
+          if (this._tab === "stats") this._render();
+        })
+        .catch(() => {});
       this._error = null;
     } catch (err) {
       this._error = err?.message || String(err);
@@ -1645,12 +1651,37 @@ class HomeClimatePanel extends HTMLElement {
     this._render();
   }
 
+  async _applyMeterCalibration(value) {
+    try {
+      // The calibration is an integration option — the same write path as
+      // the Settings gas card uses. Options arrive via set_options WS.
+      await this.hass.callWS({
+        type: "home_climate_control/set_options",
+        options: { gas_calibration: value },
+      });
+      this._notice = `Gas calibration set to ${value} — future days are scaled accordingly; past days keep their recorded values.`;
+      this._meterData = null;
+      this._tab = "stats";
+      this._render();
+      this._fetchStats();
+    } catch (err) {
+      this._error = `Meter calibration apply failed: ${err}`;
+      this._render();
+    }
+  }
+
   async _resetStats() {
     try {
       const res = await this._hass.callWS({
         type: "home_climate_control/reset_stats",
       });
       this._statsData = res;
+      this.hass.callWS({ type: "home_climate_control/get_meter_comparison" })
+        .then((mres) => {
+          this._meterData = mres;
+          if (this._tab === "stats") this._render();
+        })
+        .catch(() => {});
       this._error = null;
     } catch (err) {
       this._error = err?.message || String(err);
@@ -1754,12 +1785,42 @@ class HomeClimatePanel extends HTMLElement {
           <div style="flex:1 1 440px;min-width:320px">${ddChart || '<div class="card" style="margin:0"><p class="sub">Efficiency chart appears once ≥3 days have degree-day data (days warmer than 15.5 °C are excluded).</p></div>'}</div>
         </div>
         ${chart || '<p class="sub">Not enough outdoor/gas data yet — the scatter appears once ≥3 days have both an outdoor average and gas consumption.</p>'}
+        ${this._meterCard()}
         <h4 style="margin:14px 0 6px">Recent days</h4>
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
           <tr style="opacity:.6;text-align:left"><th>Day</th>${price ? "<th>Cost</th>" : ""}<th>kWh</th><th>Out °C (avg/min/max)</th><th>kWh/°D</th><th>Heat demand (avg %)</th><th>Burner h</th><th>Flow °C</th></tr>
           ${rowsHtml}
         </table>
       </div>`;
+  }
+
+  _meterCard() {
+    const m = this._meterData;
+    if (!m || !m.available) return "";
+    const sm = (this._statsData && this._statsData.summary) || {};
+    const cur = sm.price_per_kwh != null || m.current_calibration != null
+      ? m.current_calibration : null;
+    const rows = (m.days || []).slice().reverse().map(r => `
+      <tr><td>${this._esc(r.day)}</td><td>${r.estimated}</td><td>${r.metered}</td>
+      <td>${r.ratio}</td></tr>`).join("");
+    const sug = m.suggested;
+    const applyBtn = sug != null && cur != null && Math.abs(sug - cur) > 0.01
+      ? `<button type="button" class="ghost" data-action="meter-apply"
+          data-value="${sug}">Apply ${sug}</button>`
+      : "";
+    return `<div class="card" style="margin-top:12px">
+      <div class="row"><h3 style="margin:0">Meter comparison</h3>
+        <span style="margin-left:auto">${applyBtn}</span></div>
+      <p class="sub">Estimated gas vs the real meter (sensor reading per day).
+      The suggested calibration is the median of the ratios — it is never
+      applied automatically; Apply writes it once. Past days keep their
+      recorded values.</p>
+      ${m.enough_data ? "" : `<p class="sub">Need ${5 - (m.pairs || 0)} more valid day(s) before a calibration can be suggested.</p>`}
+      ${rows ? `<table style="width:100%;font-size:.85rem;border-collapse:collapse">
+        <tr style="opacity:.6;text-align:left"><th>Day</th><th>Estimated kWh</th><th>Metered kWh</th><th>Metered/estimated</th></tr>
+        ${rows}</table>`
+        : '<p class="sub">No comparable days yet — the meter sensor needs a second day of readings.</p>'}
+    </div>`;
   }
 
   /** Inline-SVG bar chart for one per-day series (rows sorted by day asc). */

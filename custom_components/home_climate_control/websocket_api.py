@@ -141,6 +141,7 @@ async def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_rename_zone)
     websocket_api.async_register_command(hass, ws_remove_zone)
     websocket_api.async_register_command(hass, ws_get_stats)
+    websocket_api.async_register_command(hass, ws_get_meter_comparison)
     websocket_api.async_register_command(hass, ws_reset_stats)
     websocket_api.async_register_command(hass, ws_set_failsafe)
     websocket_api.async_register_command(hass, ws_get_boiler_catalog)
@@ -1741,6 +1742,64 @@ def _stats_controller(hass: HomeAssistant):
         if isinstance(data, dict) and getattr(data.get("controller"), "stats", None):
             return data["controller"].stats
     return None
+
+
+def _meter_comparator(hass: HomeAssistant):
+    """The entry's meter comparator, when a meter sensor is configured."""
+    for data in (hass.data.get(DOMAIN) or {}).values():
+        if isinstance(data, dict) and data.get("meter_comparator") is not None:
+            return data["meter_comparator"]
+    return None
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/get_meter_comparison",
+    }
+)
+@websocket_api.async_response
+async def ws_get_meter_comparison(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Read-only: estimated vs metered daily gas + calibration suggestion.
+
+    The suggestion is never applied automatically — the panel's Apply
+    button writes the calibration through the normal options path.
+    """
+    from .gascal import suggest_calibration
+
+    cmp_ = _meter_comparator(hass)
+    if cmp_ is None:
+        connection.send_result(msg["id"], {"available": False,
+                                           "reason": "no meter sensor configured"})
+        return
+    stats = _stats_controller(hass)
+    estimated = {}
+    if stats is not None:
+        for r in stats.days_list():
+            estimated[r["day"]] = r.get("gas_kwh") or 0.0
+    metered = cmp_.daily_kwh()
+    current_calib = None
+    for data in (hass.data.get(DOMAIN) or {}).values():
+        if isinstance(data, dict) and getattr(
+                data.get("controller"), "gas", None) is not None:
+            current_calib = data["controller"].gas.calibration
+            break
+    common = sorted(set(estimated) & set(metered))
+    pairs = [(d, estimated[d], metered[d]) for d in common]
+    suggestion = suggest_calibration(
+        pairs, current_calib if current_calib is not None else 1.0)
+    connection.send_result(msg["id"], {
+        "available": True,
+        "meter_daily": metered,
+        "days": suggestion["days"],
+        "suggested": suggestion["suggested"],
+        "enough_data": suggestion["enough_data"],
+        "pairs": suggestion["pairs"],
+        "current_calibration": current_calib,
+    })
 
 
 @websocket_api.websocket_command(

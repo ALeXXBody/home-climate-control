@@ -28,7 +28,7 @@ extra gateway box is needed.
 | | |
 |---|---|
 | **Repo** | https://github.com/ALeXXBody/home-climate-control |
-| **Current version** | **v1.38.0** |
+| **Current version** | **v1.39.0** |
 | **Companion firmware** | [HCS v1.5.37](https://github.com/ALeXXBody/home-climate-system/releases/tag/v1.5.37) |
 | **Minimum Home Assistant** | 2026.10 (Marketplace install: 2026.11+) |
 | **Domain** | `home_climate_control` |
@@ -131,6 +131,9 @@ Live data, captured from the sidebar app (v1.37.2).
   trend and bar charts, gas-vs-outdoor scatter
 - **Degree-day efficiency** — gas normalised by heating degree days (base
   15.5 °C): the weather-honest kWh/°D number, with a daily chart and table column
+- **Meter comparison** — with a real-meter sensor configured, the Statistics
+  tab shows estimated vs metered gas per day and suggests a calibration
+  (median of the ratios, clamped); it is applied only when you click Apply
 - **Setup analyser** — every capability ticked against the real hardware and
   configuration, in plain language
 - **Curve chart** — the last 24 h of operating points on the curve
@@ -213,7 +216,7 @@ are newer than the running code.
 ## Status
 
 - Backends: demo · native HCS (HTTP portal + MQTT)
-- Tests: `pytest` in this repo — 711 tests across 87 test modules
+- Tests: `pytest` in this repo — 724 tests across 89 test modules
 - Tested hardware: Viessmann Vitodens 100-W B1KF, DIYLess Master/Slave OT
   shields, LOLIN C3 mini v2.1, ESP8266 D1 mini, LOLIN S2 mini
 
