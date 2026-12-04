@@ -28,7 +28,7 @@ extra gateway box is needed.
 | | |
 |---|---|
 | **Repo** | https://github.com/ALeXXBody/home-climate-control |
-| **Current version** | **v1.37.2** |
+| **Current version** | **v1.38.0** |
 | **Companion firmware** | [HCS v1.5.37](https://github.com/ALeXXBody/home-climate-system/releases/tag/v1.5.37) |
 | **Minimum Home Assistant** | 2026.10 (Marketplace install: 2026.11+) |
 | **Domain** | `home_climate_control` |
@@ -84,6 +84,15 @@ Live data, captured from the sidebar app (v1.37.2).
 - **Wind trim and solar trim** — bounded corrections for infiltration and solar gain
 - **Open-window detection** — contact sensors, or a temperature-slope fallback
   when there are none
+- **Home Assistant repair issues** — stalled board telemetry, a missing
+  outdoor source, blind rooms, an active boiler fault and pressure trouble
+  surface in Settings → Repairs, not just in the panel
+- **Boiler health trending** — system pressure tracked daily: low pressure,
+  slow loss and the top-up-then-leak pattern are flagged; the board's fault
+  verdict rides both MQTT and the HTTP-primary path
+- **Honest heating blocks** — every room reports why it is not calling for
+  heat (`off` / `window` / `manual` / `no temperature data`) as a stable
+  attribute
 - **Load-aware health flags** — patience scales with outdoor load
 - **Bootstrap calibration** — one click measures °C/h warm-up and seeds the learner
 - **Insulation score, CO₂ flag, radiator metering, TRV balancing**
@@ -120,6 +129,8 @@ Live data, captured from the sidebar app (v1.37.2).
   missing, with a calibration multiplier
 - **Statistics tab** — daily gas, cost, heat demand and outdoor buckets, 30-day
   trend and bar charts, gas-vs-outdoor scatter
+- **Degree-day efficiency** — gas normalised by heating degree days (base
+  15.5 °C): the weather-honest kWh/°D number, with a daily chart and table column
 - **Setup analyser** — every capability ticked against the real hardware and
   configuration, in plain language
 - **Curve chart** — the last 24 h of operating points on the curve
@@ -202,7 +213,7 @@ are newer than the running code.
 ## Status
 
 - Backends: demo · native HCS (HTTP portal + MQTT)
-- Tests: `pytest` in this repo — 677 tests across 83 test modules
+- Tests: `pytest` in this repo — 711 tests across 87 test modules
 - Tested hardware: Viessmann Vitodens 100-W B1KF, DIYLess Master/Slave OT
   shields, LOLIN C3 mini v2.1, ESP8266 D1 mini, LOLIN S2 mini
 
