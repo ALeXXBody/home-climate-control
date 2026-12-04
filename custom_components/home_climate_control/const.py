@@ -3,7 +3,7 @@
 DOMAIN = "home_climate_control"
 MANUFACTURER = "Home Climate Control"
 NAME = "Home Climate Control"
-INTEGRATION_VERSION = "1.39.0"
+INTEGRATION_VERSION = "2.0.0b0"
 
 # Sidebar app (custom panel)
 PANEL_URL_PATH = "home-climate"
@@ -125,6 +125,7 @@ CONTROL_LOOP_SECONDS = 60
 
 # --- Backend selection -------------------------------------------------------
 CONF_BACKEND = "backend"
+DEMO_TRV_MODELS = ["TRVZB", "TS0601_thermostat"]
 BACKEND_HCS = "hcs"
 BACKEND_DEMO = "demo"
 BACKENDS = [BACKEND_DEMO, BACKEND_HCS]

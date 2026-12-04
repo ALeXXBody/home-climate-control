@@ -141,15 +141,15 @@ el.hass = {
 await new Promise((r) => setTimeout(r, 50)); // let initial render+refresh settle
 
 // switch to firmware tab
-el.shadowRoot.querySelector('[data-tab="devices"]').click();
+el.shadowRoot.querySelector('[data-tab="system"]').click();
 await new Promise((r) => setTimeout(r, 20));
 
 const html = el.shadowRoot.innerHTML;
 const failures = [];
 const check = (cond, msg) => (cond ? null : failures.push(msg));
 
-// 1) Device page: one explicit linked board, compact firmware controls
-check(html.includes("Device") && html.includes("linked"),
+// 1) System page: one explicit linked board, compact firmware controls
+check(html.includes("System") && html.includes("linked"),
   "linked board card missing");
 check(html.includes("Home Climate System"), "fixed board title missing");
 check(!el.shadowRoot.getElementById("hcc-board-name"),
@@ -227,7 +227,7 @@ check(
   !el.shadowRoot.innerHTML.includes("Board settings"),
   "board settings card should be gone from Settings"
 );
-el.shadowRoot.querySelector('[data-tab="devices"]').click();
+el.shadowRoot.querySelector('[data-tab="system"]').click();
 await new Promise((r) => setTimeout(r, 20));
 
 // 6) failure box carries the board's error reason
@@ -306,7 +306,7 @@ await el._refresh();
 await new Promise((r) => setTimeout(r, 10));
 
 // 6) Board tab replicates the ESP control page
-el._tab = "devices";
+el._tab = "system";
 el._render();
 await new Promise((r) => setTimeout(r, 10));
 let h = el.shadowRoot.innerHTML;
@@ -401,7 +401,7 @@ el._status.systems[0].zones = [
     effective_setpoint: 21, demand_level: 0, hvac_action: "idle",
     heat_control: "manual", window_open: true },
 ];
-el._tab = "home";
+el._tab = "rooms";
 el._render();
 await new Promise((r) => setTimeout(r, 10));
 const fp = el.shadowRoot.getElementById("hcc-live")?.innerHTML || "";
@@ -429,65 +429,70 @@ el.shadowRoot
   .dispatchEvent(new w.Event("click", { bubbles: true }));
 await new Promise((r) => setTimeout(r, 80));
 check(el._tab === "rooms", "floorplan click did not switch to Rooms tab");
-// profiles drive the dial now: the sub-line carries no "→ target" —
-// the temperature lives in the cluster tile (real / target)
+// profiles drive the dial now: the F card carries no "→ target" sub-line —
+// the temperature lives in the header hero (real / target)
 const subCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
   .find((c) => c.textContent.includes("Office"));
-check(!subCard.querySelector(".zc-sub").textContent.includes("→"),
-  "sub-line must not duplicate the target (profiles drive the dial)");
+check(subCard !== null && !subCard.querySelector(".zc-sub"),
+  "the F glasshouse card must not render the old sub-line");
 check(!el._fpFocus, "fp focus flag not cleared after render");
 {
-// heating_blocked_by (2026-12-04): the sub-line explains WHY a room is
-// not calling for heat when the reason is not already visible
+// heating_blocked_by (2026-12-04): the card explains WHY a room is
+// not calling for heat — in the F glasshouse card as a warning pill
 const blockedCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
   .find((c) => c.textContent.includes("Office"));
-check(blockedCard.querySelector(".zc-sub").textContent.includes("no temperature data"),
-  "no_temperature must surface as a sub-line badge");
+check(blockedCard !== null
+  && [...blockedCard.querySelectorAll(".zc2-fpill")].some((r) => r.textContent.includes("no temperature data")),
+  "no_temperature must surface as a warning pill");
 const atticCard2 = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
   .find((c) => c.textContent.includes("Attic"));
-check(!atticCard2.querySelector(".zc-sub").textContent.includes("no temperature data"),
-  "rooms without a block reason must not carry the badge");
+check(atticCard2 !== null
+  && ![...atticCard2.querySelectorAll(".zc2-fpill")].some((r) => r.textContent.includes("no temperature data")),
+  "rooms without a block reason must not carry the pill");
 }
 const flashed = el.shadowRoot.querySelector(".fp-flash");
 check(!!flashed && flashed.textContent.includes("Attic"),
   "clicked room card not highlighted on Rooms tab");
 
-// ── Group cards carry the battery/temp readings (approved 2026-12-03) ──
+// ── Room cards carry the battery/temp facts (F glasshouse card, approved 2026-12-04) ──
 const officeCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
   .find((c) => c.textContent.includes("Office"));
-const rows = [...officeCard.querySelectorAll(".zc-grow")];
-check(rows.some((r) => r.textContent.trim() === "Valve Battery: 76%"),
-  "the info stack must show the valve battery row");
-// the tile carries real / target, Heat Demand and Valve Opening
-const tile = officeCard.querySelector(".zc-tile");
-check(tile && tile.querySelector(".zc-cur") !== null
-  && tile.querySelector(".zc-cur").textContent.trim() === "18",
-  "tile must show the real room temperature");
-check(tile && tile.querySelector(".z-bigtemp") !== null
-  && tile.querySelector(".z-bigtemp").value === "20",
-  "tile must show the editable target");
-const lowRow = rows.find((r) => r.textContent.includes("Sensor Battery: 18%"));
-check(!!lowRow && lowRow.classList.contains("zc-low"),
-  "low battery must be marked");
-check(!!lowRow && /battery low/.test(lowRow.getAttribute("title") || ""),
-  "battery row tooltip missing");
-// Rooms without battery data must show no battery row at all.
+const pills = [...officeCard.querySelectorAll(".zc2-fpill")];
+const pillTxt = (r) => r.textContent.trim().replace(/\s+/g, " ");
+check(pills.some((r) => pillTxt(r) === "Valve batt 76%"),
+  "the fact pills must show the valve battery");
+// the hero carries the real temperature and the editable target
+check(officeCard.querySelector(".zc2-big") !== null
+  && officeCard.querySelector(".zc2-big").textContent.trim().startsWith("18"),
+  "card must show the real room temperature");
+const tgtIn = officeCard.querySelector(".temp-input");
+check(tgtIn !== null && tgtIn.value === "20",
+  "card must carry the editable target");
+const lowPill = pills.find((r) => r.textContent.includes("Sensor batt"));
+check(!!lowPill && lowPill.classList.contains("low"),
+  "low battery must be marked on its pill");
+// Rooms without battery data must show no battery pill at all.
 const atticCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
   .find((c) => c.textContent.includes("Attic"));
-check(atticCard && !atticCard.textContent.includes("Battery:"),
-  "room without battery data must not render a battery row");
-// Card head: icon + name + heating pill per the approved design
+check(atticCard && !atticCard.textContent.includes("batt"),
+  "room without battery data must not render a battery pill");
+// Card head: icon tile + name + glowing state label per the F design
 check(officeCard.querySelector(".zc-ico") !== null, "room card missing the mode icon");
 check(officeCard.querySelector(".zc-name") !== null, "room card missing the name element");
-check(officeCard.querySelector(".zc-heat") !== null, "heating room missing the HEATING pill");
+const stEl = officeCard.querySelector(".zc2-state");
+check(stEl !== null && stEl.textContent.trim().length > 0,
+  "room card missing the state label");
+check(/no data/i.test(stEl.textContent),
+  "blocked room must show the No data state label");
 const icoHtml = officeCard.querySelector(".zc-ico").innerHTML;
 check(icoHtml.includes("<img") || icoHtml.includes("<svg"),
   "smart rooms must carry the Z2M photo <img> (falls back to the vector)");
-const tileMeta = (tile.querySelector(".zc-tile-meta") || {textContent: ""}).textContent;
-check(tileMeta.includes("Heat Demand: 40%"), "tile must show Heat Demand");
-// the floorplan fixture has no opening entity: no Valve Opening row
-check(!tileMeta.includes("Valve Opening"),
-  "no Valve Opening row when the room has no opening entity");
+// footer: profile chips + Schedule/Calibrate + the head icons
+const footRow = officeCard.querySelector(".zc2-foot");
+check(footRow !== null && footRow.querySelector('[data-preset-chip="comfort"]') !== null
+  && footRow.querySelector('[data-zone-action="schedule"]') !== null
+  && footRow.querySelector('[data-zone-action="edit"]') !== null,
+  "card footer must carry the profile chips, Schedule and the edit icon");
 
 
 // ── OpenTherm console gates (Device tab) ─────────────────────────────
@@ -561,14 +566,14 @@ check(!tileMeta.includes("Valve Opening"),
   await new Promise((r) => setTimeout(r, 20));
   check(!el.shadowRoot.querySelector('[data-action="meter-apply"]'),
     "stats: no Apply button without enough paired days");
-  el._tab = "devices";
+  el._tab = "system";
 }
 
 el._otlogNodeId = "hcs-test";
 el._otlogLines = [
   "[  12.30] READ Status      0041 -> OK   R-ACK Status     0141 = 21.50",
 ];
-el._tab = "devices";
+el._tab = "system";
 // The console body is built synchronously from the cached lines — assert the
 // RENDER FUNCTION's output directly. DOM-timing flakes on cloud runners made
 // this gate lie twice (10 ms and 80 ms settles both "failed" while the code
@@ -642,8 +647,8 @@ check(el.shadowRoot.getElementById("hcc-otlog-pre") === before,
       await new Promise((r) => setTimeout(r, 10));
       const mCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
         .find((c) => c.textContent.includes(manualZone.name));
-      check(mCard && mCard.querySelector(".zc-sub") &&
-            mCard.querySelector(".zc-sub").textContent.includes("→"),
+      check(mCard && mCard.querySelector(".zc2-tgtchip.muted") &&
+            /\d/.test(mCard.querySelector(".zc2-tgtchip.muted .v")?.textContent || ""),
         "manual card must show its reference target");
     }
   }
@@ -682,7 +687,7 @@ check(el.shadowRoot.getElementById("hcc-otlog-pre") === before,
     enabled: true, learned_coeff: 1.15, mean_error: 0.42,
     adjustments: 6, last_action: "lowered 0.02 (warm bias)",
   };
-  el._tab = "diagnostics";
+  el._tab = "system";
   el._render();
   await new Promise((r) => setTimeout(r, 20));
   let html = advice();
@@ -1006,9 +1011,8 @@ if (failures.length) {
   const hint = el.shadowRoot.getElementById("hcc-tab-hint");
   check(!!hint, "tab hint bar missing");
   const hintChecks = {
-    home: "Live overview", rooms: "Room cards", stats: "Gas use",
-    settings: "Integration options",
-    diagnostics: "Technical telemetry",
+    rooms: "Every room at a glance", stats: "What the house burns",
+    system: "The board, firmware", settings: "Integration options",
   };
   for (const t of Object.keys(hintChecks)) {
     el._tab = t;
@@ -1016,11 +1020,11 @@ if (failures.length) {
     const h2 = el.shadowRoot.getElementById("hcc-tab-hint");
     check(h2 && h2.textContent.includes(hintChecks[t]), "tab hint for " + t + " missing");
   }
-  // Device tab carries no redundant hint line.
-  el._tab = "devices";
+  // System tab now carries its own hint line (merged Device + Diagnostics).
+  el._tab = "system";
   el._render();
-  check(!el.shadowRoot.getElementById("hcc-tab-hint"),
-    "Device tab hint must be removed");
+  check(el.shadowRoot.getElementById("hcc-tab-hint") !== null,
+    "System tab must show its hint");
   el._tab = "settings";
   delete sys0.boiler.learner;
   if (savedLearner) sys0.boiler.learner = savedLearner;
@@ -1101,14 +1105,9 @@ if (failures.length) {
   check(btn && btn.textContent.includes("Schedule"),
     "schedule button must be the cluster button in the SET slot");
   const zoneCard = btn.closest(".card.zone");
-  // schedule sits in the cluster's fixed right button column (.zc-col,
-  // inside .z-temp-grid) — never in the rail stack
-  check(zoneCard && btn.parentElement.classList.contains("zc-col") &&
-      zoneCard.querySelector(".z-temp-grid").contains(btn),
-    "the schedule button must sit inside the temperature cluster");
-  check(zoneCard && btn.parentElement.previousElementSibling ===
-      zoneCard.querySelector(".z-temp-grid .zc-tile"),
-    "the cluster's right column must sit beside the temperature tile");
+  // schedule sits in the card footer actions (F glasshouse card)
+  check(zoneCard && btn.closest(".zc2-foot .acts") !== null,
+    "the schedule button must sit in the card footer actions");
   check(zoneCard && !zoneCard.querySelector(".sched-chip"),
     "the old mode-row schedule chip must be gone");
   check(!zoneCard.querySelector(".zc-stack [data-zone-action=\"schedule\"]"),

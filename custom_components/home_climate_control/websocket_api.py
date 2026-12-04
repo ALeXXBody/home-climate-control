@@ -16,6 +16,8 @@ from homeassistant.core import HomeAssistant
 from .zones_backup import ZonesBackup
 from . import _dedupe_zones
 from .const import (
+    BACKEND_DEMO,
+    DEMO_TRV_MODELS,
     CONF_WIND_ENABLED,
     CONF_WIND_ENTITY,
     HEAT_CONTROL_FLOOR,
@@ -239,6 +241,10 @@ def _is_num(v: Any) -> bool:
 
 def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
     store = hass.data.get(DOMAIN, {})
+    demo_mode = any(
+        isinstance(d, dict) and d.get("backend_type") == BACKEND_DEMO
+        for d in store.values()
+    )
     boiler_info = None
     try:
         from .boiler_info import get_boiler_info
@@ -302,7 +308,13 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                     # the panel uses it to load the model's real product
                     # photo from zigbee2mqtt.io (dynamic per-device imagery;
                     # falls back to a generic vector when absent).
-                    "trv_model": _trv_device_model(hass, getattr(zone, "trv_entity", None)),
+                    "trv_model": _trv_device_model(hass, getattr(zone, "trv_entity", None))
+                    or (
+                        # demo: no real hardware exists, so every room wears
+                        # a real (existing) Z2M product photo for realism
+                        demo_mode
+                        and DEMO_TRV_MODELS[hash(zone.name or "") % len(DEMO_TRV_MODELS)]
+                    ),
                     # small battery chips for the room's own hardware
                     "batteries": zone_batteries(
                         hass,

@@ -399,6 +399,21 @@ class FirmwareManager:
         # wipe those blobs; live boards re-announce right after the ping.
         self._grace_until = time.monotonic() + 5.0
         self._wiped.clear()
+        # MQTT may still be initialising on a cold HA boot (the integration
+        # loads after this one) — wait for the client instead of crashing
+        # the whole entry setup on a KeyError. Older HA cores lack the
+        # wait helper; there the subscriber already ran after MQTT loaded.
+        _wait_mqtt = getattr(mqtt, "async_wait_for_mqtt_client", None)
+        if _wait_mqtt is not None:
+            try:
+                ready = await _wait_mqtt(self.hass)
+            except TypeError:  # older signature variants
+                ready = self.hass.data.get(mqtt.DATA_MQTT) is not None
+            if not ready:
+                _LOGGER.warning(
+                    "MQTT not available — firmware manager retrying on next reload"
+                )
+                return
         # Nothing is trusted as online until it announces fresh — retained
         # discovery payloads can be hours old (board powered off long ago).
         for dev in self.devices.values():
