@@ -183,7 +183,7 @@ check(!/This installation only monitors/.test(html) &&
   "Device card must not carry explanatory filler text");
 
 // top action row: Unlink, Check updates, Reboot, OTA together
-const topRow = el.shadowRoot.querySelector(".card.compact .row");
+const topRow = el.shadowRoot.querySelector(".sys-strip");
 const topText = topRow?.textContent || "";
 for (const label of ["Unlink", "Check updates", "Reboot", "OTA"]) {
   check(topText.includes(label), `top action missing: ${label}`);
@@ -322,7 +322,7 @@ el._render();
 await new Promise((r) => setTimeout(r, 10));
 let h = el.shadowRoot.innerHTML;
 check(h.includes("Central heating"), "board CH row missing");
-check(h.includes("Weather compensation"), "board WC card missing");
+check(h.includes("Weather comp"), "board WC tile missing");
 check(h.includes("38.5"), "board WC target not rendered from ctl");
 const chOff = el.shadowRoot.querySelector(
   '[data-ctl-node="hcs-test"][data-ctl-key="ch_enable"][data-ctl-value="false"]'
@@ -720,7 +720,7 @@ check(el.shadowRoot.getElementById("hcc-otlog-pre") === before,
 // The advice block lives in the Diagnostics tab's Curve coefficient card.
 {
   const advice = () => {
-    const w = el.shadowRoot.getElementById("hcc-diag-wrap");
+    const w = el.shadowRoot.getElementById("hcc-device-wrap");
     return w ? w.textContent : "";
   };
   el._status.systems[0].autotune = {

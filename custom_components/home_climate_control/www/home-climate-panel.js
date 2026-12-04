@@ -1886,6 +1886,59 @@ class HomeClimatePanel extends HTMLElement {
         }
         .e-primary:hover { background: rgba(0,210,245,.18); border-color: rgba(0,210,245,.6); }
 
+        /* ── System cockpit: strip, deck tiles, gauges ── */
+        .sys-strip {
+          display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+          padding: 12px 18px; border-radius: 16px;
+          background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07);
+          margin-bottom: 12px;
+        }
+        .sys-strip .bname { font-size: 1.15rem; font-weight: 300; }
+        .sys-strip .sys-meta { font-size: .72rem; color: #6b7784; letter-spacing: .04em; }
+        .sys-strip .sp { margin-left: auto; }
+        .sys-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; align-items: start; }
+        .col-right { display: flex; flex-direction: column; }
+        .col-right .card.gauge { margin-bottom: 12px; }
+        .gcap {
+          display: flex; align-items: baseline; justify-content: space-between;
+          gap: 10px; margin-bottom: 6px;
+          font-size: .58rem; letter-spacing: .22em; text-transform: uppercase; color: #5a6570;
+        }
+        .gcap b { color: #e8ecf1; font-weight: 500; letter-spacing: .02em; text-transform: none;
+          font-size: .8rem; font-variant-numeric: tabular-nums; }
+        .sys-deck { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .sys-deck .tile {
+          background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06);
+          border-radius: 12px; padding: 10px 14px;
+          display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        }
+        .sys-deck .tile.col { flex-direction: column; align-items: stretch; gap: 6px; }
+        .sys-deck .tile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .sys-deck .l { font-size: .8rem; color: #c7d0d9; flex: 0 0 auto; }
+        .sys-deck .now { margin-left: auto; font-size: .72rem; color: #8b98a5; }
+        .sys-deck .now b { color: #e8ecf1; font-weight: 500; }
+        .sys-deck .seg { display: inline-flex; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; overflow: hidden; align-self: flex-start; }
+        .sys-deck .seg button {
+          border: 0; border-radius: 0; background: transparent;
+          padding: 7px 18px; font-size: .78rem; color: #9aa7b5;
+        }
+        .sys-deck .seg button + button { border-left: 1px solid rgba(255,255,255,.12); }
+        .sys-deck .seg button:hover { color: #e8ecf1; background: rgba(255,255,255,.05); }
+        .sys-deck .seg button.a { color: #67e1f7; background: rgba(0,210,245,.10); }
+        .sys-deck input[type="range"] { flex: 1 1 140px; min-width: 120px; }
+        .sys-deck .tile.wide { grid-column: 1 / -1; }
+        .sys-deck .curve-row { flex-direction: column; align-items: stretch; gap: 6px; }
+        .sys-deck .curve-row .l { flex: 0 0 auto; }
+        .curve-fields { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
+        .curve-fields .mini { display: inline-flex; flex-direction: column; gap: 3px; }
+        .curve-fields .mini i {
+          font-style: normal; font-size: .55rem; letter-spacing: .18em;
+          text-transform: uppercase; color: #5a6570;
+        }
+        .curve-fields .mini input { width: 62px; min-width: 0; padding: 7px 8px; }
+        .curve-fields .a { padding: 8px 14px; margin-left: auto; }
+        @media (max-width: 1000px) { .sys-cols { grid-template-columns: 1fr; } }
+
         /* ── compact control deck (System) ── */
         .ctl-grid {
           display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -4348,25 +4401,11 @@ class HomeClimatePanel extends HTMLElement {
 
   _settingsLiveHtml(sys) {
     return `
-      <div class="diag-compact">
-        ${this._setupChecklistHtml(sys)}
-        <div class="card">
-          <h3>Heating curve — 24 h operating points</h3>
-          <div id="hcc-curve-wrap">${this._curveChartHtml()}</div>
-        </div>
-        <div class="card"><h3>Curve coefficient</h3><div class="metric">${this._fmt(sys.curve_coeff)}</div>
-        ${this._curveAdviceHtml(sys)}</div>
-        <div class="card"><h3>Flow limits</h3><div class="metric">${this._fmt(sys.min_flow)}<span class="unit"> / </span>${this._fmt(sys.max_flow)}<span class="unit">°C</span></div>${(sys.tset_cap ?? sys.boiler?.tset_cap) != null ? `<p class="sub">Boiler maximum: ${this._fmt(sys.tset_cap ?? sys.boiler.tset_cap)} °C</p>` : ""}</div>
-        <details class="e-fold">
-          <summary>Advanced telemetry — OpenTherm map · rooms table · training data · probes</summary>
-          <div class="diag-compact" style="margin-top:8px">
-                  ${this._otMapHtml(sys.ot)}
-        ${sys.cycle_guard ? `<div class="card"><h3>Burner cycles</h3><div class="metric">${sys.cycle_guard.starts_1h}<span class="unit">/h</span></div><p class="sub">${this._esc(sys.cycle_guard.last_reason || sys.cycle_guard.state)} · patience ×${this._esc(sys.cycle_guard.multiplier)}</p></div>` : ""}
-        ${sys.gas ? `<div class="card"><h3>Gas (est.)</h3>
-          <div class="metric">${this._esc(sys.gas.today_kwh)}<span class="unit">kWh today</span></div>
-          <p class="sub">${this._esc(sys.gas.mode)} · ${this._esc(sys.gas.rated_power_kw)} kW${sys.gas.min_power_kw ? `–${this._esc(sys.gas.min_power_kw)} kW` : ""} nameplate</p>
-          <p class="sub">${sys.gas.last_rate_kw != null ? `now: ${this._esc(sys.gas.last_rate_kw)} kW` : ""}${sys.gas.last_dt_k != null ? ` · ΔT ${this._esc(sys.gas.last_dt_k)} K` : ""}${sys.gas.last_hydronic_kw != null ? ` · hydronic ${this._esc(sys.gas.last_hydronic_kw)} kW` : ""}${sys.gas.total_kwh != null ? ` · total ${this._esc(sys.gas.total_kwh)} kWh` : ""}${sys.gas.today_cost != null ? ` · ~${this._esc(sys.gas.today_cost)} today` : ""}</p>
-        </div>` : ""}
+      ${this._setupChecklistHtml(sys)}
+      <details class="e-fold">
+        <summary>Advanced telemetry — OpenTherm ID map · rooms table · training data · probes</summary>
+        <div class="diag-compact" style="margin-top:8px">
+        ${this._otMapHtml(sys.ot)}
         ${sys.schedule?.enabled ? `<div class="card"><h3>Schedule</h3>
           <div class="metric" style="font-size:1.2rem">${this._esc(sys.schedule.last_preset || "—")}</div>
           <p class="sub">${this._esc(sys.schedule.entity_id || "")}${sys.schedule.last_state != null ? ` · state ${this._esc(sys.schedule.last_state)}` : ""}</p>
@@ -4433,9 +4472,8 @@ class HomeClimatePanel extends HTMLElement {
           ${sys.probes.map(p => `<p class="sub"><strong>${this._esc((p.addr || "").slice(-8) || "?")}</strong>: ${p.temp_c != null ? this._esc(p.temp_c) + "°C" : "—"} · ${this._esc(p.health || "?")} · ${this._esc(p.role || "none")}${p.name ? " · " + this._esc(p.name) : ""}</p>`).join("")}
         </div>` : ""}
         <div class="card"><h3>Entry</h3><div class="sub">${this._esc(sys.entry_id || "")}</div></div>
-          </div>
-        </details>
-      </div>`;
+        </div>
+      </details>`;
   }
 
   static _modelLabel(c) {
@@ -4557,6 +4595,15 @@ class HomeClimatePanel extends HTMLElement {
 
     const d = linkedKnown;
     const online = !!d?.online;
+    // control state helpers (the deck reads them straight from the device)
+    const c = d?.ctl || {};
+    const node = this._esc(linked);
+    const on = (b) => (b === true ? "ON" : b === false ? "OFF" : "—");
+    const num = (k, dflt = "") => {
+      const v = c[k];
+      return v == null ? dflt : v;
+    };
+    const dv = num;
     const catalog = [...(this._status?.firmware_catalog || [])]
       .filter((c) => !d || !d.board || c.board === d.board);
     const match = d ? (catalog.find((c) => c.board === d.board) || null) : null;
@@ -4568,30 +4615,100 @@ class HomeClimatePanel extends HTMLElement {
       : '<span class="badge">no image</span>';
 
     return `
-      <div class="card compact wide">
-        <div class="row" style="align-items:center;gap:8px;margin-bottom:.4rem">
-          <div class="zone-title" style="margin:0">Home Climate System</div>
-          <span class="badge on">linked</span>
-          <span class="badge ${online ? "on" : "off"}">${online ? "online" : "offline"}</span>
-          ${updatePill}
-          <div class="controls" style="margin-left:auto">
-            <button type="button" class="ghost" data-board-action="unlink" data-entry="${this._esc(entryId)}">Unlink</button>
-            <button type="button" class="ghost" data-fw-action="check-updates">Check updates</button>
-            <button type="button" class="ghost" data-fw-action="pull-now" data-node="${this._esc(linked)}" title="Tell the board to fetch the firmware catalog right now instead of waiting for its 6 h self-check">Pull now</button>
-            <button type="button" class="ghost" data-fw-action="reboot" data-node="${this._esc(linked)}" ${online && !this._busy[linked] ? "" : "disabled"}>Reboot</button>
-            <button type="button" class="ghost" data-fw-action="open" data-node="${this._esc(linked)}" ${online && d?.ota_http ? "" : "disabled"}>OTA</button>
+      <div class="sys-strip">
+        <span class="bname">Home Climate System</span>
+        <span class="badge on">linked</span>
+        <span class="badge ${online ? "on" : "off"}">${online ? "online" : "offline"}</span>
+        ${updatePill}
+        <span class="sys-meta">${this._esc(linked)} · ${this._esc(d?.board || "board unknown")} · v${this._esc(d?.version || "?")} · ${this._esc(d?.ip || "no IP")}${d?.last_seen ? ` · seen ${this._ago(d.last_seen)}` : ""}</span>
+        <span class="sp"></span>
+        <button type="button" class="ghost" data-board-action="unlink" data-entry="${this._esc(entryId)}">Unlink</button>
+        <button type="button" class="ghost" data-fw-action="check-updates">Check updates</button>
+        <button type="button" class="ghost" data-fw-action="pull-now" data-node="${this._esc(linked)}" title="Tell the board to fetch the firmware catalog right now instead of waiting for its 6 h self-check">Pull now</button>
+        <button type="button" class="ghost" data-fw-action="reboot" data-node="${this._esc(linked)}" ${online && !this._busy[linked] ? "" : "disabled"}>Reboot</button>
+        <button type="button" class="ghost" data-fw-action="open" data-node="${this._esc(linked)}" ${online && d?.ota_http ? "" : "disabled"}>OTA</button>
+      </div>
+      ${online && updateAvailable ? `
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin:2px 0 8px">
+        <button type="button" data-fw-action="flash" data-node="${this._esc(linked)}" data-catalog-id="${this._esc(match?.id || "")}" ${!this._busy[linked] ? "" : "disabled"}>Flash</button>
+      </div>` : ""}
+      ${HomeClimatePanel._otaHtml(d)}
+      <div class="cols sys-cols">
+        <div>
+          <div class="floor-head">The controls</div>
+          <div class="card deck sys-deck">
+            <div class="tile col">
+              <div class="tile-head"><span class="l">Central heating</span><span class="now">now <b>${on(c.ch_enable)}</b></span></div>
+              <div class="seg">
+                <button type="button" class="${c.ch_enable === false ? "" : "a"}" data-ctl-node="${node}" data-ctl-key="ch_enable" data-ctl-value="true">CH on</button>
+                <button type="button" class="ghost" data-ctl-node="${node}" data-ctl-key="ch_enable" data-ctl-value="false">CH off</button>
+              </div>
+            </div>
+            <div class="tile col">
+              <div class="tile-head"><span class="l">DHW enable</span><span class="now">now <b>${on(c.dhw_enable)}</b></span></div>
+              <div class="seg">
+                <button type="button" class="${c.dhw_enable === false ? "" : "a"}" data-ctl-node="${node}" data-ctl-key="dhw_enable" data-ctl-value="true">DHW on</button>
+                <button type="button" class="ghost" data-ctl-node="${node}" data-ctl-key="dhw_enable" data-ctl-value="false">DHW off</button>
+              </div>
+            </div>
+            <div class="tile wide">
+              <span class="l">DHW setpoint</span>
+              <input type="range" min="30" max="60" step="1" style="max-width:340px" value="${dv("dhw_setpoint", 45)}"
+                data-draft-node="${node}" data-draft-key="dhw_setpoint">
+              <button type="button" class="a" data-ctl-node="${node}" data-ctl-key="dhw_setpoint" data-ctl-from-input="1">Apply</button>
+              <button type="button" class="ghost" title="release to boiler/thermostat" data-ctl-node="${node}" data-ctl-key="dhw_setpoint" data-ctl-value="auto">Auto</button>
+              <span class="now">now <b>${c.dhw_setpoint == null ? "auto" : c.dhw_setpoint + " °C"}</b></span>
+            </div>
+            <div class="tile wide">
+              <span class="l">Flow setpoint</span>
+              <input type="range" min="20" max="90" step="0.5" style="max-width:340px" value="${dv("flow_setpoint", 45)}"
+                data-draft-node="${node}" data-draft-key="flow_setpoint">
+              <button type="button" class="a" data-ctl-node="${node}" data-ctl-key="flow_setpoint" data-ctl-from-input="1">Apply</button>
+              <span class="now">now <b>${c.flow_setpoint == null ? "—" : c.flow_setpoint + " °C"}</b></span>
+            </div>
+            <div class="tile wide">
+              <span class="l">Max modulation</span>
+              <input type="range" min="0" max="100" step="5" style="max-width:340px" value="${num("max_modulation", 100)}"
+                data-ctl-node="${node}" data-ctl-key="max_modulation" data-range-live="1">
+              <span class="now">now <b>${c.max_modulation != null ? c.max_modulation + "%" : "—"}</b></span>
+            </div>
+            <div class="tile col wide">
+              <div class="tile-head"><span class="l">Weather comp</span><span class="now">target <b>${c.wc_target != null ? c.wc_target + " °C" : "—"}</b></span></div>
+              <div>
+                <button type="button" class="${c.wc_enable === false ? "" : "a"}" data-ctl-node="${node}" data-ctl-key="weather_comp" data-ctl-value="true">WC on</button>
+                <button type="button" class="ghost" data-ctl-node="${node}" data-ctl-key="weather_comp" data-ctl-value="false">WC off</button>
+              </div>
+            </div>
+            <div class="tile col wide curve-row">
+              <span class="l">Curve °C</span>
+              <div class="curve-fields">
+                <span class="mini"><i>Ref</i><input type="number" step="1" title="Ref (zero demand)" value="${dv("wc_ref", "")}" data-draft-node="${node}" data-draft-key="wc_ref"></span>
+                <span class="mini"><i>Design</i><input type="number" step="1" title="Design temp" value="${dv("wc_design", "")}" data-draft-node="${node}" data-draft-key="wc_design"></span>
+                <span class="mini"><i>Max</i><input type="number" step="1" title="Flow max" value="${dv("wc_fmax", "")}" data-draft-node="${node}" data-draft-key="wc_fmax"></span>
+                <span class="mini"><i>Min</i><input type="number" step="1" title="Flow min" value="${dv("wc_fmin", "")}" data-draft-node="${node}" data-draft-key="wc_fmin"></span>
+                <button type="button" class="a" data-wc-apply="${node}">Apply curve</button>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="zone-meta">${this._esc(linked)} · ${this._esc(d?.board || "board unknown")} · v${this._esc(d?.version || "?")} · ${this._esc(d?.ip || "no IP")}${d?.last_seen ? ` · seen ${this._ago(d.last_seen)}` : ""}</div>
-        ${online && updateAvailable ? `
-          <div class="row" style="gap:8px;flex-wrap:wrap">
-            <button type="button" data-fw-action="flash" data-node="${this._esc(linked)}" data-catalog-id="${this._esc(match?.id || "")}" ${!this._busy[linked] ? "" : "disabled"}>Flash</button>
+        <div class="col-right">
+          <div class="floor-head">What the machine reports</div>
+          <div class="card gauge">
+            <div class="gcap"><span>Heating curve · 24 h operating points</span></div>
+            <div id="hcc-curve-wrap">${this._curveChartHtml()}</div>
           </div>
-        ` : ""}
-        ${HomeClimatePanel._otaHtml(d)}
+          <div class="card gauge"><div class="gcap"><span>Curve coefficient</span><b>${this._fmt(sys.curve_coeff)}</b></div>
+          ${this._curveAdviceHtml(sys)}</div>
+          <div class="card gauge"><div class="gcap"><span>Flow limits</span><b>${this._fmt(sys.min_flow)} / ${this._fmt(sys.max_flow)} °C</b></div>${(sys.tset_cap ?? sys.boiler?.tset_cap) != null ? `<p class="sub">Boiler maximum: ${this._fmt(sys.tset_cap ?? sys.boiler.tset_cap)} °C</p>` : ""}</div>
+          ${sys.cycle_guard ? `<div class="card gauge"><div class="gcap"><span>Burner cycles</span><b>${sys.cycle_guard.starts_1h}/h</b></div><p class="sub">${this._esc(sys.cycle_guard.last_reason || sys.cycle_guard.state)} · patience ×${this._esc(sys.cycle_guard.multiplier)}</p></div>` : ""}
+          ${sys.gas ? `<div class="card gauge"><div class="gcap"><span>Gas estimate</span><b>${this._esc(sys.gas.today_kwh)} kWh today</b></div><p class="sub">${this._esc(sys.gas.mode)} · ${this._esc(sys.gas.rated_power_kw)} kW nameplate${sys.gas.last_rate_kw != null ? ` · now ${this._esc(sys.gas.last_rate_kw)} kW` : ""}${sys.gas.today_cost != null ? ` · ~${this._esc(sys.gas.today_cost)} today` : ""}</p></div>` : ""}
+        </div>
+      </div>
+      <details class="e-fold">
+        <summary>Boiler ceiling — Set max · Re-test</summary>
         ${this._capGapHtml(sys, d, online)}
-        ${this._boardBodyHtml()}
-      </div>`;
+      </details>`;
+
   }
 
   /* Device tab — boiler ceiling row: learned cap, boiler max, gap, fix. */
