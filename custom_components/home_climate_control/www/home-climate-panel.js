@@ -924,9 +924,8 @@ class HomeClimatePanel extends HTMLElement {
         .diag-summary { float: right; font-size: .8rem; color: var(--secondary-text-color,#999); }
         .settings-grid {
           display: grid;
-          grid-template-columns: minmax(0, 1fr);
+          grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
           gap: 12px;
-          max-width: 760px;
         }
         .settings-grid > .card {
           min-width: 0;
@@ -1811,6 +1810,52 @@ class HomeClimatePanel extends HTMLElement {
         .fp-flash { animation: fpflash 1.6s ease-out 2; }
         @keyframes fpflash { 0%,100% { outline: none; } 40% { box-shadow: 0 0 0 3px var(--primary-color,#03a9f4) inset; } }
 
+        /* ── Heating schematic (Rooms) ── */
+        .sc-card { padding: 10px 14px 6px; }
+        .sc-boiler rect { fill: rgba(255,255,255,.04); stroke: rgba(255,255,255,.12); }
+        .sc-bname { font-size: 15px; font-weight: 300; fill: #e8ecf1; letter-spacing: .02em; }
+        .sc-bmodel { font-size: 12px; fill: #8b98a5; letter-spacing: .02em; }
+        .sc-bstate { font-size: 10px; letter-spacing: .22em; fill: #8a949d; }
+        .sc-bstate.on { fill: #ffb469; }
+        .sc-bmod { font-size: 10px; fill: #5a6570; letter-spacing: .1em; }
+        .sc-bgas { font-size: 11px; fill: #67e1f7; font-variant-numeric: tabular-nums; }
+        .sc-pipe { stroke: #313d4a; stroke-width: 3; fill: none; }
+        .sc-pipe.hot { stroke: #ffb469; stroke-dasharray: 10 7; animation: sc-dash 1.1s linear infinite; }
+        @keyframes sc-dash { to { stroke-dashoffset: -17; } }
+        .sc-pipe-lbl { font-size: 9.5px; letter-spacing: .2em; fill: #5a6570; }
+        .sc-out { font-size: 10px; letter-spacing: .18em; fill: #8b98a5; }
+        .sc-room rect { fill: rgba(255,255,255,.03); stroke: rgba(255,255,255,.09); }
+        .sc-room:hover rect { stroke: rgba(255,255,255,.28); }
+        .sc-stub-flow { stroke: #313d4a; stroke-width: 2.5; }
+        .sc-room.sc-heat .sc-stub-flow { stroke: #ffb469; }
+        .sc-heat rect { stroke: rgba(255,157,60,.55); }
+        .sc-at rect { stroke: rgba(62,207,142,.5); }
+        .sc-manual rect { stroke: rgba(224,196,105,.45); }
+        .sc-window rect { stroke: rgba(79,195,247,.55); }
+        .sc-off rect { stroke: rgba(255,255,255,.08); }
+        .sc-dot { fill: #8a949d; }
+        .sc-heat .sc-dot { fill: #ffb469; }
+        .sc-at .sc-dot { fill: #3ecf8e; }
+        .sc-manual .sc-dot { fill: #e0c469; }
+        .sc-window .sc-dot { fill: #4fc3f7; }
+        .sc-rname { font-size: 13px; fill: #e8ecf1; }
+        .sc-rtemp { font-size: 16px; font-weight: 200; fill: #e8ecf1; font-variant-numeric: tabular-nums; }
+        .sc-rtgt { font-size: 10px; fill: #8b98a5; }
+
+        /* ── month heatmap (Energy) ── */
+        .hm-card { padding: 12px 16px; }
+        .hm-row { display: flex; gap: 4px; }
+        .hm-cell {
+          flex: 1 1 0; height: 34px; border-radius: 7px;
+          min-width: 0; outline: 1px solid rgba(255,255,255,.05);
+          transition: transform .12s ease;
+        }
+        .hm-cell:hover { transform: scale(1.14); outline-color: rgba(255,255,255,.35); }
+        .hm-cap {
+          display: flex; justify-content: space-between; margin-top: 8px;
+          font-size: .55rem; letter-spacing: .22em; text-transform: uppercase; color: #5a6570;
+        }
+
         /* ── Glasshouse controls: the whole app speaks one language ── */
         button {
           cursor: pointer;
@@ -1971,18 +2016,17 @@ class HomeClimatePanel extends HTMLElement {
           color: #c7d0d9; font-variant-numeric: tabular-nums;
         }
       </style>
-      <div class="shell">
-        <nav class="rail">
-          <div class="rail-logo"><img src="/home_climate_control_static/brand/icon.png" alt=""></div>
-          ${this._railBtn("rooms", "Rooms", '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>')}
-          ${this._railBtn("stats", "Energy", '<path d="M13 2L5.5 13H11l-1.2 9L18.5 10H13l1.6-8z"/>')}
-          ${this._railBtn("system", "System", '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1"/>')}
-          ${this._railBtn("settings", "Settings", '<circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.2 2.2M16.6 16.6l2.2 2.2M18.8 5.2l-2.2 2.2M7.4 16.6l-2.2 2.2"/>')}
-          ${this._showDebug ? this._railBtn("debug", "Debug", '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v5M12 16h.01"/>') : ""}
-        </nav>
-        <div class="wrap">
+      <div class="wrap">
         <header>
+          <img class="hcc-logo" src="/home_climate_control_static/brand/icon.png" alt="Home Climate Control logo">
           <h1>Home Climate ${sys?.demo ? '<span class="badge heat" style="font-size:0.7rem;vertical-align:middle">DEMO</span>' : ""}</h1>
+          <nav class="tabs" style="margin:0">
+            ${this._tabBtn("rooms", "Rooms")}
+            ${this._tabBtn("stats", "Energy")}
+            ${this._tabBtn("system", "System")}
+            ${this._tabBtn("settings", "Settings")}
+            ${this._showDebug ? this._tabBtn("debug", "Debug") : ""}
+          </nav>
           <span id="hcc-pill">${this._boilerPillHtml(sys)}</span>
           <button class="ghost refresh" type="button" data-action="refresh">Refresh</button>
         </header>
@@ -2127,7 +2171,7 @@ class HomeClimatePanel extends HTMLElement {
         return `<div id="hcc-debug-root">${this._debugHtml()}</div>`;
       default: // rooms — the main view: boiler strip, floor plan, room cards
         this._maybeFetchRoomHistory();
-        return `<div id="hcc-live">${this._boilerStripHtml(sys)}${this._alertsRow(sys)}
+        return `<div id="hcc-live">${this._schematicHtml(sys)}${this._alertsRow(sys)}
           <details class="fp-details">
             <summary>Floor plan</summary>
             ${this._floorplanHtml(sys)}
@@ -2320,6 +2364,7 @@ class HomeClimatePanel extends HTMLElement {
           </div>
           <div class="e-hero-cap">GAS · kWh per day</div>
         </div>
+        ${this._hmHtml(rows)}
         <div class="e-duo">
           <div class="e-card">${effChart || `<div class="e-cap"><span class="e-cap-t">Efficiency</span></div><p class="sub" style="margin:6px 0 0">${"appears once ≥3 days have degree-day data (warmer days excluded)"}</p>`}</div>
           <div class="e-card">${hdChart || `<div class="e-cap"><span class="e-cap-t">Heat demand</span></div><p class="sub" style="margin:6px 0 0">how hard the house called for heat, day by day</p>`}</div>
@@ -2337,6 +2382,27 @@ class HomeClimatePanel extends HTMLElement {
           </table>
         </details>
       </div>`;
+  }
+
+  /** Month strip: one cell per day, colour = gas intensity. */
+  _hmHtml(rows) {
+    if (!rows || !rows.length) return "";
+    const gs = rows.map(r => r.gas_kwh ?? 0);
+    const gmax = Math.max(...gs), gmin = Math.min(...gs);
+    const span = Math.max(0.1, gmax - gmin);
+    const mix = (a, b, f) => Math.round(a + (b - a) * f);
+    const cells = rows.map((r) => {
+      const f = Math.pow(Math.max(0, Math.min(1, ((r.gas_kwh ?? 0) - gmin) / span)), 0.85);
+      const col = `rgb(${mix(24, 255, f)},${mix(29, 180, f)},${mix(36, 105, f)})`;
+      const tip = `${r.day} · ${r.gas_kwh} kWh` +
+        (r.out_avg != null ? ` · ${r.out_avg}°C outside` : "") +
+        (r.cost != null ? ` · ${r.cost}` : "");
+      return `<span class="hm-cell" style="background:${col}" title="${this._esc(tip)}"></span>`;
+    }).join("");
+    return `<div class="e-card hm-card">
+      <div class="hm-row">${cells}</div>
+      <div class="hm-cap"><span>the month at a glance · gas intensity</span><span>low → high</span></div>
+    </div>`;
   }
 
   /** Glasshouse series chart: a thin glowing curve over daily rows with a
@@ -3070,6 +3136,77 @@ class HomeClimatePanel extends HTMLElement {
       ${state}
       <span class="bl-stat">${stats.map(([k, v]) => `<span><i>${k}</i>${v}</span>`).join("")}</span>
       ${gas ? `<span class="bl-gas">${this._esc(gas.today_kwh)} kWh today</span>` : ""}
+    </div>`;
+  }
+
+  _schematicHtml(sys) {
+    // The heating system as a living diagram: boiler node (with its real
+    // photo) → animated flow pipe → one node per room → return pipe.
+    // Clicking a room node jumps to its card. Read-only: controls live on
+    // the System tab.
+    const b = sys?.boiler || {};
+    const bi = sys?.boiler_info || {};
+    const zones = sys?.zones || [];
+    const hot = b.ch_active || b.flame_on;
+    const W = 1100, H = 236;
+    const n = Math.max(1, zones.length);
+    const roomH = Math.min(46, (H - 96) / n);
+    const gap = Math.min(12, (H - 100 - n * roomH) / Math.max(1, n - 1) || 10);
+    const y0 = 96;
+    const busX = 856;
+    const lastCy = y0 + (n - 1) * (roomH + gap) + roomH / 2;
+    const flowT = this._fmt(b.flow_temp);
+    const retT = this._fmt(b.return_temp);
+    const outdoor = sys.outdoor_temp ?? b.outdoor_temp;
+    const mod = this._fmt(b.modulation_level);
+    const bMake = bi.make || bi.detected_make || "";
+    const bModel = bi.model || "";
+
+    const stCls = (z) => {
+      if (z.heat_control === "manual") return "sc-manual";
+      if (z.window_open) return "sc-window";
+      if (String(z.hvac_mode) === "off" || z.blocked_by) return "sc-off";
+      return String(z.hvac_action).includes("heat") ? "sc-heat"
+        : (z.demand_level === 0 ? "sc-at" : "sc-heat");
+    };
+    const roomsSvg = zones.map((z, i) => {
+      const y = y0 + i * (roomH + gap);
+      const cy = y + roomH / 2;
+      const cls = stCls(z);
+      const temp = z.current_temperature != null ? this._fmt(z.current_temperature) : "--";
+      const tgt = z.heat_control === "manual"
+        ? z.target_temperature : (z.effective_setpoint ?? z.target_temperature);
+      return `
+      <g class="sc-room ${cls}" data-fp-zone="${this._esc(z.name || "")}" style="cursor:pointer">
+        <line class="sc-stub-flow" x1="${busX}" y1="${cy}" x2="884" y2="${cy}"/>
+        <rect x="884" y="${y}" width="204" height="${roomH}" rx="12"/>
+        <circle class="sc-dot" cx="899" cy="${cy}" r="3.6"/>
+        <text class="sc-rname" x="910" y="${y + roomH / 2 + 4}">${this._esc(z.name || z.entity_id || "Room")}</text>
+        <text class="sc-rtemp" x="1076" y="${y + roomH / 2 + 5}" text-anchor="end">${temp}°</text>
+        <text class="sc-rtgt" x="910" y="${y + roomH - 6}">${tgt != null ? `→ ${this._fmt(tgt)}°` : ""}</text>
+      </g>`;
+    }).join("");
+
+    return `<div class="sc-card e-card">
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+        <g class="sc-boiler">
+          <rect x="18" y="56" width="196" height="124" rx="16"/>
+          ${bi.image ? `<image href="${this._esc(bi.image)}" x="30" y="68" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>` : ""}
+          <text class="sc-bname" x="${bi.image ? 104 : 34}" y="82">${this._esc(bMake)}</text>
+          ${bModel ? `<text class="sc-bmodel" x="${bi.image ? 104 : 34}" y="98">${this._esc(bModel)}</text>` : ""}
+          <text class="sc-bstate ${hot ? "on" : ""}" x="${bi.image ? 104 : 34}" y="118">${hot ? "HEATING" : "IDLE"}</text>
+          <text class="sc-bmod" x="${bi.image ? 104 : 34}" y="134">mod ${mod}%</text>
+          <text class="sc-bgas" x="34" y="164">${this._esc(sys?.gas ? `${sys.gas.today_kwh} kWh today` : "")}</text>
+        </g>
+        <line class="sc-pipe flow ${hot ? "hot" : ""}" x1="214" y1="88" x2="${busX}" y2="88"/>
+        <line class="sc-pipe return" x1="214" y1="148" x2="${busX}" y2="148"/>
+        <line class="sc-bus flow ${hot ? "hot" : ""}" x1="${busX}" y1="88" x2="${busX}" y2="${lastCy}"/>
+        <line class="sc-bus return" x1="${busX}" y1="148" x2="${busX}" y2="${lastCy}"/>
+        <text class="sc-pipe-lbl" x="430" y="80">FLOW ${flowT}°</text>
+        <text class="sc-pipe-lbl" x="430" y="166">RETURN ${retT}°</text>
+        ${outdoor != null ? `<text class="sc-out" x="1082" y="34" text-anchor="end">OUTDOOR ${this._fmt(outdoor)}°</text>` : ""}
+        ${roomsSvg}
+      </svg>
     </div>`;
   }
 
