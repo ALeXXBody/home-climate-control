@@ -1823,8 +1823,35 @@ class HomeClimatePanel extends HTMLElement {
         .sc-bmod { font-size: 10px; fill: #5a6570; letter-spacing: .1em; }
         .sc-bgas { font-size: 11px; fill: #67e1f7; font-variant-numeric: tabular-nums; }
         .sc-pipe { stroke: #313d4a; stroke-width: 3; fill: none; }
-        .sc-pipe.hot { stroke: #ffb469; stroke-dasharray: 10 7; animation: sc-dash 1.1s linear infinite; }
-        @keyframes sc-dash { to { stroke-dashoffset: -17; } }
+        .sc-room.sc-heat ~ .sc-pipe.flow, .sc-pipe.flow { }
+        /* travelling heat pulses — a soft glowing head, not marching dashes */
+        .sc-pulse {
+          fill: none; stroke-width: 7; stroke-linecap: round;
+          stroke-dasharray: 90 1400; stroke-dashoffset: 1400;
+          animation: sc-travel var(--pdur, 3s) linear infinite;
+          animation-delay: var(--pdel, 0s);
+          opacity: .5;
+        }
+        .sc-pulse.core { stroke-width: 2.4; opacity: .95; filter: none; }
+        .sc-pulse.flow { stroke: #ffb97a; }
+        .sc-pulse.core.flow { stroke: #ffe2c2; }
+        .sc-pulse.return { stroke: #58c4e8; opacity: .35; }
+        .sc-pulse.core.return { stroke: #a8e6f7; }
+        .sc-pulse.stub { stroke-width: 4; stroke-dasharray: 22 300; opacity: .6; }
+        .sc-pulse.core.stub { stroke-width: 1.6; }
+        @keyframes sc-travel { from { stroke-dashoffset: 1490; } to { stroke-dashoffset: 0; } }
+        /* active rooms breathe gently (opacity, never blink) */
+        .sc-room.sc-heat rect { animation: sc-breathe 2.8s ease-in-out infinite alternate; }
+        .sc-boiler .sc-fire {
+          opacity: 0; transition: opacity 1s ease;
+        }
+        .sc-boiler.firing .sc-fire { opacity: 1; animation: sc-fire 3.2s ease-in-out infinite alternate; }
+        @keyframes sc-fire { from { opacity: .16; } to { opacity: .34; } }
+        @keyframes sc-breathe { from { stroke-opacity: .3; } to { stroke-opacity: .85; } }
+        @media (prefers-reduced-motion: reduce) {
+          .sc-pulse, .sc-room.sc-heat rect { animation: none; }
+          .sc-pulse { opacity: 0; }
+        }
         .sc-pipe-lbl { font-size: 9.5px; letter-spacing: .2em; fill: #5a6570; }
         .sc-out { font-size: 10px; letter-spacing: .18em; fill: #8b98a5; }
         .sc-room rect { fill: rgba(255,255,255,.03); stroke: rgba(255,255,255,.09); }
@@ -2211,7 +2238,7 @@ class HomeClimatePanel extends HTMLElement {
         return `<div id="hcc-debug-root">${this._debugHtml()}</div>`;
       default: // rooms — the main view: boiler strip, floor plan, room cards
         this._maybeFetchRoomHistory();
-        return `<div id="hcc-live">${this._boilerStripHtml(sys)}${this._alertsRow(sys)}
+        return `<div id="hcc-live">${this._schematicHtml(sys)}${this._alertsRow(sys)}
           <details class="fp-details">
             <summary>Floor plan</summary>
             ${this._floorplanHtml(sys)}
@@ -3230,7 +3257,8 @@ class HomeClimatePanel extends HTMLElement {
 
     return `<div class="sc-card e-card">
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-        <g class="sc-boiler">
+        <g class="sc-boiler ${hot ? "firing" : ""}">
+          <ellipse class="sc-fire" cx="116" cy="118" rx="120" ry="70" fill="#ff9d3c" style="filter:blur(26px)"/>
           <rect x="18" y="56" width="196" height="124" rx="16"/>
           ${bi.image ? `<image href="${this._esc(bi.image)}" x="30" y="68" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>` : ""}
           <text class="sc-bname" x="${bi.image ? 104 : 34}" y="82">${this._esc(bMake)}</text>
@@ -3239,10 +3267,47 @@ class HomeClimatePanel extends HTMLElement {
           <text class="sc-bmod" x="${bi.image ? 104 : 34}" y="134">mod ${mod}%</text>
           <text class="sc-bgas" x="34" y="164">${this._esc(sys?.gas ? `${sys.gas.today_kwh} kWh today` : "")}</text>
         </g>
-        <line class="sc-pipe flow ${hot ? "hot" : ""}" x1="214" y1="88" x2="${busX}" y2="88"/>
+        <defs>
+          <filter id="sc-glow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="3.2" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <line class="sc-pipe flow" x1="214" y1="88" x2="${busX}" y2="88"/>
         <line class="sc-pipe return" x1="214" y1="148" x2="${busX}" y2="148"/>
-        <line class="sc-bus flow ${hot ? "hot" : ""}" x1="${busX}" y1="88" x2="${busX}" y2="${lastCy}"/>
-        <line class="sc-bus return" x1="${busX}" y1="148" x2="${busX}" y2="${lastCy}"/>
+        <line class="sc-pipe flow" x1="${busX}" y1="88" x2="${busX}" y2="${lastCy}"/>
+        <line class="sc-pipe return" x1="${busX}" y1="148" x2="${busX}" y2="${lastCy}"/>
+        ${(() => {
+          if (!hot) return "";
+          // Pace follows the modulation. The phase is anchored to wall-clock
+          // so a periodic re-render CONTINUES the flow instead of jumping.
+          const m = Math.max(0, Math.min(100, Number(b.modulation_level) || 0));
+          const dur = 4.2 - (m / 100) * 2.6;
+          const phase = (Date.now() / 1000) % dur;
+          const path = `M214 88 H${busX} V${lastCy}`;
+          const rpath = `M214 148 H${busX} V${lastCy}`;
+          const lag = (dur * 1.5).toFixed(2);
+          let halo = "", core = "";
+          for (let k = 0; k < 3; k++) {
+            const d1 = -(((phase + (k * dur) / 3) % dur)).toFixed(2);
+            const d2 = -(((phase + (k * dur) / 2) % (dur * 1.5))).toFixed(2);
+            halo += `<path class="sc-pulse flow" d="${path}" style="--pdur:${dur.toFixed(2)}s;--pdel:${d1}s"/>`
+                  + `<path class="sc-pulse return" d="${rpath}" style="--pdur:${lag}s;--pdel:${d2}s"/>`;
+            core += `<path class="sc-pulse core flow" d="${path}" style="--pdur:${dur.toFixed(2)}s;--pdel:${d1}s"/>`
+                  + `<path class="sc-pulse core return" d="${rpath}" style="--pdur:${lag}s;--pdel:${d2}s"/>`;
+          }
+          // per-room stub pulses for rooms that are actually calling
+          let stubs = "";
+          zones.forEach((z, i) => {
+            if (String(z.hvac_action).includes("heat")) {
+              const y = y0 + i * (roomH + gap) + roomH / 2;
+              const spd = (dur / 2).toFixed(2);
+              const d = -(((phase + (i * dur) / 5) % (dur / 2))).toFixed(2);
+              stubs += `<path class="sc-pulse stub" d="M${busX} ${y} H884" style="--pdur:${spd}s;--pdel:${d}s"/>`;
+            }
+          });
+          return `<g filter="url(#sc-glow)">${halo}${stubs}</g><g>${core}</g>`;
+        })()}
         <text class="sc-pipe-lbl" x="430" y="80">FLOW ${flowT}°</text>
         <text class="sc-pipe-lbl" x="430" y="166">RETURN ${retT}°</text>
         ${outdoor != null ? `<text class="sc-out" x="1082" y="34" text-anchor="end">OUTDOOR ${this._fmt(outdoor)}°</text>` : ""}
