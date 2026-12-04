@@ -79,20 +79,12 @@
     <p>Daily gas, cost and heat-demand statistics; the panel's estimate can be calibrated against the real meter.</p></div>
 </div>
 
-<h2>How it compares</h2>
-<p>Two other excellent thermostat integrations are Versatile Thermostat and Better
-Thermostat. They are complementary tools: they <i>drive climate/TRV entities</i>.
-Home Climate Control sits one layer down and <i>drives the boiler</i> that feeds them.</p>
-<table>
-  <tr><th></th><th>Home Climate Control</th><th>Climate/TRV integrations</th></tr>
-  <tr><td>What it drives</td><td><b>The boiler</b> (OpenTherm: flow, modulation, CH)</td><td>HA climate entities / TRVs per room</td></tr>
-  <tr><td>Weather compensation</td><td>Yes — heating curve on outdoor temperature, auto-tuned</td><td>Varies by integration</td></tr>
-  <tr><td>Per-room demand aggregation</td><td>Yes — the boiler serves only rooms that call</td><td>Per-room only</td></tr>
-  <tr><td>Learns the house</td><td>Yes — warm rates, dead time, setbacks</td><td>Varies by integration</td></tr>
-  <tr><td>Built-in gas statistics</td><td>Yes — with meter calibration</td><td>No</td></tr>
-  <tr><td>Demo mode without hardware</td><td>Yes</td><td>Not typical</td></tr>
-  <tr><td>Needs extra hardware</td><td>DIY OpenTherm board (for real control)</td><td>None</td></tr>
-</table>
+<h2>How the layers fit together</h2>
+<p>Home heating control has two layers. <b>Room layer</b>: TRVs and climate entities
+decide when each room wants heat. <b>Boiler layer</b>: something decides how hot the
+water is and when the burner fires. Home Climate Control owns the boiler layer —
+weather compensation, per-room demand aggregation, learned setbacks and
+gas-minimal machinery — while your existing room layer keeps doing its job on top.</p>
 <p style="color:var(--dim);font-size:.9rem">Full behaviour documentation:
 <a href="https://github.com/ALeXXBody/home-climate-control/wiki">the wiki</a>.</p>
 
@@ -104,7 +96,6 @@ Home Climate Control sits one layer down and <i>drives the boiler</i> that feeds
   <p>Home Climate Control · MIT licensed ·
   <a href="https://github.com/ALeXXBody/home-climate-control">GitHub</a> ·
   <a href="https://github.com/ALeXXBody/home-climate-control/wiki">Documentation</a> ·
-  <a href="compare.html">Comparison</a> ·
   <a href="https://buymeacoffee.com/alexxbody">Buy me a coffee</a></p>
 </footer>
 
