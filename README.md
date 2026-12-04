@@ -92,7 +92,8 @@ Live data, captured from the sidebar app (v1.37.2).
   verdict rides both MQTT and the HTTP-primary path
 - **Honest heating blocks** — every room reports why it is not calling for
   heat (`off` / `window` / `manual` / `no temperature data`) as a stable
-  attribute
+  attribute; manual rooms carry an editable **reference target** (the Edit
+  dialog) that the card and comfort map display
 - **Load-aware health flags** — patience scales with outdoor load
 - **Bootstrap calibration** — one click measures °C/h warm-up and seeds the learner
 - **Insulation score, CO₂ flag, radiator metering, TRV balancing**
@@ -134,6 +135,9 @@ Live data, captured from the sidebar app (v1.37.2).
 - **Meter comparison** — with a real-meter sensor configured, the Statistics
   tab shows estimated vs metered gas per day and suggests a calibration
   (median of the ratios, clamped); it is applied only when you click Apply
+- **Curve advice** — the Diagnostics tab interprets what the auto-tuner has
+  learned in plain language (warm/cold bias, adjustments, last action);
+  read-only, the tuner still owns every change
 - **Setup analyser** — every capability ticked against the real hardware and
   configuration, in plain language
 - **Curve chart** — the last 24 h of operating points on the curve
@@ -216,7 +220,7 @@ are newer than the running code.
 ## Status
 
 - Backends: demo · native HCS (HTTP portal + MQTT)
-- Tests: `pytest` in this repo — 724 tests across 89 test modules
+- Tests: `pytest` in this repo — 727 tests across 89 test modules
 - Tested hardware: Viessmann Vitodens 100-W B1KF, DIYLess Master/Slave OT
   shields, LOLIN C3 mini v2.1, ESP8266 D1 mini, LOLIN S2 mini
 

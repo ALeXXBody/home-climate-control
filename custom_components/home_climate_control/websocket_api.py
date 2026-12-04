@@ -1133,6 +1133,7 @@ def build_zone_config(
     floor_flow_sensor: str | None = None,
     floor_pump_entity: str | None = None,
     floor_surface_max: float | None = None,
+    setpoint: float | None = None,
 ) -> dict[str, Any]:
     """Validate a new-room request; returns the zone dict or raises ValueError.
 
@@ -1219,6 +1220,18 @@ def build_zone_config(
             raise ValueError("radiator_kw must be a number")
         if not 0 <= radiator_kw <= 20:
             raise ValueError("radiator_kw must be between 0 and 20 kW")
+    # The room's reference target. Manual rooms never call for heat, but
+    # the comfort map and the card display need a number to show; smart
+    # rooms start their dial here. The panel validates the range; this
+    # guard double-checks anything that arrives directly.
+    sp = DEFAULT_ZONE_SETPOINT
+    if setpoint is not None:
+        try:
+            sp = float(setpoint)
+        except (TypeError, ValueError):
+            raise ValueError("setpoint must be a number")
+        if not 5.0 <= sp <= 30.0:
+            raise ValueError("setpoint must be between 5 and 30 °C")
     cfg = {
         CONF_ZONE_NAME: name,
         CONF_ZONE_TRV_CLIMATES: trvs,
@@ -1226,7 +1239,7 @@ def build_zone_config(
         CONF_ZONE_WINDOW_SENSORS: windows,
         CONF_ZONE_FLOOR: floor,
         CONF_ZONE_HEAT_CONTROL: heat_control,
-        "setpoint": DEFAULT_ZONE_SETPOINT,
+        "setpoint": sp,
     }
     if hum:
         cfg[CONF_ZONE_HUMIDITY_SENSOR] = hum
@@ -1286,6 +1299,9 @@ def validate_zone_update(
         vol.Required("type"): f"{DOMAIN}/rename_zone",
         vol.Required("zone"): str,
         vol.Optional("new_name"): str,
+        vol.Optional("setpoint"): vol.All(
+            vol.Coerce(float), vol.Range(min=5, max=30)
+        ),
         vol.Optional("floor"): vol.All(vol.Coerce(int), vol.Range(min=0, max=FLOOR_MAX)),
         vol.Optional("heat_control"): vol.In(HEAT_CONTROLS),
         vol.Optional("trv_climates"): [str],
@@ -1333,6 +1349,7 @@ async def ws_rename_zone(
     radiator_kw = msg.get("radiator_kw")
     radiator_w = msg.get("radiator_w")
     humidity_sensor = msg.get("humidity_sensor")
+    setpoint = msg.get("setpoint")
     floor_fields = {
         k: msg.get(k)
         for k in (
@@ -1386,6 +1403,21 @@ async def ws_rename_zone(
             z[CONF_ZONE_FLOOR] = int(floor)
         if heat_control is not None:
             z[CONF_ZONE_HEAT_CONTROL] = heat_control
+        if setpoint is not None:
+            # The room's reference target (manual rooms display it; smart
+            # rooms start their dial there after the reload).
+            try:
+                sp = float(setpoint)
+            except (TypeError, ValueError):
+                connection.send_error(
+                    msg["id"], "invalid_zone", "setpoint must be a number")
+                return
+            if not 5.0 <= sp <= 30.0:
+                connection.send_error(
+                    msg["id"], "invalid_zone",
+                    "setpoint must be between 5 and 30 °C")
+                return
+            z["setpoint"] = sp
         if trv_climates is not None:
             trvs = [t.strip() for t in trv_climates if t and t.strip()]
             for t in trvs:
@@ -1666,6 +1698,7 @@ async def ws_add_zone(
             floor_flow_sensor=msg.get("floor_flow_sensor"),
             floor_pump_entity=msg.get("floor_pump_entity"),
             floor_surface_max=msg.get("floor_surface_max"),
+            setpoint=msg.get("setpoint"),
         )
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_zone", str(err))

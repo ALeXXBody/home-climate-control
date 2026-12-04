@@ -2500,6 +2500,7 @@ class HomeClimatePanel extends HTMLElement {
       co2: r.getElementById(prefix + "-co2")?.value || "",
       valve: r.getElementById(prefix + "-valve")?.value || "",
       radkw: r.getElementById(prefix + "-radkw")?.value || "",
+      target: r.getElementById(prefix + "-target")?.value || "",
     };
   }
 
@@ -2523,6 +2524,7 @@ class HomeClimatePanel extends HTMLElement {
     set(s.prefix + "-co2", s.co2);
     set(s.prefix + "-valve", s.valve);
     set(s.prefix + "-radkw", s.radkw);
+    set(s.prefix + "-target", s.target);
   }
 
   _modeLabel(manual, valveMode, floorMode) {
@@ -2581,6 +2583,8 @@ class HomeClimatePanel extends HTMLElement {
     const curName = isEdit ? (z.name || "") : "";
     const curControl = isEdit ? (z.heat_control || "smart") : "smart";
     const curFloor = isEdit ? String(z.floor ?? 0) : "0";
+    const curTarget = (isEdit && z.target_temperature != null)
+      ? z.target_temperature : 20;
     const action = isEdit ? "save-edit" : "create";
     return `
       <div class="card" style="margin-top:12px">
@@ -2615,6 +2619,8 @@ class HomeClimatePanel extends HTMLElement {
           <select id="${prefix}-floor" style="flex:1">
             ${[0, 1, 2, 3].map((f) => `<option value="${f}" ${curFloor === String(f) ? "selected" : ""}>${HomeClimatePanel.FLOOR_LABEL(f)}</option>`).join("")}
           </select></div>
+        <div class="row"><label>Reference target<br><span style="font-weight:400">(°C — what the room should sit at; manual rooms: the comfort-map reference)</span></label>
+          <input id="${prefix}-target" type="number" step="0.5" min="5" max="30" value="${curTarget}" style="flex:1"></div>
         <div class="row"><label>TRV climate<br><span style="font-weight:400">(required for smart/valve, comma-sep)</span></label>
           <input id="${prefix}-trv" list="${prefix}-climates" value="${this._esc(curTrv)}" placeholder="climate.… (blank for manual)" style="flex:1">
           <datalist id="${prefix}-climates">${climates.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
@@ -2747,7 +2753,7 @@ class HomeClimatePanel extends HTMLElement {
                   ${z.window_open ? '<span class="badge heat zc-window" title="A window or door is open — this room is paused">🪟 OPEN</span>' : ""}
                 </div>
                 <div class="zc-sub">
-                  ${manual ? `${this._fmt(z.current_temperature)}°C` : ""}
+                  ${manual ? `${this._fmt(z.current_temperature)}°C${z.target_temperature != null ? ` · → ${this._fmt(z.target_temperature)}°C` : ""}` : ""}
                   ${!manual && z.preheat ? ' · <span class="badge heat" title="Optimal-start catch-up using dead-time + warm rate">pre-heat</span>' : ""}
                   ${!manual && health[z.name]?.flag ? ' · <span class="badge heat" title="Demands heat at full flow for a long time without getting warm — check radiator size, bleeding, or TRV">⚠ struggling</span>' : ""}
                   ${!manual && health[z.name]?.block ? ' · <span class="badge heat" title="The room is not warming while its TRV head already reads satisfied — warm air is probably streaming past or onto the TRV. The room won\'t be warm from this valve state." style="cursor:help">TRV satisfied, room cold?</span>' : ""}
@@ -3311,6 +3317,31 @@ class HomeClimatePanel extends HTMLElement {
       ${pts.length ? "" : '<p class="sub" style="margin:4px 0" id="hcc-curve-msg">No operating points yet — the chart fills as the control loop runs.</p>'}`;
   }
 
+  /** Read-only interpretation of what the curve auto-tuner has learned —
+      advice, never control: the tuner itself still owns any change. */
+  _curveAdviceHtml(sys) {
+    const at = sys.autotune;
+    if (!at) {
+      return '<p class="sub">Auto-tune data unavailable (demo or older backend).</p>';
+    }
+    const err = at.mean_error;
+    let verdict;
+    if (err == null) {
+      verdict = "Still learning — the tuner is listening to the house before it says anything.";
+    } else if (err > 0.3) {
+      verdict = "The house runs <b>warm</b> on average — the tuner trims the curve down over time.";
+    } else if (err < -0.3) {
+      verdict = "The house runs <b>cold</b> on average — the tuner lifts the curve over time.";
+    } else {
+      verdict = "The curve sits within the comfort band — no change needed.";
+    }
+    return `<p class="sub">${verdict}</p>
+      <p class="sub">Average house error: ${err == null ? "—" : `${err} °C`} ·
+      ${at.adjustments} adjustment${at.adjustments === 1 ? "" : "s"} so far ·
+      last: ${this._esc(at.last_action || "—")}</p>
+      ${at.enabled ? "" : '<p class="sub">Auto-tune is <b>off</b> — the coefficient stays fixed at the value above.</p>'}`;
+  }
+
   _settingsLiveHtml(sys) {
     return `
       <div class="diag-compact">
@@ -3320,7 +3351,7 @@ class HomeClimatePanel extends HTMLElement {
           <div id="hcc-curve-wrap">${this._curveChartHtml()}</div>
         </div>
         <div class="card"><h3>Curve coefficient</h3><div class="metric">${this._fmt(sys.curve_coeff)}</div>
-        ${sys.autotune ? `<p class="sub">auto-tune: ${this._esc(sys.autotune.last_action || "")}${sys.autotune.mean_error != null ? ` · err ${this._esc(sys.autotune.mean_error)}°C` : ""} · ${sys.autotune.adjustments} adjustment${sys.autotune.adjustments === 1 ? "" : "s"}</p>` : ""}</div>
+        ${this._curveAdviceHtml(sys)}</div>
         <div class="card"><h3>Flow limits</h3><div class="metric">${this._fmt(sys.min_flow)}<span class="unit"> / </span>${this._fmt(sys.max_flow)}<span class="unit">°C</span></div>${(sys.tset_cap ?? sys.boiler?.tset_cap) != null ? `<p class="sub">Boiler maximum: ${this._fmt(sys.tset_cap ?? sys.boiler.tset_cap)} °C</p>` : ""}</div>
         ${this._otMapHtml(sys.ot)}
         ${sys.cycle_guard ? `<div class="card"><h3>Burner cycles</h3><div class="metric">${sys.cycle_guard.starts_1h}<span class="unit">/h</span></div><p class="sub">${this._esc(sys.cycle_guard.last_reason || sys.cycle_guard.state)} · patience ×${this._esc(sys.cycle_guard.multiplier)}</p></div>` : ""}
@@ -3941,8 +3972,10 @@ class HomeClimatePanel extends HTMLElement {
       const co2 = root.getElementById("nr-co2")?.value?.trim();
       const valve = root.getElementById("nr-valve")?.value?.trim();
       const radw = root.getElementById("nr-radkw")?.value;
+      const nrSp = parseFloat(root.getElementById("nr-target")?.value);
       this._adminZone("add_zone", {
         name, heat_control, floor,
+        setpoint: Number.isFinite(nrSp) ? nrSp : undefined,
         trv_climates: trv,
         temp_sensor: temp_sensor || undefined,
         humidity_sensor: humidity_sensor || undefined,
@@ -4007,6 +4040,11 @@ class HomeClimatePanel extends HTMLElement {
       if (vEl) payload.trv_position_entity = (vEl.value || "").trim() || null;
       const rEl = root.getElementById("er-radkw");
       if (rEl) payload.radiator_w = this._wOrNull(rEl.value);
+      const spEl = root.getElementById("er-target");
+      if (spEl) {
+        const spv = parseFloat(spEl.value);
+        if (Number.isFinite(spv)) payload.setpoint = spv;
+      }
       const fEl = root.getElementById("er-floor-loop");
       if (fEl) {
         // Edit form has floor fields when the system selector shows them;

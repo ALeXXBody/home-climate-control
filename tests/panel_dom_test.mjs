@@ -624,9 +624,29 @@ check(el.shadowRoot.getElementById("hcc-otlog-pre") === before,
     "edit form humidity prefill lost (got: " + gv("er-humidity") + ")");
   check(gv("er-floor") === "1",
     "edit form floor prefill lost (got: " + gv("er-floor") + ")");
+  // reference target (2026-12-04): prefilled with the room's target
+  const erT = el.shadowRoot.getElementById("er-target");
+  check(erT !== null && erT.value !== "" && Number.isFinite(parseFloat(erT.value)),
+    "edit form reference target must exist and prefill a number");
   el._editingZone = null;
   el._status.systems[0].zones = saved;
   el._render();
+  // manual card sub-line carries the reference target
+  {
+    const manualZone = el._status.systems[0].zones.find(
+      (z) => z.heat_control === "manual");
+    if (manualZone) {
+      manualZone.target_temperature = manualZone.target_temperature ?? 20;
+      el._tab = "rooms";
+      el._render();
+      await new Promise((r) => setTimeout(r, 10));
+      const mCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
+        .find((c) => c.textContent.includes(manualZone.name));
+      check(mCard && mCard.querySelector(".zc-sub") &&
+            mCard.querySelector(".zc-sub").textContent.includes("→"),
+        "manual card must show its reference target");
+    }
+  }
 }
 
 // ── Gate: a stale _editingZone must not freeze the Rooms tab ──
@@ -649,6 +669,45 @@ check(el.shadowRoot.getElementById("hcc-otlog-pre") === before,
   const wrap2 = el.shadowRoot.getElementById("hcc-zones-wrap");
   check(!!wrap2 && wrap2.innerHTML.includes("Office"),
     "rooms wrap not re-rendered after clearing stale edit zone");
+}
+
+// ── Gate: the curve advice view (2026-12-04, read-only) ────────────────
+// The advice block lives in the Diagnostics tab's Curve coefficient card.
+{
+  const advice = () => {
+    const w = el.shadowRoot.getElementById("hcc-diag-wrap");
+    return w ? w.textContent : "";
+  };
+  el._status.systems[0].autotune = {
+    enabled: true, learned_coeff: 1.15, mean_error: 0.42,
+    adjustments: 6, last_action: "lowered 0.02 (warm bias)",
+  };
+  el._tab = "diagnostics";
+  el._render();
+  await new Promise((r) => setTimeout(r, 20));
+  let html = advice();
+  check(html.includes("warm"), "curve advice: warm-bias verdict missing");
+  check(html.includes("6 adjustment"), "curve advice: adjustment count missing");
+  check(html.includes("lowered 0.02"), "curve advice: last action missing");
+  // cold bias renders the cold verdict
+  el._status.systems[0].autotune = {
+    enabled: true, learned_coeff: 1.15, mean_error: -0.55,
+    adjustments: 7, last_action: "raised 0.02 (cold bias)",
+  };
+  el._render();
+  await new Promise((r) => setTimeout(r, 20));
+  html = advice();
+  check(html.includes("cold"), "curve advice: cold-bias verdict missing");
+  check(html.includes("7 adjustment"), "curve advice: count refresh missing");
+  // disabled tuner says the coefficient is fixed
+  el._status.systems[0].autotune = {
+    enabled: false, learned_coeff: 1.15, mean_error: 0.1,
+    adjustments: 2, last_action: "listening",
+  };
+  el._render();
+  await new Promise((r) => setTimeout(r, 20));
+  check(advice().includes("stays fixed"),
+    "curve advice: disabled-tuner note missing");
 }
 
 // ── Gate: secret Debug tab flow (Settings button → tab + log screen) ──

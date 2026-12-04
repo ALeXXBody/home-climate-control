@@ -201,3 +201,56 @@ def test_edit_with_existing_values_preserves_them():
     assert z["temp_sensor"] == "sensor.office_sensor_temperature"
     assert z[CONF_ZONE_FLOOR] == 1
     print("PRESERVE: PASS — existing TRV/temp kept, floor updated to 1")
+
+
+def test_rename_writes_reference_setpoint():
+    """The Edit dialog's Reference target lands in the zone config."""
+    initial_zones = [{
+        CONF_ZONE_NAME: "Kitchen",
+        CONF_ZONE_TRV_CLIMATES: [],
+        CONF_ZONE_FLOOR: 0,
+        "heat_control": "manual",
+    }]
+    entry = _entry_with_zones(initial_zones)
+    hass, _ = _hass_with_entry(entry, [])
+    conn = MagicMock()
+    asyncio.run(websocket_api.ws_rename_zone(hass, conn, {
+        "id": 1, "zone": "Kitchen", "heat_control": "manual",
+        "setpoint": 21.5,
+    }))
+    conn.send_error.assert_not_called()
+    opts = hass.config_entries.async_update_entry.call_args.kwargs["options"]
+    zone = opts[CONF_ZONES][0]
+    assert zone.get("setpoint") == 21.5
+
+
+def test_rename_setpoint_out_of_range_rejected():
+    initial_zones = [{
+        CONF_ZONE_NAME: "Kitchen", CONF_ZONE_FLOOR: 0,
+        "heat_control": "manual",
+    }]
+    entry = _entry_with_zones(initial_zones)
+    hass, _ = _hass_with_entry(entry, [])
+    conn = MagicMock()
+    asyncio.run(websocket_api.ws_rename_zone(hass, conn, {
+        "id": 1, "zone": "Kitchen", "setpoint": 40.0,
+    }))
+    conn.send_error.assert_called_once()
+    # and nothing was written
+    assert not hass.config_entries.async_update_entry.called
+
+
+def test_rename_without_setpoint_keeps_the_stored_one():
+    initial_zones = [{
+        CONF_ZONE_NAME: "Kitchen", CONF_ZONE_FLOOR: 0,
+        "heat_control": "manual", "setpoint": 20.5,
+    }]
+    entry = _entry_with_zones(initial_zones)
+    hass, _ = _hass_with_entry(entry, [])
+    conn = MagicMock()
+    asyncio.run(websocket_api.ws_rename_zone(hass, conn, {
+        "id": 1, "zone": "Kitchen", "floor": 0,
+    }))
+    conn.send_error.assert_not_called()
+    opts = hass.config_entries.async_update_entry.call_args.kwargs["options"]
+    assert opts[CONF_ZONES][0].get("setpoint") == 20.5
