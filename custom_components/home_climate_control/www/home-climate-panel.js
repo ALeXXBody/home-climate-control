@@ -670,6 +670,8 @@ class HomeClimatePanel extends HTMLElement {
           flex-direction: column;
           max-width: 1080px;
           min-width: 0;
+          width: 100%;
+          margin: 0 auto;      /* centred in the panel area */
           padding: 16px 22px 16px;
           box-sizing: border-box;
         }
@@ -1847,8 +1849,8 @@ class HomeClimatePanel extends HTMLElement {
         .hm-card { padding: 12px 16px; }
         .hm-row { display: flex; gap: 4px; }
         .hm-cell {
-          flex: 1 1 0; height: 34px; border-radius: 7px;
-          min-width: 0; outline: 1px solid rgba(255,255,255,.05);
+          flex: 0 0 30px; width: 30px; height: 34px; border-radius: 7px;
+          outline: 1px solid rgba(255,255,255,.05);
           transition: transform .12s ease;
         }
         .hm-cell:hover { transform: scale(1.14); outline-color: rgba(255,255,255,.35); }
@@ -1960,6 +1962,15 @@ class HomeClimatePanel extends HTMLElement {
           position: absolute; top: 18px; left: 22px; display: flex; gap: 26px;
           pointer-events: none; flex-wrap: wrap;
         }
+        /* without a curve there is nothing to float over — flow normally */
+        .e-hero.nochart { min-height: 0; }
+        .e-hero.nochart .e-hero-ui,
+        .e-hero.nochart .e-hero-side {
+          position: static; pointer-events: auto;
+        }
+        .e-hero.nochart .e-hero-side { flex-direction: row; text-align: left; gap: 26px; }
+        .e-hero.nochart .e-hstat.side .e-tile-v { font-size: 2rem; justify-content: flex-start; }
+        .e-hero.nochart .e-hero-cap { position: static; margin-top: 8px; }
         .e-hero-side {
           position: absolute; top: 18px; right: 22px; display: flex;
           flex-direction: column; gap: 14px; text-align: right;
@@ -2021,16 +2032,16 @@ class HomeClimatePanel extends HTMLElement {
         <header>
           <img class="hcc-logo" src="/home_climate_control_static/brand/icon.png" alt="Home Climate Control logo">
           <h1>Home Climate ${sys?.demo ? '<span class="badge heat" style="font-size:0.7rem;vertical-align:middle">DEMO</span>' : ""}</h1>
-          <nav class="tabs" style="margin:0">
-            ${this._tabBtn("rooms", "Rooms")}
-            ${this._tabBtn("stats", "Energy")}
-            ${this._tabBtn("system", "System")}
-            ${this._tabBtn("settings", "Settings")}
-            ${this._showDebug ? this._tabBtn("debug", "Debug") : ""}
-          </nav>
           <span id="hcc-pill">${this._boilerPillHtml(sys)}</span>
           <button class="ghost refresh" type="button" data-action="refresh">Refresh</button>
         </header>
+        <nav class="tabs">
+          ${this._tabBtn("rooms", "Rooms")}
+          ${this._tabBtn("stats", "Energy")}
+          ${this._tabBtn("system", "System")}
+          ${this._tabBtn("settings", "Settings")}
+          ${this._showDebug ? this._tabBtn("debug", "Debug") : ""}
+        </nav>
         ${HomeClimatePanel.TAB_HINTS[this._tab] ? `<div class="sub" id="hcc-tab-hint" style="margin:-6px 0 8px">${this._esc(HomeClimatePanel.TAB_HINTS[this._tab])}</div>` : ""}
         <div id="hcc-error" class="error" ${this._error ? "" : "hidden"}>${this._esc(this._error || "")}</div>
         <div id="hcc-notice" class="notice" ${this._notice ? "" : "hidden"}>${this._esc(this._notice || "")}</div>
@@ -2332,7 +2343,7 @@ class HomeClimatePanel extends HTMLElement {
             <button type="button" class="ghost" data-action="stats-reset">Reset</button>
           </span>
         </div>
-        <div class="e-hero e-card">
+        <div class="e-hero e-card ${gasChartBig ? "" : "nochart"}">
           ${gasChartBig || `<p class="sub" style="margin:20px 0">The curve appears once ≥2 days of gas data exist.</p>`}
           <div class="e-hero-ui">
             <div class="e-hstat">
@@ -2540,6 +2551,7 @@ class HomeClimatePanel extends HTMLElement {
     const scaled = vis.map(([t, v]) => [X(t), Y(v)]);
     const line = HomeClimatePanel._smoothPath(scaled);
     const area = `${line} L${X(now).toFixed(1)},${H - PADB} L${X(vis[0][0]).toFixed(1)},${H - PADB} Z`;
+    const gid = "cgrad" + String(z.name || "r").replace(/[^a-zA-Z0-9_-]/g, "_");
     let pred = "";
     if (predicted && tgt != null) {
       const last = vis[vis.length - 1][1];
@@ -2556,14 +2568,14 @@ class HomeClimatePanel extends HTMLElement {
       ? `<div class="zc2-totbar"><span class="bar"><i style="width:${Math.round(tot * 100)}%"></i><span class="lbl">${Math.round(tot * 100)}% on target · 12 h</span></span></div>`
       : (tot != null ? `<div class="zc-chart-cap"><span>${Math.round(tot * 100)}% on target · 12 h</span></div>` : "");
     return `<div class="zc-chart">${cap}
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;display:block;border-radius:10px;background:#0d1116">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;display:block">
         ${band}
         ${tgt != null ? `<line x1="${PADL}" y1="${Y(tgt).toFixed(1)}" x2="${W - PADR}" y2="${Y(tgt).toFixed(1)}" stroke="${stroke}" stroke-opacity=".35" stroke-dasharray="4 4"/>` : ""}
-        <defs><linearGradient id="cgrad-${this._esc(z.name || "r")}" x1="0" y1="0" x2="0" y2="1">
+        <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="${stroke}" stop-opacity=".30"/>
           <stop offset="100%" stop-color="${stroke}" stop-opacity="0"/>
         </linearGradient></defs>
-        <path d="${area}" fill="url(#cgrad-${this._esc(z.name || "r")})"/>
+        <path d="${area}" fill="url(#${gid})"/>
         <path d="${line}" fill="none" stroke="${stroke}" stroke-width="1.8" style="filter:drop-shadow(0 0 5px ${stroke}66)"/>
         ${pred}
         <circle cx="${X(now).toFixed(1)}" cy="${Y(vis[vis.length - 1][1]).toFixed(1)}" r="3" fill="#fff"/>
@@ -3182,9 +3194,9 @@ class HomeClimatePanel extends HTMLElement {
         <line class="sc-stub-flow" x1="${busX}" y1="${cy}" x2="884" y2="${cy}"/>
         <rect x="884" y="${y}" width="204" height="${roomH}" rx="12"/>
         <circle class="sc-dot" cx="899" cy="${cy}" r="3.6"/>
-        <text class="sc-rname" x="910" y="${y + roomH / 2 + 4}">${this._esc(z.name || z.entity_id || "Room")}</text>
-        <text class="sc-rtemp" x="1076" y="${y + roomH / 2 + 5}" text-anchor="end">${temp}°</text>
-        <text class="sc-rtgt" x="910" y="${y + roomH - 6}">${tgt != null ? `→ ${this._fmt(tgt)}°` : ""}</text>
+        <text class="sc-rname" x="910" y="${y + 16}">${this._esc(z.name || z.entity_id || "Room")}</text>
+        <text class="sc-rtemp" x="1076" y="${y + roomH / 2 + 6}" text-anchor="end">${temp}°</text>
+        <text class="sc-rtgt" x="910" y="${y + roomH - 7}">${tgt != null ? `→ ${this._fmt(tgt)}°` : ""}</text>
       </g>`;
     }).join("");
 
