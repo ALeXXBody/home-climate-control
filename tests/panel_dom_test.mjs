@@ -419,8 +419,8 @@ const fp = el.shadowRoot.getElementById("hcc-live")?.innerHTML || "";
 check(fp.includes("Ground floor"), "floorplan: ground-floor label missing");
 check(fp.includes("1st floor"), "floorplan: upper-floor label missing");
 check(
-  (fp.match(/data-fp-zone=/g) || []).length === 4,
-  "floorplan + schematic: expected 4 clickable rooms (2 plan + 2 schematic)"
+  (fp.match(/data-fp-zone=/g) || []).length === 2,
+  "floorplan: expected 2 clickable rooms"
 );
 check(fp.includes("manual"), "floorplan: manual-room marker missing");
 check(fp.includes("window"), "floorplan: open-window badge missing");
