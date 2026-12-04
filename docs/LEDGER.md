@@ -675,3 +675,10 @@ the version or move a tag.
   the old entry silently.
 - Keep the drift table honest — strike a row when the doc is fixed.
 - This file is documentation. It never carries a version bump.
+
+## Room page lock (2026-12-04, user order)
+The Rooms tab is ACCEPTED as-is: boiler card (photo, status, live numbers),
+slim room cards with expand, collapsible floor plan, header pills.
+DO NOT modify anything on that page without an explicit user instruction.
+Every other page follows the same rule: no change without a visualised
+proposal and explicit approval.
