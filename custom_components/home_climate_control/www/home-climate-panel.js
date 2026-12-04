@@ -750,16 +750,22 @@ class HomeClimatePanel extends HTMLElement {
         .hdr-ok {
           display: inline-flex;
           align-items: center;
-          gap: 7px;
-          padding: 6px 14px;
+          gap: 8px;
+          padding: 7px 15px;
           border-radius: 999px;
-          font-size: 0.68rem;
-          letter-spacing: .16em;
+          font-size: 0.6rem;
+          letter-spacing: .24em;
           text-transform: uppercase;
+          font-weight: 400;
           color: #3ecf8e;
-          background: rgba(62, 207, 142, 0.09);
-          border: 1px solid rgba(62, 207, 142, 0.30);
+          background: rgba(62, 207, 142, 0.07);
+          border: 1px solid rgba(62, 207, 142, 0.26);
           white-space: nowrap;
+        }
+        .hdr-ok .dot {
+          width: 7px; height: 7px; border-radius: 50%;
+          background: currentColor; flex: 0 0 auto;
+          box-shadow: 0 0 10px 2px rgba(62, 207, 142, .55);
         }
         .hcc-boiler-strip {
           display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
@@ -1826,6 +1832,18 @@ class HomeClimatePanel extends HTMLElement {
           display: flex; justify-content: space-between; margin-top: 8px;
           font-size: .55rem; letter-spacing: .22em; text-transform: uppercase; color: #5a6570;
         }
+
+        /* ── the primary action, in the Rooms language ── */
+        .e-primary {
+          background: rgba(0,210,245,.10);
+          border: 1px solid rgba(0,210,245,.40);
+          color: #67e1f7;
+          border-radius: 999px;
+          padding: 9px 20px;
+          font-size: .82rem;
+          transition: background .15s, border-color .15s;
+        }
+        .e-primary:hover { background: rgba(0,210,245,.18); border-color: rgba(0,210,245,.6); }
 
         /* ── compact control deck (System) ── */
         .ctl-grid {
@@ -3191,7 +3209,7 @@ class HomeClimatePanel extends HTMLElement {
     if (!this._addingRoom) {
       out += `
         <div style="display:flex;justify-content:flex-end;margin:2px 0 10px">
-          <button type="button" class="a" data-zone-action="add" style="padding:8px 18px">+ Add room</button>
+          <button type="button" class="e-primary" data-zone-action="add">+ Add room</button>
         </div>`;
       return out;
     }
@@ -5299,8 +5317,7 @@ class HomeClimatePanel extends HTMLElement {
         ? "Board MQTT up · OpenTherm linked"
         : "Board MQTT up (OT status unknown — flash firmware ≥1.4.5 for ot_valid)";
       return `<span class="hdr-ok" title="${this._esc(tip)}">
-        <ha-icon icon="mdi:fire" style="--mdc-icon-size:16px;vertical-align:-3px"></ha-icon>
-        <span class="hdr-ok-txt">Boiler connected</span>
+        <span class="dot"></span>Boiler connected
       </span>`;
     }
     return "";
