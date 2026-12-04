@@ -2211,7 +2211,7 @@ class HomeClimatePanel extends HTMLElement {
         return `<div id="hcc-debug-root">${this._debugHtml()}</div>`;
       default: // rooms — the main view: boiler strip, floor plan, room cards
         this._maybeFetchRoomHistory();
-        return `<div id="hcc-live">${this._schematicHtml(sys)}${this._alertsRow(sys)}
+        return `<div id="hcc-live">${this._boilerStripHtml(sys)}${this._alertsRow(sys)}
           <details class="fp-details">
             <summary>Floor plan</summary>
             ${this._floorplanHtml(sys)}
