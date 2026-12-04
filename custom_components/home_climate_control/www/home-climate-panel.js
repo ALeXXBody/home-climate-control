@@ -1656,11 +1656,6 @@ class HomeClimatePanel extends HTMLElement {
         .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
         button, select, input[type="number"] {
           font: inherit;
-          border-radius: 8px;
-          border: 1px solid var(--divider-color, #444);
-          background: var(--primary-background-color, #111);
-          color: inherit;
-          padding: 8px 12px;
         }
         button {
           cursor: pointer;
@@ -1681,10 +1676,7 @@ class HomeClimatePanel extends HTMLElement {
         .row label { flex: 0 0 130px; font-size: 0.9rem; }
         .row input, .row select {
           flex: 1; min-width: 0;
-          font: inherit; border-radius: 8px;
-          border: 1px solid var(--divider-color, #444);
-          background: var(--primary-background-color, #111);
-          color: inherit; padding: 8px 12px;
+          font: inherit;
         }
         .temp-row { display: flex; align-items: center; gap: 6px; }
         .temp-row input { width: 72px; }
@@ -1754,6 +1746,58 @@ class HomeClimatePanel extends HTMLElement {
         .fp-flash { animation: fpflash 1.6s ease-out 2; }
         @keyframes fpflash { 0%,100% { outline: none; } 40% { box-shadow: 0 0 0 3px var(--primary-color,#03a9f4) inset; } }
 
+        /* ── Glasshouse controls: the whole app speaks one language ── */
+        button {
+          cursor: pointer;
+          background: rgba(255,255,255,.05);
+          border: 1px solid rgba(255,255,255,.12);
+          color: #e8ecf1;
+          font-weight: 400;
+          border-radius: 10px;
+          padding: 7px 14px;
+          transition: border-color .15s, background .15s, color .15s;
+        }
+        button:hover {
+          background: rgba(255,255,255,.09);
+          border-color: rgba(255,255,255,.25);
+        }
+        button.ghost,
+        summary.ghost {
+          background: transparent;
+          color: #c7d0d9;
+          border: 1px solid rgba(255,255,255,.12);
+        }
+        button.ghost:hover,
+        summary.ghost:hover { color: #fff; border-color: rgba(255,255,255,.3); }
+        /* engaged state (CH on / WC on / …) → cyan tint + glow */
+        button.a {
+          color: #67e1f7;
+          background: rgba(0,210,245,.10);
+          border-color: rgba(0,210,245,.40);
+        }
+        button.a:hover { background: rgba(0,210,245,.16); border-color: rgba(0,210,245,.55); }
+        input, select, textarea {
+          background: rgba(255,255,255,.04);
+          border: 1px solid rgba(255,255,255,.12);
+          color: #e8ecf1;
+          border-radius: 10px;
+          padding: 7px 10px;
+        }
+        input:focus, select:focus, textarea:focus {
+          outline: none;
+          border-color: rgba(0,210,245,.5);
+          box-shadow: 0 0 0 2px rgba(0,210,245,.14);
+        }
+        input::placeholder { color: #5a6570; }
+        input[type="range"] {
+          accent-color: #00d2f5;
+          padding: 0; border: 0; background: transparent;
+        }
+        input[type="checkbox"] { accent-color: #00d2f5; }
+        * {
+          scrollbar-color: rgba(255,255,255,.16) transparent;
+          scrollbar-width: thin;
+        }
       </style>
       <div class="wrap">
         <header>
