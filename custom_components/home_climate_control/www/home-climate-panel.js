@@ -630,14 +630,57 @@ class HomeClimatePanel extends HTMLElement {
           box-sizing: border-box;
         }
         * { box-sizing: border-box; }
-        .wrap {
+        .shell {
+          display: flex;
           flex: 1 0 auto;
+          width: 100%;
+          max-width: 1440px;
+          margin: 0 auto;
+          min-height: 0;
+        }
+        .rail {
+          flex: 0 0 86px;
+          display: flex; flex-direction: column; align-items: center; gap: 8px;
+          padding: 16px 8px;
+          border-right: 1px solid rgba(255,255,255,.07);
+          background: rgba(255,255,255,.02);
+          position: sticky; top: 0; align-self: flex-start;
+          max-height: 100vh; box-sizing: border-box;
+        }
+        .rail-logo {
+          width: 42px; height: 42px; border-radius: 13px; padding: 8px;
+          box-sizing: border-box;
+          background: rgba(255,255,255,.06);
+          border: 1px solid rgba(255,255,255,.09);
+          margin-bottom: 8px;
+        }
+        .rail-logo img { width: 100%; height: 100%; object-fit: contain; }
+        .rail .tab {
+          width: 68px; padding: 10px 0 9px;
+          display: flex; flex-direction: column; align-items: center; gap: 4px;
+          border-radius: 14px; font-size: .55rem; letter-spacing: .16em;
+          text-transform: uppercase;
+        }
+        .rail .tab svg { width: 20px; height: 20px; }
+        .rail .tab span { line-height: 1; }
+        .wrap {
+          flex: 1 1 auto;
           display: flex;
           flex-direction: column;
-          max-width: 1100px;
-          width: 100%;
-          margin: 0 auto;
-          padding: 16px 20px 16px;
+          max-width: 1080px;
+          min-width: 0;
+          padding: 16px 22px 16px;
+          box-sizing: border-box;
+        }
+        @media (max-width: 900px) {
+          .shell { flex-direction: column; }
+          .rail {
+            flex-direction: row; width: 100%; flex: none;
+            border-right: 0; border-bottom: 1px solid rgba(255,255,255,.07);
+            overflow-x: auto; padding: 10px 12px; position: static; max-height: none;
+          }
+          .rail-logo { width: 34px; height: 34px; margin: 0 6px 0 0; }
+          .rail .tab { width: auto; flex-direction: row; gap: 6px; padding: 8px 14px; }
         }
         .bp-hero {
           display: flex; gap: 16px; align-items: stretch; margin-bottom: 12px;
@@ -831,7 +874,13 @@ class HomeClimatePanel extends HTMLElement {
           display: flex; align-items: flex-start; justify-content: center;
           padding: 28px 12px; overflow: auto;
         }
-        .modal-card { max-width: 560px; width: 100%; margin: 0 auto; }
+        .modal-card {
+          max-width: 560px; width: 100%; margin: 0 auto;
+          border-radius: 22px;
+          background: linear-gradient(160deg, #14181e, #0e1116);
+          border: 1px solid rgba(255,255,255,.1);
+          box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.08);
+        }
         .card h3 {
           margin: 0 0 8px;
           font-size: 0.85rem;
@@ -875,9 +924,9 @@ class HomeClimatePanel extends HTMLElement {
         .diag-summary { float: right; font-size: .8rem; color: var(--secondary-text-color,#999); }
         .settings-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-          gap: 14px;
-          align-items: start;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+          max-width: 760px;
         }
         .settings-grid > .card {
           min-width: 0;
@@ -1644,6 +1693,13 @@ class HomeClimatePanel extends HTMLElement {
           header { gap: 8px; }
           h1 { font-size: 1.2rem; }
         }
+        .board-binding .row {
+          background: rgba(255,255,255,.03);
+          border: 1px solid rgba(255,255,255,.06);
+          border-radius: 12px;
+          padding: 10px 14px;
+        }
+        .board-binding .row label { flex: 0 0 130px; font-size: .82rem; color: #c7d0d9; }
         .board-binding .zone-title {
           font-weight: 300; letter-spacing: .02em; font-size: 1.2rem;
         }
@@ -1849,6 +1905,27 @@ class HomeClimatePanel extends HTMLElement {
           display: block; font-size: .68rem; color: #6b7784; margin-top: 3px;
         }
         .e-tile-s .e-cost, .e-cost { color: #67e1f7; }
+        .e-hero {
+          position: relative; padding: 0 !important; overflow: hidden;
+          min-height: 250px;
+        }
+        .e-hero svg { display: block; width: 100%; height: 250px; }
+        .e-hero-ui {
+          position: absolute; top: 18px; left: 22px; display: flex; gap: 26px;
+          pointer-events: none; flex-wrap: wrap;
+        }
+        .e-hero-side {
+          position: absolute; top: 18px; right: 22px; display: flex;
+          flex-direction: column; gap: 14px; text-align: right;
+          pointer-events: none;
+        }
+        .e-hstat.side .e-tile-v { font-size: 1.4rem; justify-content: flex-end; }
+        .e-hstat.side .e-tile-k { color: #6b7784; }
+        .e-hero-cap {
+          position: absolute; bottom: 12px; left: 22px;
+          font-size: .55rem; letter-spacing: .26em; text-transform: uppercase;
+          color: #5a6570; pointer-events: none;
+        }
         .e-card {
           border-radius: 18px; padding: 14px 18px;
           background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.015) 55%, rgba(0,0,0,.1));
@@ -1894,20 +1971,21 @@ class HomeClimatePanel extends HTMLElement {
           color: #c7d0d9; font-variant-numeric: tabular-nums;
         }
       </style>
-      <div class="wrap">
+      <div class="shell">
+        <nav class="rail">
+          <div class="rail-logo"><img src="/home_climate_control_static/brand/icon.png" alt=""></div>
+          ${this._railBtn("rooms", "Rooms", '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>')}
+          ${this._railBtn("stats", "Energy", '<path d="M13 2L5.5 13H11l-1.2 9L18.5 10H13l1.6-8z"/>')}
+          ${this._railBtn("system", "System", '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1"/>')}
+          ${this._railBtn("settings", "Settings", '<circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.2 2.2M16.6 16.6l2.2 2.2M18.8 5.2l-2.2 2.2M7.4 16.6l-2.2 2.2"/>')}
+          ${this._showDebug ? this._railBtn("debug", "Debug", '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v5M12 16h.01"/>') : ""}
+        </nav>
+        <div class="wrap">
         <header>
-          <img class="hcc-logo" src="/home_climate_control_static/brand/icon.png" alt="Home Climate Control logo">
           <h1>Home Climate ${sys?.demo ? '<span class="badge heat" style="font-size:0.7rem;vertical-align:middle">DEMO</span>' : ""}</h1>
           <span id="hcc-pill">${this._boilerPillHtml(sys)}</span>
           <button class="ghost refresh" type="button" data-action="refresh">Refresh</button>
         </header>
-        <nav class="tabs">
-          ${this._tabBtn("rooms", "Rooms")}
-          ${this._tabBtn("stats", "Energy")}
-          ${this._tabBtn("system", "System")}
-          ${this._tabBtn("settings", "Settings")}
-          ${this._showDebug ? this._tabBtn("debug", "Debug") : ""}
-        </nav>
         ${HomeClimatePanel.TAB_HINTS[this._tab] ? `<div class="sub" id="hcc-tab-hint" style="margin:-6px 0 8px">${this._esc(HomeClimatePanel.TAB_HINTS[this._tab])}</div>` : ""}
         <div id="hcc-error" class="error" ${this._error ? "" : "hidden"}>${this._esc(this._error || "")}</div>
         <div id="hcc-notice" class="notice" ${this._notice ? "" : "hidden"}>${this._esc(this._notice || "")}</div>
@@ -2016,6 +2094,13 @@ class HomeClimatePanel extends HTMLElement {
 
   _tabBtn(id, label) {
     return `<button type="button" class="tab ${this._tab === id ? "active" : ""}" data-tab="${id}">${label}</button>`;
+  }
+
+  _railBtn(id, label, icon) {
+    return `<button type="button" class="tab ${this._tab === id ? "active" : ""}" data-tab="${id}" title="${label}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
+      <span>${label}</span></button>`;
   }
 
   _body(sys, systems) {
@@ -2141,8 +2226,8 @@ class HomeClimatePanel extends HTMLElement {
       </div>`).join("")}</div>`;
 
     // ── glow charts: gas (full width), efficiency + heat demand (two-up) ──
-    const gasChart = this._glowSeries(rows, "gas_kwh", "#ffb469", {
-      unit: "kWh/day", days: 30,
+    const gasChartBig = this._glowSeries(rows, "gas_kwh", "#ffb469", {
+      days: 30, h: 250,
     });
     const ddRows = rows.filter(r => r.kwh_per_dd != null);
     const effChart = this._glowSeries(ddRows, "kwh_per_dd", "#3ecf8e", {
@@ -2202,11 +2287,38 @@ class HomeClimatePanel extends HTMLElement {
             <button type="button" class="ghost" data-action="stats-reset">Reset</button>
           </span>
         </div>
-        ${tilesHtml}
-        <div class="e-card">
-          <div class="e-cap"><span class="e-cap-t">Gas · last 30 days</span>
-            <span class="e-cap-v">${sm.gas_kwh_7d} kWh · 7 d${price && sm.cost_7d != null ? ` · ${sm.cost_7d}` : ""}</span></div>
-          ${gasChart || `<p class="sub" style="margin:6px 0 0">The curve appears once ≥2 days of gas data exist.</p>`}
+        <div class="e-hero e-card">
+          ${gasChartBig || `<p class="sub" style="margin:20px 0">The curve appears once ≥2 days of gas data exist.</p>`}
+          <div class="e-hero-ui">
+            <div class="e-hstat">
+              <span class="e-tile-k">Today</span>
+              <span class="e-tile-v">${sm.today?.gas_kwh ?? 0}<i>kWh</i></span>
+              ${price && sm.today?.cost != null ? `<span class="e-tile-s">${sm.today.cost}</span>` : ""}
+            </div>
+            <div class="e-hstat">
+              <span class="e-tile-k">7 days</span>
+              <span class="e-tile-v">${sm.gas_kwh_7d}<i>kWh</i></span>
+              ${price && sm.cost_7d != null ? `<span class="e-tile-s">${sm.cost_7d}</span>` : ""}
+            </div>
+            <div class="e-hstat">
+              <span class="e-tile-k">30 days</span>
+              <span class="e-tile-v">${sm.gas_kwh_30d}<i>kWh</i></span>
+              ${price && sm.cost_30d != null ? `<span class="e-tile-s">${sm.cost_30d}</span>` : ""}
+            </div>
+          </div>
+          <div class="e-hero-side">
+            <div class="e-hstat side">
+              <span class="e-tile-k">Efficiency</span>
+              <span class="e-tile-v">${sm.kwh_per_dd_30d != null ? sm.kwh_per_dd_30d : "—"}<i>kWh/°D</i></span>
+              <span class="e-tile-s">30 d · weather-honest</span>
+            </div>
+            <div class="e-hstat side">
+              <span class="e-tile-k">Burner</span>
+              <span class="e-tile-v">${sm.burner_h_30d}<i>h</i></span>
+              <span class="e-tile-s">30 d runtime</span>
+            </div>
+          </div>
+          <div class="e-hero-cap">GAS · kWh per day</div>
         </div>
         <div class="e-duo">
           <div class="e-card">${effChart || `<div class="e-cap"><span class="e-cap-t">Efficiency</span></div><p class="sub" style="margin:6px 0 0">${"appears once ≥3 days have degree-day data (warmer days excluded)"}</p>`}</div>
@@ -2229,12 +2341,12 @@ class HomeClimatePanel extends HTMLElement {
 
   /** Glasshouse series chart: a thin glowing curve over daily rows with a
       gradient area — the same language as the room graphs. */
-  _glowSeries(rows, key, color, { title = "", unit = "", days = 30, minPts = 2, empty = "" } = {}) {
+  _glowSeries(rows, key, color, { title = "", unit = "", days = 30, minPts = 2, empty = "", h = 110 } = {}) {
     const pts = rows.filter(r => r[key] != null).map(r => r[key]);
     if (pts.length < minPts) return "";
     const n = Math.min(days, pts.length);
     const vis = pts.slice(-n);
-    const W = 1000, H = 110, PADT = 10, PADB = 6;
+    const W = 1000, H = h, PADT = 16, PADB = 6;
     const y1 = Math.max(...vis) * 1.18 || 1;
     const X = (i) => (i / Math.max(1, vis.length - 1)) * (W - 8) + 4;
     const Y = (v) => H - PADB - (v / y1) * (H - PADT - PADB);
