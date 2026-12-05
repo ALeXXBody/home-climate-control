@@ -172,6 +172,25 @@ class HomeClimatePanel extends HTMLElement {
       // carries data-tab (per-tab font scoping), so a bare [data-tab]
       // closest() matched EVERY click on the page and re-rendered the
       // whole panel on each press
+      // Settings master gates: the segmented pills drive options directly
+      const gate = t.closest("[data-sopt-gate]");
+      if (gate) {
+        this._setOptions({
+          [gate.getAttribute("data-sopt-gate")]:
+            gate.getAttribute("data-gate-val") === "true",
+        });
+        return;
+      }
+      const fsg = t.closest("[data-fs-gate]");
+      if (fsg) {
+        const en = this.shadowRoot.getElementById("hcc-fs-en");
+        if (en) en.checked = fsg.getAttribute("data-fs-gate") === "1";
+        fsg.parentElement.querySelectorAll("button").forEach((b) =>
+          b.classList.toggle("a", b === fsg));
+        const card = fsg.closest(".card");
+        if (card) card.querySelectorAll(".apply").forEach((b) => b.classList.add("pending"));
+        return;
+      }
       const tab = t.closest("button[data-tab]");
       if (tab) {
         this._tab = tab.getAttribute("data-tab");
@@ -320,6 +339,15 @@ class HomeClimatePanel extends HTMLElement {
         if (m) m.innerHTML = HomeClimatePanel._zcTempParts(t.value, "zc-tgt");
       }
     });
+    // Settings: touching any control marks its card's Apply pill as
+    // pending (cyan) — the switches save live, so they stay unlit
+    const markPending = (el) => {
+      if (!(el instanceof Element) || el.classList.contains("sopt-live")) return;
+      const card = el.closest(".so-root .card");
+      if (card) card.querySelectorAll(".apply").forEach((b) => b.classList.add("pending"));
+    };
+    root.addEventListener("input", (ev) => markPending(ev.target), true);
+    root.addEventListener("change", (ev) => markPending(ev.target), true);
     root.addEventListener("keydown", (ev) => {
       if (ev.key !== "Enter") return;
       const t = ev.target;
@@ -1994,7 +2022,12 @@ class HomeClimatePanel extends HTMLElement {
         .wrap[data-tab="system"] header,
         .wrap[data-tab="system"] .tabs,
         .wrap[data-tab="system"] footer,
-        .wrap[data-tab="system"] #hcc-tab-hint {
+        .wrap[data-tab="system"] #hcc-tab-hint,
+        .wrap[data-tab="settings"],
+        .wrap[data-tab="settings"] header,
+        .wrap[data-tab="settings"] .tabs,
+        .wrap[data-tab="settings"] footer,
+        .wrap[data-tab="settings"] #hcc-tab-hint {
           font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         }
         /* the Diagnostics region renders at the mock's sizes: its rem values
@@ -2333,6 +2366,56 @@ class HomeClimatePanel extends HTMLElement {
           /* month strip: cells shrink to fit instead of overflowing */
           .hm-cell { flex: 1 1 0; width: auto; min-width: 0; }
         }
+        /* ── SETTINGS — the policy desk (settings-a.html transfer;
+           rem values rescaled ×16/14 for HA's 14px root) ── */
+        .so-root { min-width: 0; }
+        .so-root .band { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
+        .so-root .band .wide { grid-column: 1/-1; }
+        .so-root .card { border-radius: 18px; padding: 14px 18px; background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.015) 55%, rgba(0,0,0,.1)); border: 1px solid rgba(255,255,255,.07); margin: 0 0 0; }
+        .so-root .card h3 { font-size: .971rem; font-weight: 500; margin: 0 0 2px; color: #e8ecf1; }
+        .so-root .q { font-size: .823rem; color: #6b7784; margin: 0 0 10px; line-height: 1.45; }
+        .so-root .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.05); }
+        .so-root .row:first-of-type { border-top: 0; }
+        .so-root .row .l { font-size: .914rem; color: #c7d0d9; flex: 0 0 auto; }
+        .so-root .row .now { margin-left: auto; font-size: .823rem; color: #8b98a5; }
+        .so-root .row .now b { color: #e8ecf1; font-weight: 500; }
+        .so-root .mini { display: inline-flex; flex-direction: column; gap: 3px; }
+        .so-root .mini i { font-style: normal; font-size: .629rem; letter-spacing: .18em; text-transform: uppercase; color: #5a6570; }
+        .so-root .mini input, .so-root .mini select { width: 86px; padding: 7px 9px; min-width: 0; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); color: #e8ecf1; border-radius: 10px; font-size: .891rem; }
+        .so-root .mini.w input { width: 110px; }
+        .so-root .flds { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 8px 0; }
+        .so-root .sw { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; flex: 0 0 auto; }
+        .so-root .sw input { position: absolute; opacity: 0; pointer-events: none; }
+        .so-root .sw i { width: 34px; height: 20px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); position: relative; transition: .15s; flex: 0 0 auto; }
+        .so-root .sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #99a3ac; transition: .15s; }
+        .so-root .sw input:checked + i { background: rgba(0,210,245,.16); border-color: rgba(0,210,245,.45); }
+        .so-root .sw input:checked + i::after { left: 16px; background: #00d2f5; box-shadow: 0 0 8px rgba(0,210,245,.6); }
+        .so-root .sw span { font-size: .914rem; color: #c7d0d9; }
+        .so-root .sub { font-size: .823rem; color: #6b7784; line-height: 1.4; margin: 4px 0 0; }
+        .so-root .row .sub { flex: 1 1 100%; margin: 0; }
+        .so-root .subrow .sub { flex: 1 1 auto; margin: 0; }
+        .so-root .seg { display: inline-flex; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; overflow: hidden; }
+        .so-root .seg button { border: 0; border-radius: 0; background: transparent; padding: 7px 18px; font-size: .891rem; color: #9aa7b5; cursor: pointer; }
+        .so-root .seg button + button { border-left: 1px solid rgba(255,255,255,.12); }
+        .so-root .seg button.a { color: #67e1f7; background: rgba(0,210,245,.10); }
+        .so-root .subrow { display: flex; align-items: center; gap: 10px; padding: 7px 0 7px 10px; border-top: 1px solid rgba(255,255,255,.05); flex-wrap: wrap; }
+        .so-root .gate.off .subrow { opacity: .38; pointer-events: none; }
+        .so-root select { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); color: #e8ecf1; border-radius: 10px; padding: 7px 10px; font-size: .891rem; max-width: 210px; }
+        .so-root .act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.05); align-items: center; }
+        .so-root .apply { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); color: #e8ecf1; border-radius: 999px; padding: 7px 18px; font-size: .891rem; cursor: pointer; transition: .15s; }
+        .so-root .apply.pending { color: #67e1f7; background: rgba(0,210,245,.12); border-color: rgba(0,210,245,.5); box-shadow: 0 0 14px rgba(0,210,245,.18); }
+        .so-root .badge.cy { color: #67e1f7; border-color: rgba(0,210,245,.35); background: rgba(0,210,245,.08); }
+        .so-root .bchip { width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; font-size: 1.1rem; color: #9aa7b5; }
+        .sopt-banner { border-color: rgba(62,207,142,.35) !important; color: #3ecf8e; font-size: .891rem; margin-bottom: 12px; }
+        /* the shared .sys-strip is column-layout on System — the policy
+           strip is a row of pills; the generic .badge is block-wide and a
+           generic rule uppercases h3 — both overridden here */
+        .so-root .sys-strip { flex-direction: row; align-items: center; flex-wrap: wrap; }
+        .so-root .sys-strip > * { width: auto; }
+        .so-root .badge { display: inline-flex; align-items: center; }
+        .so-root .card h3 { text-transform: none; letter-spacing: normal; }
+        .so-root .row select { flex: 1 1 140px; min-width: 120px; }
+
         /* ── width-aware rules: container queries react to the element's
            real available width, so they behave identically under the PC
            fit-scale and on phones ── */
@@ -2518,7 +2601,7 @@ class HomeClimatePanel extends HTMLElement {
             ${this._settingsLiveHtml(sys)}
           </div>`;
       case "settings":
-        return `${this._soptMsg ? `<div class="card" style="border-color:#3a7">${this._esc(this._soptMsg)}</div>` : ""}${this._settingsHtml(sys)}`;
+        return `${this._soptMsg ? `<div class="so-root"><div class="card sopt-banner">${this._esc(this._soptMsg)}</div></div>` : ""}${this._settingsHtml(sys)}`;
       case "debug":
         return `<div id="hcc-debug-root">${this._debugHtml()}</div>`;
       default: // rooms — the main view: boiler strip, floor plan, room cards
@@ -4276,157 +4359,163 @@ class HomeClimatePanel extends HTMLElement {
         ).join("")
       : `<span class="sub" style="margin:0">No presence entities selected</span>`;
     const ck = (key, label, checked) => `
-      <label class="hcc-switch">
-        <span>
-          <input type="checkbox" class="sopt-live" data-sopt="${key}" ${checked ? "checked" : ""}>
-          <span class="hcc-switch-track" aria-hidden="true"></span>
-        </span>
-        <span>${label}</span>
-      </label>`;
+      <label class="sw"><input type="checkbox" class="sopt-live" data-sopt="${key}" ${checked ? "checked" : ""}><i></i><span>${label}</span></label>`;
     const saveBtn = (group) => `
       <button class="ghost" type="button" data-sopt-save="${group}"
         style="margin-top:8px;padding:6px 14px">Save</button>
       <span class="sopt-msg" data-sopt-msg="${group}" style="margin-left:8px;font-size:.85rem"></span>`;
     return `
-      <div class="settings-grid">
-      <div class="floor-head" style="grid-column:1/-1;margin:0 2px 0">Heating control</div>
+      <div class="so-root">
+      <div class="sys-strip">
+        <span class="bname">The policy desk</span>
+        <span class="badge cy">curve ${o.curve_coeff != null ? this._esc(String(o.curve_coeff)) : "—"}</span>
+        <span class="badge ${o.autotune_curve ? "on" : ""}">learning ${o.autotune_curve ? "on" : "off"}</span>
+        <span class="badge ${o.auto_master ? "on" : ""}">master ${o.auto_master ? "on" : "off"}</span>
+        <span class="badge ${o.balance_autocap ? "on" : ""}">auto-balance ${o.balance_autocap ? "on" : "off"}</span>
+        <span class="meta">outdoor: ${o.outdoor_sensor ? "HA entity" : "boiler"} · price ${o.gas_price_per_kwh != null ? this._esc(String(o.gas_price_per_kwh)) : "—"} €/kWh</span>
+      </div>
+
+      <div class="floor-head" style="margin-top:14px">How hard the boiler works</div>
+      <div class="band">
       <div class="card">
         <h3>Curve &amp; flow limits</h3>
-        <div class="set-row"><label>Heating curve coefficient</label>
-        <input type="number" id="so-curve" step="0.1" min="0.2" max="3" value="${num(o.curve_coeff)}" ${numCls}></div>
-        <div class="set-row"><label>Design outdoor temperature (°C)</label>
-        <input type="number" id="so-design-outdoor" step="1" min="-35" max="15" value="${num(o.design_outdoor ?? -10)}" ${numCls}></div>
-        <label style="margin-top:6px">Min flow °C</label>
-        <input type="number" id="so-minflow" step="1" min="10" max="90" value="${num(o.min_flow_temp)}" ${numCls}>
-        <label style="margin-top:6px">Max flow °C</label>
-        <input type="number" id="so-maxflow" step="1" min="20" max="95" value="${num(o.max_flow_temp)}" ${numCls}>
-        ${ck("autotune_curve", "Auto-tune curve", o.autotune_curve)}
-        ${ck("learn_setbacks", "Learn smart setbacks", o.learn_setbacks)}
-        <div class="settings-save">
-          ${saveBtn("curve")}
-          <button type="button" class="ghost" style="margin-left:10px;padding:4px 12px"
-            data-action="debug-open" title="Live HCC event feed (control loop, TRV actions, valve moves)">Debug</button>
+        <p class="q">The outdoor temperature decides the water temperature — these are the guard rails.</p>
+        <div class="flds">
+          <span class="mini"><i>Coefficient</i><input type="number" id="so-curve" step="0.1" min="0.2" max="3" value="${num(o.curve_coeff)}" ${numCls}></span>
+          <span class="mini"><i>Design out °C</i><input type="number" id="so-design-outdoor" step="1" min="-35" max="15" value="${num(o.design_outdoor ?? -10)}" ${numCls}></span>
+          <span class="mini"><i>Min flow °C</i><input type="number" id="so-minflow" step="1" min="10" max="90" value="${num(o.min_flow_temp)}" ${numCls}></span>
+          <span class="mini"><i>Max flow °C</i><input type="number" id="so-maxflow" step="1" min="20" max="95" value="${num(o.max_flow_temp)}" ${numCls}></span>
         </div>
+        ${ck("autotune_curve", "Auto-tune the curve", o.autotune_curve)}
+        <div class="row"><label class="sw"><input type="checkbox" class="sopt-live" data-sopt="learn_setbacks" ${o.learn_setbacks ? "checked" : ""}><i></i><span>Learn smart setbacks</span></label>
+          <p class="sub">Deepens eco/away targets on its own while you are out.</p></div>
+        <div class="act"><button type="button" class="ghost" data-action="debug-open" title="Live HCC event feed (control loop, TRV actions, valve moves)">Debug</button>
+          <button type="button" class="apply" data-sopt-save="curve">Apply</button><span class="sopt-msg" data-sopt-msg="curve"></span></div>
       </div>
       <div class="card">
-        <h3>Outdoor &amp; wind</h3>
-        <div class="set-row"><label>Outdoor temperature fallback</label>
-        <select id="so-outdoor" ${selCls}>${optList(["sensor", "weather"], o.outdoor_sensor, "— none (boiler only) —")}</select></div>
-        ${ck("wind_compensation", "Wind compensation", o.wind_compensation)}
-        <div class="set-row"><label>Weather entity (wind)</label>
-        <select id="so-wind-entity" ${selCls}>${optList(["weather"], o.wind_entity, "— none —")}</select></div>
-        <label style="margin-top:6px">Wind trim cap (°C)</label>
-        <input type="number" id="so-wind-cap" step="0.5" min="1" max="6" value="${num(o.wind_max_delta)}" ${numCls}>
-        <div class="settings-save">${saveBtn("outdoor")}</div>
+        <h3>Preset temperatures</h3>
+        <p class="q">The absolute target a room gets while a preset is active.</p>
+        <div class="flds">
+          <span class="mini"><i>Comfort</i><input type="number" id="so-pre-comfort" step="0.5" min="5" max="35" value="${num(o.preset_temps?.comfort)}" ${numCls}></span>
+          <span class="mini"><i>Eco</i><input type="number" id="so-pre-eco" step="0.5" min="5" max="35" value="${num(o.preset_temps?.eco)}" ${numCls}></span>
+          <span class="mini"><i>Away</i><input type="number" id="so-pre-away" step="0.5" min="5" max="35" value="${num(o.preset_temps?.away)}" ${numCls}></span>
+          <span class="mini"><i>Boost</i><input type="number" id="so-pre-boost" step="0.5" min="5" max="35" value="${num(o.preset_temps?.boost)}" ${numCls}></span>
+        </div>
+        <p class="sub">Smart setbacks may deepen away/eco per room.</p>
+        <div class="act"><button type="button" class="apply" data-sopt-save="presets">Apply</button><span class="sopt-msg" data-sopt-msg="presets"></span></div>
       </div>
       <div class="card">
         <h3>Low-load behaviour</h3>
-        <div class="set-row"><label>Boiler minimum modulation (%)</label>
-        <input type="number" id="so-minmod" step="1" min="5" max="80" value="${num(o.boiler_min_modulation)}" ${numCls}></div>
-        ${ck("duty_cycle_enabled", "Low-load duty cycling", o.duty_cycle_enabled)}
-        <div class="settings-save">${saveBtn("load")}</div>
+        <p class="q">What the boiler does when almost no heat is asked of it.</p>
+        <div class="flds"><span class="mini w"><i>Min modulation %</i><input type="number" id="so-minmod" step="1" min="5" max="80" value="${num(o.boiler_min_modulation)}" ${numCls}></span></div>
+        <div class="row"><label class="sw"><input type="checkbox" class="sopt-live" data-sopt="duty_cycle_enabled" ${o.duty_cycle_enabled ? "checked" : ""}><i></i><span>Duty cycling on low load</span></label>
+          <p class="sub">Pulses the burner instead of squatting at minimum.</p></div>
+        <div class="act"><button type="button" class="apply" data-sopt-save="load">Apply</button><span class="sopt-msg" data-sopt-msg="load"></span></div>
       </div>
-      <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Presence & schedule</div>
+      </div>
+
+      <div class="floor-head">What the house knows</div>
+      <div class="band">
+      <div class="card">
+        <h3>Outdoor &amp; wind</h3>
+        <p class="q">Where the curve reads the weather from — and how wind bends it.</p>
+        <div class="row"><span class="l">Outdoor source</span>
+          <select id="so-outdoor" style="margin-left:auto" ${selCls}>${optList(["sensor", "weather"], o.outdoor_sensor, "— none (boiler only) —")}</select></div>
+        ${ck("wind_compensation", "Wind compensation", o.wind_compensation)}
+        <div class="row"><span class="l">Wind entity</span>
+          <select id="so-wind-entity" style="margin-left:auto" ${selCls}>${optList(["weather"], o.wind_entity, "— none —")}</select></div>
+        <div class="flds"><span class="mini"><i>Wind trim cap °C</i><input type="number" id="so-wind-cap" step="0.5" min="1" max="6" value="${num(o.wind_max_delta)}" ${numCls}></span></div>
+        <div class="act"><button type="button" class="apply" data-sopt-save="outdoor">Apply</button><span class="sopt-msg" data-sopt-msg="outdoor"></span></div>
+      </div>
       <div class="card">
         <h3>Schedule</h3>
-        <div class="set-row"><label>Schedule entity</label>
-        <select id="so-sched" ${selCls}>${optList(["schedule", "input_select", "sensor", "input_text"], o.schedule_entity, "— none —")}</select></div>
-        <label style="margin-top:6px">Preset when ON</label>
-        <select id="so-sched-on" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.schedule_on_preset ? "selected" : ""}>${p}</option>`).join("")}</select>
-        <label style="margin-top:6px">Preset when OFF</label>
-        <select id="so-sched-off" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.schedule_off_preset ? "selected" : ""}>${p}</option>`).join("")}</select>
-        <div class="settings-save">${saveBtn("schedule")}</div>
+        <p class="q">One schedule drives every room that follows it.</p>
+        <div class="row"><span class="l">Schedule entity</span>
+          <select id="so-sched" style="margin-left:auto" ${selCls}>${optList(["schedule", "input_select", "sensor", "input_text"], o.schedule_entity, "— none —")}</select></div>
+        <div class="row"><span class="l">When ON</span>
+          <select id="so-sched-on" style="margin-left:auto" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.schedule_on_preset ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+        <div class="row"><span class="l">When OFF</span>
+          <select id="so-sched-off" style="margin-left:auto" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.schedule_off_preset ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+        <div class="act"><button type="button" class="apply" data-sopt-save="schedule">Apply</button><span class="sopt-msg" data-sopt-msg="schedule"></span></div>
       </div>
       <div class="card">
         <h3>Occupancy (phones)</h3>
-        ${ck("occupancy_enabled", "Occupancy auto-setback", o.occupancy_enabled)}
-        <label>Presence entities</label>
-        <div class="chips">${chips}</div>
-        <div class="occ-add-row">
-          <select id="so-occ-add" ${selCls}><option value="">— choose entity —</option>${avail
+        <p class="q">Empty house → setback; someone home → comfort.</p>
+        ${ck("occupancy_enabled", "Auto-setback on empty", o.occupancy_enabled)}
+        <div class="row"><span class="l">Presence entities</span>
+          <select id="so-occ-add" style="margin-left:auto" ${selCls}><option value="">— choose entity —</option>${avail
             .map((id) => `<option value="${this._esc(id)}">${this._esc(fname(id))}</option>`)
             .join("")}</select>
-          <button class="ghost" type="button" data-occ-add>Add</button>
-        </div>
-        <label style="margin-top:8px">Away preset</label>
-        <select id="so-occ-away" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.occupancy_away_preset ? "selected" : ""}>${p}</option>`).join("")}</select>
-        <label style="margin-top:6px">Home preset</label>
-        <select id="so-occ-home" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.occupancy_home_preset ? "selected" : ""}>${p}</option>`).join("")}</select>
-        <div class="settings-save">${saveBtn("occupancy")}</div>
+          <button class="ghost" type="button" data-occ-add>Add</button></div>
+        <div class="chips">${chips}</div>
+        <div class="row"><span class="l">Away preset</span>
+          <select id="so-occ-away" style="margin-left:auto" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.occupancy_away_preset ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+        <div class="row"><span class="l">Home preset</span>
+          <select id="so-occ-home" style="margin-left:auto" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.occupancy_home_preset ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+        <div class="act"><button type="button" class="apply" data-sopt-save="occupancy">Apply</button><span class="sopt-msg" data-sopt-msg="occupancy"></span></div>
       </div>
-      <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Energy & metering</div>
-      <div class="card">
-        <h3>Gas metering</h3>
-        <div class="set-row"><label>Nameplate heat input (kW)</label>
-        <input type="number" id="so-gas-rated" step="0.1" min="0" max="200" value="${num(o.rated_heat_input_kw)}" ${numCls}></div>
-        <label style="margin-top:6px">Minimum heat input (kW)</label>
-        <input type="number" id="so-gas-min" step="0.1" min="0" max="200" value="${num(o.min_heat_input_kw)}" ${numCls}>
-        <label style="margin-top:6px">No-modulation duty factor</label>
-        <input type="number" id="so-gas-nomod" step="0.05" min="0.1" max="1" value="${num(o.nomod_duty_factor)}" ${numCls}>
-        <label style="margin-top:6px">Calibration factor</label>
-        <input type="number" id="so-gas-calib" step="0.05" min="0.2" max="5" value="${num(o.gas_calibration)}" ${numCls}>
-        <label style="margin-top:6px">Price per kWh</label>
-        <input type="number" id="so-gas-price" step="0.01" min="0" max="100" value="${num(o.gas_price_per_kwh)}" ${numCls}>
-        <div class="settings-save">${saveBtn("gas")}</div>
       </div>
-      <div class="card">
+
+      <div class="floor-head">What it may change by itself</div>
+      <div class="band">
+      <div class="card wide gate ${o.auto_master ? "" : "off"}">
         <h3>Auto-Optimize</h3>
-        ${ck("auto_master", "Allow automatic adjustments", o.auto_master)}
-        <p class="sub">Master gate: when OFF, everything below stays suggestion-only and the Rooms page still shows what HCC would change. OFF by default.</p>
-        <div style="${o.auto_master ? "" : "opacity:.45"}">
-        ${ck("balance_autocap", "Auto-balance TRVs (opening-degree cap)", o.balance_autocap)}
-        <p class="sub">When a room stays oversupplied (valve sliver-open, target reached), writes the suggested opening-degree cap to its TRV number entity. At most one adjustment per room per hour; never below 15%; skipped while the backend link is down, OpenTherm is invalid, or failsafe is active. History: HA log.</p>
-        ${ck("auto_flowcap", "Auto-cap max flow (condensing trim)", o.auto_flowcap)}
-        <p class="sub">Trims the max flow setpoint 2 °C when the return water stays hot for a whole 90-tick window with condensing pull active (signature of an oversized hardware max). Cooldown 3 h between moves; never below min flow + 10. Each move shows in the HA log; reload restores the configured max so permanent changes stay manual.</p>
-        </div>
+        <p class="q">The master gate — off means everything below stays suggestion-only.</p>
+        <div class="row"><div class="seg"><button type="button" class="${o.auto_master ? "a" : ""}" data-sopt-gate="auto_master" data-gate-val="true">Auto on</button><button type="button" class="${o.auto_master ? "" : "a"}" data-sopt-gate="auto_master" data-gate-val="false">Auto off</button></div>
+          <span class="now">state <b>${o.auto_master ? "ON" : "OFF"}</b></span></div>
+        <div class="subrow" title="When a room stays oversupplied (valve sliver-open, target reached), writes the suggested opening-degree cap to its TRV number entity. At most one adjustment per room per hour; never below 15%; skipped while the backend link is down, OpenTherm is invalid, or failsafe is active. History: HA log.">
+          <label class="sw"><input type="checkbox" class="sopt-live" data-sopt="balance_autocap" ${o.balance_autocap ? "checked" : ""}><i></i><span>Auto-balance TRVs</span></label>
+          <p class="sub">Caps a valve that silvers-open past its reached target — max one nudge per room per hour, never below 15%.</p></div>
+        <div class="subrow" title="Trims the max flow setpoint 2 °C when the return water stays hot for a whole 90-tick window with condensing pull active (signature of an oversized hardware max). Cooldown 3 h between moves; never below min flow + 10. Each move shows in the HA log; reload restores the configured max so permanent changes stay manual.">
+          <label class="sw"><input type="checkbox" class="sopt-live" data-sopt="auto_flowcap" ${o.auto_flowcap ? "checked" : ""}><i></i><span>Auto-cap max flow</span></label>
+          <p class="sub">Trims max flow 2 °C during long condensing pulls — logged, reload restores.</p></div>
+        <div class="act"><span class="meta">changes save as you flip them</span></div>
       </div>
-            <div class="card">
-        <h3>Preset temperatures (°C)</h3>
-        <div class="set-row"><label>Comfort</label>
-        <input type="number" id="so-pre-comfort" step="0.5" min="5" max="35" value="${num(o.preset_temps?.comfort)}" ${numCls}></div>
-        <label style="margin-top:6px">Eco</label>
-        <input type="number" id="so-pre-eco" step="0.5" min="5" max="35" value="${num(o.preset_temps?.eco)}" ${numCls}>
-        <label style="margin-top:6px">Away</label>
-        <input type="number" id="so-pre-away" step="0.5" min="5" max="35" value="${num(o.preset_temps?.away)}" ${numCls}>
-        <label style="margin-top:6px">Boost</label>
-        <input type="number" id="so-pre-boost" step="0.5" min="5" max="35" value="${num(o.preset_temps?.boost)}" ${numCls}>
-        <p class="sub">Absolute target a room gets while the preset is active. Smart setbacks may deepen away/eco per room.</p>
-        <div class="settings-save">${saveBtn("presets")}</div>
       </div>
-      <div class="floor-head" style="grid-column:1/-1;margin:10px 2px 0">Boiler & safety</div>
+
+      <div class="floor-head">The machine &amp; its safety</div>
+      <div class="band">
       <div class="card">
         <h3>Your boiler</h3>
-        ${detected}
-        <div class="set-row"><label>Manufacturer</label>
-        <select id="hcc-bi-make" data-role="bi-make" ${selCls}>
-          <option value="">— auto-detected —</option>
-        </select></div>
-        <label style="margin-top:8px">Model</label>
-        <select id="hcc-bi-model" ${selCls}>
-          <option value="">—</option>
-        </select>
-        <button class="ghost" type="button" data-action="save-boiler-info"
-          style="margin-top:10px;padding:6px 14px">Save selection</button>
-        <span id="hcc-bi-msg" style="margin-left:8px;font-size:.85rem"></span>
+        <p class="q">${bi.detected_make ? `Detected from boiler MemberID ${this._esc(String(bi.member_id ?? "?"))}: ${this._esc(bi.detected_make)}.` : "No MemberID received yet — select manually."}</p>
+        <div class="row"><div class="bchip">${bi.detected_make ? this._esc(String(bi.detected_make).slice(0, 1)) : "?"}</div>
+          <span class="l">${bi.detected_make ? this._esc(bi.detected_make) : "Unknown make"}</span>
+          <span class="now">MemberID <b>${bi.member_id != null ? this._esc(String(bi.member_id)) : "—"}</b></span></div>
+        <div class="row"><span class="l">Manufacturer</span>
+          <select id="hcc-bi-make" data-role="bi-make" style="margin-left:auto" ${selCls}><option value="">— auto-detected —</option></select></div>
+        <div class="row"><span class="l">Model</span>
+          <select id="hcc-bi-model" style="margin-left:auto" ${selCls}><option value="">—</option></select></div>
+        <div class="act"><span class="meta" id="hcc-bi-msg" style="margin-right:auto"></span>
+          <button type="button" class="apply" data-action="save-boiler-info">Apply selection</button></div>
+      </div>
+      <div class="card">
+        <h3>Gas metering</h3>
+        <p class="q">Turns burner time into kWh — and kWh into money.</p>
+        <div class="flds">
+          <span class="mini"><i>Nameplate kW</i><input type="number" id="so-gas-rated" step="0.1" min="0" max="200" value="${num(o.rated_heat_input_kw)}" ${numCls}></span>
+          <span class="mini"><i>Min kW</i><input type="number" id="so-gas-min" step="0.1" min="0" max="200" value="${num(o.min_heat_input_kw)}" ${numCls}></span>
+          <span class="mini"><i>Duty factor</i><input type="number" id="so-gas-nomod" step="0.05" min="0.1" max="1" value="${num(o.nomod_duty_factor)}" ${numCls}></span>
+          <span class="mini"><i>Calibration</i><input type="number" id="so-gas-calib" step="0.05" min="0.2" max="5" value="${num(o.gas_calibration)}" ${numCls}></span>
+          <span class="mini"><i>Price /kWh</i><input type="number" id="so-gas-price" step="0.01" min="0" max="100" value="${num(o.gas_price_per_kwh)}" ${numCls}></span>
+        </div>
+        <div class="act"><button type="button" class="apply" data-sopt-save="gas">Apply</button><span class="sopt-msg" data-sopt-msg="gas"></span></div>
       </div>
       <div class="card">
         <h3>Connection-loss failsafe</h3>
-        <p class="sub">If WiFi/MQTT stays down longer than the grace period,
-        the HCS device forces CH on at this flow setpoint (values are saved on
-        the device itself).</p>
-        <label style="display:flex;align-items:center;gap:8px;margin:8px 0">
-          <input type="checkbox" id="hcc-fs-en"> Enable failsafe heating
-        </label>
-        <div class="set-row"><label>Flow setpoint °C</label>
-        <input type="number" id="hcc-fs-flow" min="20" max="90" step="1" value="40"></div>
-        <div class="set-row"><label>Grace period (minutes)</label>
-        <input type="number" id="hcc-fs-grace" min="1" max="120" step="1" value="10"></div>
-        <button class="ghost" type="button" data-action="save-failsafe"
-          style="margin-top:8px;padding:6px 14px">Save to device</button>
-        <span id="hcc-fs-msg" style="margin-left:8px;font-size:.85rem"></span>
+        <p class="q">If WiFi/MQTT stays down past the grace period, the device keeps the house warm by itself.</p>
+        <div class="row"><div class="seg"><button type="button" data-fs-gate="1">Armed</button><button type="button" class="a" data-fs-gate="0">Off</button></div>
+          <span class="now">state <b>OFF</b></span></div>
+        <input type="checkbox" id="hcc-fs-en" style="display:none">
+        <div class="flds">
+          <span class="mini"><i>Failsafe flow °C</i><input type="number" id="hcc-fs-flow" min="20" max="90" step="1" value="40"></span>
+          <span class="mini"><i>Grace (min)</i><input type="number" id="hcc-fs-grace" min="1" max="120" step="1" value="10"></span>
+        </div>
+        <div class="act"><span class="meta" id="hcc-fs-msg" style="margin-right:auto">saved on the device itself</span>
+          <button type="button" class="apply" data-action="save-failsafe">Save to device</button></div>
       </div>
       </div>
-      ${this._learnerCardHtml(sys)}`;
+      ${this._learnerCardHtml(sys)}
+      </div>`;
   }
 
   /* Self-learning status: training time, per-room samples/error. */
@@ -4472,8 +4561,8 @@ class HomeClimatePanel extends HTMLElement {
         <div class="sub" style="margin:2px 0">
           Last training: ${fmtWhen(ln.trained_at)}
           ${ln.training ? " · <em>training now…</em>" : ""}
-          ${ln.last_error ? ` · <span style="color:#ef9a9a">last error: ${this._esc(ln.last_error)}</span>` : ""}
-          ${stuck ? ` · <span style="color:#ffcc80">waiting: ${this._esc(stuck)}</span>` : ""}
+          ${ln.last_error ? ` · <span style="color:#ef5350">last error: ${this._esc(ln.last_error)}</span>` : ""}
+          ${stuck ? ` · <span style="color:#ffb469">waiting: ${this._esc(stuck)}</span>` : ""}
           ${(ln.tick_count || 0) === 0 ? ' · learner not started (integration reload needed)' : ""}
         </div>
         <div class="sub" style="margin:2px 0">
