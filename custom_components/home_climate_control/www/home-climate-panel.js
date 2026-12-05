@@ -2467,7 +2467,18 @@ class HomeClimatePanel extends HTMLElement {
           .sys-deck .curve-row .curve-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         }
         @container (max-width: 430px) {
-          /* slim room cards: the state line must not wrap into the temp */
+          /* slim room cards: the state line must not wrap into the temp,
+             and the name must never collapse — the temp block condenses
+             (number-only chip, meaning kept on hover; smaller adjusters) */
+          #hcc-zones-wrap .zc2-temp { gap: 6px; }
+          #hcc-zones-wrap .zc2-tgtchip.slim .lbl { display: none; }
+          #hcc-zones-wrap .zc2-tgtchip.slim { padding: 3px 8px; }
+          #hcc-zones-wrap .zc2-tgtchip.slim .v { font-size: .95rem; }
+          #hcc-zones-wrap .card.zone.zc2.slim .zc2-adj { gap: 4px; }
+          #hcc-zones-wrap .card.zone.zc2.slim .zc2-adj button { width: 20px; height: 20px; font-size: .8rem; }
+          #hcc-zones-wrap .zc2-head { gap: 8px; }
+          #hcc-zones-wrap .zc2-idcol,
+          #hcc-zones-wrap .zc2-slim-ico + .zc2-idcol { min-width: 58px; }
           #hcc-zones-wrap .card.zone.zc2.slim .zc2-big { font-size: 1.6rem; }
           #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i.dec { font-size: .85rem; margin-top: .35em; }
           #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i { font-size: .62rem; }
@@ -2479,6 +2490,13 @@ class HomeClimatePanel extends HTMLElement {
         @container (max-width: 480px) {
           /* month strip: cells shrink to fit instead of overflowing */
           .hm-card .hm-cell { flex: 1 1 0; width: auto; min-width: 0; }
+        }
+        @container (max-width: 310px) {
+          /* ultra-narrow: the temp block drops to its own line — the name
+             and the controls can never collide or clip */
+          #hcc-zones-wrap .zc2-head { flex-wrap: wrap; }
+          #hcc-zones-wrap .zc2-temp { flex: 1 1 100%; justify-content: flex-end; }
+          #hcc-zones-wrap .zc2-chev { display: none; }
         }
 </style>
       <div class="wrap" data-tab="${this._tab}">
