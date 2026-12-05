@@ -1052,7 +1052,7 @@ if (failures.length) {
   check(!!hint, "tab hint bar missing");
   const hintChecks = {
     rooms: "Every room at a glance", stats: "What the house burns",
-    system: "The board, firmware", settings: "Integration options",
+    system: "The board, firmware", settings: "The brain of the system",
   };
   for (const t of Object.keys(hintChecks)) {
     el._tab = t;

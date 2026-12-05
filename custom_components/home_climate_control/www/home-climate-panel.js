@@ -3653,7 +3653,7 @@ class HomeClimatePanel extends HTMLElement {
     rooms: "Every room at a glance — the floor plan folds out above the list.",
     stats: "What the house burns and pays — gas use, efficiency, meter comparison.",
     system: "The board, firmware and engineering telemetry in one place.",
-    settings: "Integration options and self-learning.",
+    settings: "The brain of the system — policies, learning and safety.",
   };
 
   _addRoomHeaderHtml() {
@@ -4534,10 +4534,12 @@ class HomeClimatePanel extends HTMLElement {
         <p class="q">Empty house → setback; someone home → comfort.</p>
         ${ck("occupancy_enabled", "Auto-setback on empty", o.occupancy_enabled)}
         <div class="row"><span class="l">Presence entities</span>
-          <select id="so-occ-add" style="margin-left:auto" ${selCls}><option value="">— choose entity —</option>${avail
-            .map((id) => `<option value="${this._esc(id)}">${this._esc(fname(id))}</option>`)
-            .join("")}</select>
-          <button class="ghost" type="button" data-occ-add>Add</button></div>
+          <span style="display:flex;gap:8px;flex:1 1 160px;min-width:160px;margin-left:auto">
+            <select id="so-occ-add" style="flex:1;min-width:0" ${selCls}><option value="">— choose entity —</option>${avail
+              .map((id) => `<option value="${this._esc(id)}">${this._esc(fname(id))}</option>`)
+              .join("")}</select>
+            <button class="ghost" type="button" data-occ-add>Add</button>
+          </span></div>
         <div class="chips">${chips}</div>
         <div class="row"><span class="l">Away preset</span>
           <select id="so-occ-away" style="margin-left:auto" ${selCls}>${HomeClimatePanel.ZONE_PRESET_OPTS.map((p) => `<option value="${p}" ${p === o.occupancy_away_preset ? "selected" : ""}>${p}</option>`).join("")}</select></div>
@@ -4601,7 +4603,7 @@ class HomeClimatePanel extends HTMLElement {
           <span class="mini"><i>Failsafe flow °C</i><input type="number" id="hcc-fs-flow" min="20" max="90" step="1" value="40"></span>
           <span class="mini"><i>Grace (min)</i><input type="number" id="hcc-fs-grace" min="1" max="120" step="1" value="10"></span>
         </div>
-        <div class="act"><span class="meta" id="hcc-fs-msg" style="margin-right:auto">saved on the device itself</span>
+        <div class="act"><span class="meta" id="hcc-fs-msg" style="margin-right:auto;flex:0 0 auto;white-space:nowrap">saved on the device itself</span>
           <button type="button" class="apply" data-action="save-failsafe">Save to device</button></div>
       </div>
       </div>
