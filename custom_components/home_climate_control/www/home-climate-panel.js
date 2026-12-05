@@ -2019,15 +2019,11 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-device-wrap, #hcc-diag-wrap {
           font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         }
-        .wrap[data-tab="system"] header,
-        .wrap[data-tab="system"] .tabs,
-        .wrap[data-tab="system"] footer,
-        .wrap[data-tab="system"] #hcc-tab-hint,
-        .wrap[data-tab="settings"],
-        .wrap[data-tab="settings"] header,
-        .wrap[data-tab="settings"] .tabs,
-        .wrap[data-tab="settings"] footer,
-        .wrap[data-tab="settings"] #hcc-tab-hint {
+        /* the chrome is shared markup — one style on every tab */
+        .wrap header,
+        .wrap .tabs,
+        .wrap footer,
+        #hcc-tab-hint {
           font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         }
         /* the Diagnostics region renders at the mock's sizes: its rem values
@@ -2040,9 +2036,8 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-diag-wrap .diag-item { font-size: .937rem; }
         #hcc-diag-wrap .metric { font-size: 1.097rem; font-weight: 400; }
 
-        /* badge.heat in the glasshouse amber — scoped to System */
-        .wrap[data-tab="system"] .badge.heat,
-        #hcc-device-wrap .badge.heat, #hcc-diag-wrap .badge.heat {
+        /* badge.heat (DEMO) in the glasshouse amber — every tab */
+        .badge.heat {
           color: #ffb469; background: rgba(255,157,60,.12);
           border-color: rgba(255,157,60,.35);
         }
