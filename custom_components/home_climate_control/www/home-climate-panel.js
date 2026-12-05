@@ -39,13 +39,24 @@ class HomeClimatePanel extends HTMLElement {
       }
       this._render();
       this._refresh();
-      this._poll = setInterval(() => this._refresh(), 5000);
+      // the poll is now a slow safety net — entity changes arrive via the
+      // hass stream and refresh within ~300ms (see _pushCheck)
+      this._poll = setInterval(() => this._refresh(), 30000);
       this._otaFast = setInterval(() => {
         const active = (this._status?.devices || []).some((d) =>
           HomeClimatePanel.OTA_ACTIVE.has(d.ota_state)
         );
         if (active || this._tab === "devices" || this._tab === "system") this._refresh();
       }, 2000);
+      return;
+    }
+    // push: a watched entity changed in the hass stream → instant refresh
+    if (this._status && this._pushCheck(hass)) {
+      if (this._pushTimer) clearTimeout(this._pushTimer);
+      this._pushTimer = setTimeout(() => {
+        this._pushTimer = null;
+        this._refresh();
+      }, 300);
     }
   }
 
@@ -458,7 +469,9 @@ class HomeClimatePanel extends HTMLElement {
     // reconnects without re-instantiating, but the hass setter only arms the
     // poll on first attach. Re-arm here so the panel doesn't freeze stale.
     if (this._hass != null && !this._poll) {
-      this._poll = setInterval(() => this._refresh(), 5000);
+      // the poll is now a slow safety net — entity changes arrive via the
+      // hass stream and refresh within ~300ms (see _pushCheck)
+      this._poll = setInterval(() => this._refresh(), 30000);
       this._otaFast = setInterval(() => {
         const active = (this._status?.devices || []).some((d) =>
           HomeClimatePanel.OTA_ACTIVE.has(d.ota_state)
@@ -617,6 +630,8 @@ class HomeClimatePanel extends HTMLElement {
       return;
     }
     this._applyStatus();
+    // re-arm the push watchers from the fresh payload
+    if (this._hass) this._collectWatchIds(this._systems()[0]);
   }
 
   /** Re-apply the remembered open state to rebuilt <details> folds. */
@@ -635,6 +650,48 @@ class HomeClimatePanel extends HTMLElement {
     const ae = this.shadowRoot.activeElement;
     return Boolean(ae && /^(SELECT|INPUT|TEXTAREA)$/.test(ae.tagName) &&
       (scope === this.shadowRoot || scope.contains(ae)));
+  }
+
+  /* ── push: HA already streams every state change to the panel over its
+     websocket (set hass fires on each update). After each status fetch we
+     collect the entity ids the app renders; a change in any of them then
+     triggers a debounced instant refresh — no more waiting for the poll.
+     The poll remains as a slow safety net for state no entity reflects. */
+  static _ENTITY_RE = /^[a-z_]+\.[a-z0-9_]+$/;
+  _collectWatchIds(sys) {
+    const ids = new Set();
+    const scan = (v, depth) => {
+      if (v == null || depth > 6) return;
+      if (typeof v === "string") {
+        if (HomeClimatePanel._ENTITY_RE.test(v) && this._hass?.states?.[v]) ids.add(v);
+        return;
+      }
+      if (Array.isArray(v)) { for (const x of v) scan(x, depth + 1); return; }
+      if (typeof v === "object") { for (const k in v) scan(v[k], depth + 1); }
+    };
+    scan(sys, 0);
+    scan((this._status?.devices || []), 0);
+    this._watchIds = [...ids];
+    this._watchStates = {};
+    for (const id of this._watchIds) {
+      const st = this._hass?.states?.[id];
+      if (st) this._watchStates[id] = st.state;
+    }
+  }
+
+  /** Cheap push check on every hass stream update. */
+  _pushCheck(hass) {
+    if (!this._watchIds || !this._watchIds.length) return false;
+    let changed = false;
+    for (const id of this._watchIds) {
+      const st = hass.states?.[id];
+      const s = st ? st.state : undefined;
+      if (this._watchStates[id] !== s) {
+        this._watchStates[id] = s;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /* Poll-time update: refresh only live regions, never forms.
@@ -2537,6 +2594,8 @@ class HomeClimatePanel extends HTMLElement {
     if (sys) {
       this._sysKeyDev = JSON.stringify([sys, this._status?.devices]);
       this._sysKeySetup = JSON.stringify(sys.setup);
+      // every render path passes here — the push watchers stay armed
+      if (this._hass) this._collectWatchIds(sys);
     }
   }
 
