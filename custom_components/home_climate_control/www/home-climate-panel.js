@@ -618,8 +618,17 @@ class HomeClimatePanel extends HTMLElement {
         this._otAutoTick_();
         const binding = root.getElementById("hcc-device-wrap");
         if (binding && !HomeClimatePanel._boardEditing(binding)) {
-          binding.innerHTML = this._deviceHtml();
-          this._reapplyFolds(binding);
+          // a blind rebuild every poll makes the whole page flicker and
+          // scroll-jump under the user's cursor — rebuild only when the
+          // STATUS DATA behind it actually changed (HTML string diffs are
+          // unreliable: the browser re-serialises whitespace and boolean
+          // attributes, so identical markup never compared equal)
+          const sysKey = JSON.stringify(sys);
+          if (this._sysKeyDev !== sysKey) {
+            this._sysKeyDev = sysKey;
+            binding.innerHTML = this._deviceHtml();
+            this._reapplyFolds(binding);
+          }
         }
         const w = root.getElementById("hcc-diag-wrap");
         // The Advanced fold holds the OpenTherm console — rebuilding it on
@@ -629,8 +638,11 @@ class HomeClimatePanel extends HTMLElement {
         if (setup && sys) {
           // update only when the content really changed — a blind rebuild
           // makes the card flicker on every poll
-          const next = this._setupChecklistHtml(sys);
-          if (setup.innerHTML !== next) setup.innerHTML = next;
+          const setupKey = JSON.stringify(sys.setup);
+          if (this._sysKeySetup !== setupKey) {
+            this._sysKeySetup = setupKey;
+            setup.innerHTML = this._setupChecklistHtml(sys);
+          }
         }
         this._reapplyFolds(w);
         this._curveTick_();
@@ -2282,6 +2294,13 @@ class HomeClimatePanel extends HTMLElement {
     if (savedRoom) this._restoreAddRoomForm(savedRoom);
     this._applyRoomFlash(root);
     this._populateBoilerCatalog();
+    this._reapplyFolds(root); // a full render must not close open folds
+    // the poll's change keys start in sync with what was just rendered —
+    // otherwise the first poll after any render rebuilds identically
+    if (sys) {
+      this._sysKeyDev = JSON.stringify(sys);
+      this._sysKeySetup = JSON.stringify(sys.setup);
+    }
   }
 
   async _populateBoilerCatalog() {
