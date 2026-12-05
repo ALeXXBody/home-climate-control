@@ -414,8 +414,8 @@ class FirmwareManager:
             dev.ctl = {
                 "ch_enable": True,
                 "dhw_enable": True,
-                "dhw_setpoint": 45,
-                "flow_setpoint": 45,
+                "dhw_setpoint": 48,
+                "flow_setpoint": 46,
                 "max_modulation": 80,
                 "wc_enable": False,
             }

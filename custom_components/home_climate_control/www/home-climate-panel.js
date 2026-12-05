@@ -1896,9 +1896,18 @@ class HomeClimatePanel extends HTMLElement {
         .sys-strip .bname { font-size: 1.15rem; font-weight: 300; }
         .sys-strip .sys-meta { font-size: .72rem; color: #6b7784; letter-spacing: .04em; }
         .sys-strip .sp { margin-left: auto; }
-        .sys-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; align-items: start; }
-        .col-right { display: flex; flex-direction: column; }
+        .sys-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; align-items: stretch; }
+        .sys-cols > div:first-child { display: flex; flex-direction: column; }
+        .sys-deck { flex: 1; align-content: space-between; }
+        .col-right { display: flex; flex-direction: column; justify-content: space-between; }
+        .col-right .card.gauge { padding: 12px 16px; }
+        .col-right .card.gauge .gcap { margin-bottom: 4px; }
+        .col-right .card.gauge p.sub { margin: 2px 0; }
         .col-right .card.gauge { margin-bottom: 12px; }
+        .col-right .card.gauge, .sys-deck .tile {
+          background: linear-gradient(160deg, rgba(255,255,255,.045), rgba(255,255,255,.02) 55%, rgba(0,0,0,.1));
+          border: 1px solid rgba(255,255,255,.07);
+        }
         .gcap {
           display: flex; align-items: baseline; justify-content: space-between;
           gap: 10px; margin-bottom: 6px;
@@ -4350,7 +4359,7 @@ class HomeClimatePanel extends HTMLElement {
     const P = d.params;
     const x0 = Math.min(P.design, 25), x1 = 25;
     const y0 = P.min_flow, y1 = P.max_flow;
-    const W = 640, H = 240, L = 42, R = 10, T = 12, B = 26;
+    const W = 640, H = 150, L = 42, R = 10, T = 10, B = 22;
     const X = (o) => L + (W - L - R) * ((Math.max(x0, Math.min(x1, o)) - x0) / (x1 - x0 || 1));
     const Y = (f) => H - B - (H - T - B) * ((Math.max(y0, Math.min(y1, f)) - y0) / (y1 - y0 || 1));
     const line = (d.line || []).map((p) => `${X(p.o).toFixed(1)},${Y(p.f).toFixed(1)}`).join(" ");
