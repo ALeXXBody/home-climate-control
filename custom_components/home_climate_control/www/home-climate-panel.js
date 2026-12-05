@@ -1930,7 +1930,10 @@ class HomeClimatePanel extends HTMLElement {
         .sys-cols > div:first-child { display: flex; flex-direction: column; }
         .sys-deck { flex: 1; align-content: space-between; }
         .col-right { display: flex; flex-direction: column; justify-content: space-between; }
-        .col-right .card.gauge { padding: 12px 16px; }
+        .col-right .card.gauge {
+          padding: 14px 18px; border-radius: 18px;
+        }
+        .col-right .card.gauge .gcap b { color: #c7d0d9; }
         .col-right .card.gauge .gcap { margin-bottom: 4px; }
         .col-right .card.gauge p.sub { margin: 2px 0; }
         .col-right .card.gauge { margin-bottom: 12px; }
@@ -1938,6 +1941,11 @@ class HomeClimatePanel extends HTMLElement {
           background: linear-gradient(160deg, rgba(255,255,255,.045), rgba(255,255,255,.02) 55%, rgba(0,0,0,.1));
           border: 1px solid rgba(255,255,255,.07);
         }
+        .col-right .metric {
+          font-size: 1.9rem; font-weight: 200; letter-spacing: -.02em;
+          color: #e8ecf1; font-variant-numeric: tabular-nums; line-height: 1.15;
+        }
+        .col-right .metric .unit { font-size: .85rem; color: #8b98a5; }
         .gcap {
           display: flex; align-items: baseline; justify-content: space-between;
           gap: 10px; margin-bottom: 6px;
@@ -4393,18 +4401,21 @@ class HomeClimatePanel extends HTMLElement {
     const P = d.params;
     const x0 = Math.min(P.design, 25), x1 = 25;
     const y0 = P.min_flow, y1 = P.max_flow;
-    const W = 640, H = 150, L = 42, R = 10, T = 10, B = 22;
+    const W = 1000, H = 210, L = 42, R = 10, T = 14, B = 26;
     const X = (o) => L + (W - L - R) * ((Math.max(x0, Math.min(x1, o)) - x0) / (x1 - x0 || 1));
     const Y = (f) => H - B - (H - T - B) * ((Math.max(y0, Math.min(y1, f)) - y0) / (y1 - y0 || 1));
     const line = (d.line || []).map((p) => `${X(p.o).toFixed(1)},${Y(p.f).toFixed(1)}`).join(" ");
     const dots = (d.points || []).map((p) =>
-      `<circle cx="${X(p.o).toFixed(1)}" cy="${Y(p.f).toFixed(1)}" r="2.5" fill="#4fc3f7" fill-opacity=".75"/>`).join("");
+      `<circle cx="${X(p.o).toFixed(1)}" cy="${Y(p.f).toFixed(1)}" r="2.5" fill="#67e1f7" fill-opacity=".8"/>`).join("");
     const pts = d.points || [];
-    const last = pts.length ? pts[pts.length - 1] : null;
-    const lastDot = last ? `<circle cx="${X(last.o).toFixed(1)}" cy="${Y(last.f).toFixed(1)}" r="4.5" fill="#fff"/>` : "";
+    // a lone operating point has no curve to sit on — no floating dot
+    const lastDot = pts.length >= 3
+      ? (() => { const l = pts[pts.length - 1];
+          return `<circle cx="${X(l.o).toFixed(1)}" cy="${Y(l.f).toFixed(1)}" r="4" fill="#fff"/>`; })()
+      : "";
     return `
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-        <text x="${L + 6}" y="${T + 16}" fill="#8b98a5" font-size="15">max ${this._esc(y1)}°C</text>
+        <text x="${L + 6}" y="${T + 18}" fill="#8b98a5" font-size="15">max ${this._esc(y1)}°C</text>
         <text x="${L + 4}" y="${H - B - 8}" fill="#8b98a5" font-size="15">min ${this._esc(y0)}°C</text>
         <text x="${L}" y="${H - 8}" fill="#5a6570" font-size="12">${this._esc(x0)}°C out</text>
         <text x="${W - R - 78}" y="${H - 8}" fill="#5a6570" font-size="12">+25°C out</text>
