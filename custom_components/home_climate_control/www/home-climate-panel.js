@@ -265,6 +265,12 @@ class HomeClimatePanel extends HTMLElement {
 
     root.addEventListener("input", (ev) => {
       const t = ev.target;
+      if (t.type === "range") {
+        // cyan fill follows the thumb (reference slider look)
+        const min = Number(t.min) || 0, max = Number(t.max) || 100;
+        const pct = ((Number(t.value) - min) / ((max - min) || 1)) * 100;
+        t.style.setProperty("--fill", pct.toFixed(1) + "%");
+      }
       if (t.classList && t.classList.contains("z-bigtemp")) {
         // keep the styled mirror in sync while the user types
         const m = t.parentElement.querySelector(".zc-tgt-mirror");
@@ -591,7 +597,11 @@ class HomeClimatePanel extends HTMLElement {
         const binding = root.getElementById("hcc-device-wrap");
         if (binding && !HomeClimatePanel._boardEditing(binding)) binding.innerHTML = this._deviceHtml();
         const w = root.getElementById("hcc-diag-wrap");
-        if (w && sys) w.innerHTML = this._settingsLiveHtml(sys);
+        // The Advanced fold holds the OpenTherm console — rebuilding it on
+        // every poll would reset the log scroll. Only the setup checklist
+        // is live-updated here; the fold refreshes on full render.
+        const setup = w ? w.querySelector("#hcc-setup-wrap") : null;
+        if (setup && sys) setup.innerHTML = this._setupChecklistHtml(sys);
         this._curveTick_();
         break;
       }
@@ -1893,7 +1903,27 @@ class HomeClimatePanel extends HTMLElement {
           background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07);
           margin-bottom: 12px;
         }
+        .sys-strip { flex-direction: column; align-items: stretch; gap: 10px; }
+        .strip-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .strip-row.actions { margin-top: -4px; }
         .sys-strip .bname { font-size: 1.15rem; font-weight: 300; }
+        /* reference sliders: cyan fill · white track · white thumb */
+        .sys-deck input[type="range"] {
+          -webkit-appearance: none; appearance: none;
+          height: 8px; border-radius: 999px; padding: 0;
+          background: linear-gradient(to right, #00d2f5 0%, #00d2f5 var(--fill, 50%), #ffffff var(--fill, 50%));
+          outline: none;
+        }
+        .sys-deck input[type="range"]::-webkit-slider-thumb {
+          -webkit-appearance: none; appearance: none;
+          width: 17px; height: 17px; border-radius: 50%;
+          background: #fff; border: 0; cursor: pointer;
+          box-shadow: 0 1px 5px rgba(0,0,0,.5);
+        }
+        .sys-deck input[type="range"]::-moz-range-thumb {
+          width: 17px; height: 17px; border-radius: 50%;
+          background: #fff; border: 0; cursor: pointer;
+        }
         .sys-strip .sys-meta { font-size: .72rem; color: #6b7784; letter-spacing: .04em; }
         .sys-strip .sp { margin-left: auto; }
         .sys-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; align-items: stretch; }
@@ -2181,6 +2211,12 @@ class HomeClimatePanel extends HTMLElement {
         </footer>
       </div>
     `;
+    // paint the system sliders' fill from their current values
+    root.querySelectorAll('.sys-deck input[type="range"]').forEach((r) => {
+      const min = Number(r.min) || 0, max = Number(r.max) || 100;
+      const pct = ((Number(r.value) - min) / ((max - min) || 1)) * 100;
+      r.style.setProperty("--fill", pct.toFixed(1) + "%");
+    });
     if (savedRoom) this._restoreAddRoomForm(savedRoom);
     this._applyRoomFlash(root);
     this._populateBoilerCatalog();
@@ -2299,9 +2335,7 @@ class HomeClimatePanel extends HTMLElement {
         return `<div id="hcc-stats-wrap">${this._statsHtml(this._statsData)}</div>`;
       case "system":
         return `<div id="hcc-device-wrap" class="board-binding compact" style="margin-bottom:14px">${this._deviceHtml()}</div>
-          ${this._otConsoleHtml()}
           <div id="hcc-diag-wrap" style="margin-top:16px">
-            <div class="floor-head">Diagnostics</div>
             ${this._settingsLiveHtml(sys)}
           </div>`;
       case "settings":
@@ -4325,7 +4359,7 @@ class HomeClimatePanel extends HTMLElement {
         <span class="nm" title="${this._esc(it.title)} — ${this._esc(it.detail)}">${this._esc(it.title)}</span>
       </div>`).join("");
     return `
-      <div class="card">
+      <div class="card" id="hcc-setup-wrap">
         <h3>Setup &amp; suggestions
           <span class="diag-summary">${nReady} / ${items.length} ready</span></h3>
         <div class="diag-list">${rows}</div>
@@ -4377,7 +4411,6 @@ class HomeClimatePanel extends HTMLElement {
         <line x1="${L}" x2="${W - R}" y1="${Y(0.5 * (y0 + y1)).toFixed(1)}" y2="${Y(0.5 * (y0 + y1)).toFixed(1)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="4 5"/>
         <polyline points="${line}" fill="none" stroke="#ffb469" stroke-width="2.4" style="filter:drop-shadow(0 0 5px #ffb46966)"/>
         ${dots}${lastDot}
-        <text x="${W - R - 4}" y="${T + 16}" fill="#67e1f7" font-size="13" text-anchor="end">${this._esc(P.ref_setpoint)}°C SP · coeff ${this._esc(P.coeff)}</text>
       </svg>
       ${pts.length ? "" : '<p class="sub" style="margin:4px 0" id="hcc-curve-msg">No operating points yet — the chart fills as the control loop runs.</p>'}`;
   }
@@ -4408,25 +4441,17 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _settingsLiveHtml(sys) {
+    const d = (this._status?.devices || []).find(
+      (x) => x.node_id === (sys.linked_node || "demo"));
+    const online = !!d?.online;
     return `
       ${this._setupChecklistHtml(sys)}
+      <div style="display:none">${this._capGapHtml(sys, d, online)}</div>
       <details class="e-fold">
-        <summary>Advanced telemetry — OpenTherm ID map · rooms table · training data · probes</summary>
+        <summary>Advanced telemetry — OpenTherm console · ID map · rooms table · training data · probes</summary>
         <div class="diag-compact" style="margin-top:8px">
+        ${this._otConsoleHtml()}
         ${this._otMapHtml(sys.ot)}
-        ${sys.schedule?.enabled ? `<div class="card"><h3>Schedule</h3>
-          <div class="metric" style="font-size:1.2rem">${this._esc(sys.schedule.last_preset || "—")}</div>
-          <p class="sub">${this._esc(sys.schedule.entity_id || "")}${sys.schedule.last_state != null ? ` · state ${this._esc(sys.schedule.last_state)}` : ""}</p>
-          <p class="sub">on→${this._esc(sys.schedule.on_preset)} · off→${this._esc(sys.schedule.off_preset)}</p>
-        </div>` : ""}
-        ${sys.occupancy?.enabled ? `<div class="card"><h3>Occupancy</h3>
-          <div class="metric" style="font-size:1.2rem">${this._esc(sys.occupancy.last_presence || "—")}${sys.occupancy.last_preset ? ` → ${this._esc(sys.occupancy.last_preset)}` : ""}</div>
-          <p class="sub">${(sys.occupancy.entity_ids || []).length} tracker${(sys.occupancy.entity_ids || []).length === 1 ? "" : "s"} · away→${this._esc(sys.occupancy.away_preset)} · home→${this._esc(sys.occupancy.home_preset)}</p>
-        </div>` : ""}
-        ${sys.wind_trim?.entity ? `<div class="card"><h3>Wind trim</h3>
-          <div class="metric" style="font-size:1.2rem">${sys.wind_trim.trim_c ? `−${this._esc(sys.wind_trim.trim_c)}<span class="unit">°C</span>` : "0<span class=\"unit\">°C</span>"}</div>
-          <p class="sub">${this._esc(sys.wind_trim.entity)}${sys.wind_trim.wind_kmh != null ? ` · wind ${this._esc(sys.wind_trim.wind_kmh)} km/h` : " · no wind data"} · cap ${this._esc(sys.wind_trim.max_delta_c)}°C${sys.wind_trim.enabled ? "" : " · disabled"}</p>
-        </div>` : ""}
         ${(() => {
           const rooms = sys.zones || [];
           const t34 = new Map();
@@ -4624,17 +4649,20 @@ class HomeClimatePanel extends HTMLElement {
 
     return `
       <div class="sys-strip">
-        <span class="bname">Home Climate System</span>
-        <span class="badge on">linked</span>
-        <span class="badge ${online ? "on" : "off"}">${online ? "online" : "offline"}</span>
-        ${updatePill}
-        <span class="sys-meta">${this._esc(linked)} · ${this._esc(d?.board || "board unknown")} · v${this._esc(d?.version || "?")} · ${this._esc(d?.ip || "no IP")}${d?.last_seen ? ` · seen ${this._ago(d.last_seen)}` : ""}</span>
-        <span class="sp"></span>
-        <button type="button" class="ghost" data-board-action="unlink" data-entry="${this._esc(entryId)}">Unlink</button>
-        <button type="button" class="ghost" data-fw-action="check-updates">Check updates</button>
-        <button type="button" class="ghost" data-fw-action="pull-now" data-node="${this._esc(linked)}" title="Tell the board to fetch the firmware catalog right now instead of waiting for its 6 h self-check">Pull now</button>
-        <button type="button" class="ghost" data-fw-action="reboot" data-node="${this._esc(linked)}" ${online && !this._busy[linked] ? "" : "disabled"}>Reboot</button>
-        <button type="button" class="ghost" data-fw-action="open" data-node="${this._esc(linked)}" ${online && d?.ota_http ? "" : "disabled"}>OTA</button>
+        <div class="strip-row">
+          <span class="bname">Home Climate System</span>
+          <span class="badge on">linked</span>
+          <span class="badge ${online ? "on" : "off"}">${online ? "online" : "offline"}</span>
+          ${updatePill}
+          <span class="sys-meta">${this._esc(linked)} · ${this._esc(d?.board || "board unknown")} · v${this._esc(d?.version || "?")} · ${this._esc(d?.ip || "no IP")}${d?.last_seen ? ` · seen ${this._ago(d.last_seen)}` : ""}</span>
+          <span class="sp"></span>
+          <button type="button" class="ghost" data-board-action="unlink" data-entry="${this._esc(entryId)}">Unlink</button>
+        </div>
+        <div class="strip-row actions">
+          <button type="button" class="ghost" data-fw-action="check-updates">Check updates</button>
+          <button type="button" class="ghost" data-fw-action="reboot" data-node="${this._esc(linked)}" ${online && !this._busy[linked] ? "" : "disabled"}>Reboot</button>
+          <button type="button" class="ghost" data-fw-action="open" data-node="${this._esc(linked)}" ${online && d?.ota_http ? "" : "disabled"}>OTA</button>
+        </div>
       </div>
       ${online && updateAvailable ? `
       <div class="row" style="gap:8px;flex-wrap:wrap;margin:2px 0 8px">
@@ -4702,7 +4730,7 @@ class HomeClimatePanel extends HTMLElement {
         <div class="col-right">
           <div class="floor-head">What the machine reports</div>
           <div class="card gauge">
-            <div class="gcap"><span>Heating curve · 24 h operating points</span></div>
+            <div class="gcap"><span>Heating curve · 24 h operating points</span><b>${this._curveData?.params ? `${this._esc(this._curveData.params.ref_setpoint)}°C SP · ` : ""}coeff ${this._fmt(sys.curve_coeff)}</b></div>
             <div id="hcc-curve-wrap">${this._curveChartHtml()}</div>
           </div>
           <div class="card gauge"><div class="gcap"><span>Curve coefficient</span></div>
@@ -4713,10 +4741,7 @@ class HomeClimatePanel extends HTMLElement {
           ${sys.gas ? `<div class="card gauge"><div class="gcap"><span>Gas estimate</span><b>${this._esc(sys.gas.today_kwh)} kWh today</b></div><p class="sub">${this._esc(sys.gas.mode)} · ${this._esc(sys.gas.rated_power_kw)} kW nameplate${sys.gas.last_rate_kw != null ? ` · now ${this._esc(sys.gas.last_rate_kw)} kW` : ""}${sys.gas.today_cost != null ? ` · ~${this._esc(sys.gas.today_cost)} today` : ""}</p></div>` : ""}
         </div>
       </div>
-      <details class="e-fold">
-        <summary>Boiler ceiling — Set max · Re-test</summary>
-        ${this._capGapHtml(sys, d, online)}
-      </details>`;
+      <div style="display:none">${this._capGapHtml(sys, d, online)}</div>`;
 
   }
 
