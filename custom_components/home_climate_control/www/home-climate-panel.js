@@ -33,7 +33,7 @@ class HomeClimatePanel extends HTMLElement {
     this._hass = hass;
     if (first) {
       this._wireOnce();
-      if (!this._fitRO) {
+      if (!this._fitRO && typeof ResizeObserver !== "undefined") {
         this._fitRO = new ResizeObserver(() => this._fitScale());
         this._fitRO.observe(this);
       }
@@ -691,7 +691,10 @@ class HomeClimatePanel extends HTMLElement {
           // STATUS DATA behind it actually changed (HTML string diffs are
           // unreliable: the browser re-serialises whitespace and boolean
           // attributes, so identical markup never compared equal)
-          const sysKey = JSON.stringify(sys);
+          // the device region also renders this._status.devices (OTA state,
+          // seen/IP) — the change key must cover them too, or device-only
+          // updates (OTA progress, failures) would never repaint
+          const sysKey = JSON.stringify([sys, this._status?.devices]);
           if (this._sysKeyDev !== sysKey) {
             this._sysKeyDev = sysKey;
             binding.innerHTML = this._deviceHtml();
@@ -2474,7 +2477,7 @@ class HomeClimatePanel extends HTMLElement {
     // the poll's change keys start in sync with what was just rendered —
     // otherwise the first poll after any render rebuilds identically
     if (sys) {
-      this._sysKeyDev = JSON.stringify(sys);
+      this._sysKeyDev = JSON.stringify([sys, this._status?.devices]);
       this._sysKeySetup = JSON.stringify(sys.setup);
     }
   }
