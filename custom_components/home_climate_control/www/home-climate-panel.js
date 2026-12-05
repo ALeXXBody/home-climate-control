@@ -674,6 +674,8 @@ class HomeClimatePanel extends HTMLElement {
           background: #0a0c0e;
           color: #e8ecf1;
           font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+          /* the glasshouse mocks assume a 16px root; HA forces 14px */
+          font-size: 16px;
           box-sizing: border-box;
         }
         * { box-sizing: border-box; }
@@ -767,7 +769,7 @@ class HomeClimatePanel extends HTMLElement {
           border: 1px solid rgba(255,255,255,.09);
         }
         h1 {
-          font-size: 1.28rem;
+          font-size: 1.28em;
           font-weight: 300;
           letter-spacing: .02em;
           margin: 0;
@@ -781,7 +783,7 @@ class HomeClimatePanel extends HTMLElement {
           overflow: hidden;
           padding: 6px 14px;
           border-radius: 999px;
-          font-size: 0.68rem;
+          font-size: 0.6800em;
           letter-spacing: .16em;
           text-transform: uppercase;
           color: #ff8a80;
@@ -799,7 +801,7 @@ class HomeClimatePanel extends HTMLElement {
           gap: 8px;
           padding: 7px 15px;
           border-radius: 999px;
-          font-size: 0.6rem;
+          font-size: 0.6000em;
           letter-spacing: .24em;
           text-transform: uppercase;
           font-weight: 400;
@@ -891,7 +893,7 @@ class HomeClimatePanel extends HTMLElement {
           padding: 8px 18px;
           border-radius: 999px;
           cursor: pointer;
-          font-size: 0.8rem;
+          font-size: 0.8000em;
           letter-spacing: .06em;
           text-transform: uppercase;
           white-space: nowrap;
@@ -1903,10 +1905,14 @@ class HomeClimatePanel extends HTMLElement {
           background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07);
           margin-bottom: 12px;
         }
+        #hcc-device-wrap, #hcc-diag-wrap {
+          font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        }
         .sys-strip { flex-direction: column; align-items: stretch; gap: 10px; }
+        .sys-strip .ghost { font-size: .893rem; }   /* the mock's .78rem @16px root */
         .strip-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .strip-row.actions { margin-top: -4px; }
-        .sys-strip .bname { font-size: 1.15rem; font-weight: 300; }
+        .sys-strip .bname { font-size: 1.314rem; font-weight: 300; }
         /* reference sliders: cyan fill · white track · white thumb */
         .sys-deck input[type="range"] {
           -webkit-appearance: none; appearance: none;
@@ -1924,12 +1930,13 @@ class HomeClimatePanel extends HTMLElement {
           width: 17px; height: 17px; border-radius: 50%;
           background: #fff; border: 0; cursor: pointer;
         }
-        .sys-strip .sys-meta { font-size: .72rem; color: #6b7784; letter-spacing: .04em; }
+        .sys-strip .sys-meta { font-size: 0.823rem; color: #6b7784; letter-spacing: .04em; }
         .sys-strip .sp { margin-left: auto; }
         .sys-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; align-items: stretch; }
         .sys-cols > div:first-child { display: flex; flex-direction: column; }
         .sys-deck { flex: 1; align-content: space-between; }
         .col-right { display: flex; flex-direction: column; justify-content: space-between; }
+        .col-right .sub { color: #6b7784; font-size: .823rem; }
         .col-right .card.gauge {
           padding: 14px 18px; border-radius: 18px;
         }
@@ -1942,17 +1949,17 @@ class HomeClimatePanel extends HTMLElement {
           border: 1px solid rgba(255,255,255,.07);
         }
         .col-right .metric {
-          font-size: 1.9rem; font-weight: 200; letter-spacing: -.02em;
+          font-size: 2.171rem; font-weight: 200; letter-spacing: -.02em;
           color: #e8ecf1; font-variant-numeric: tabular-nums; line-height: 1.15;
         }
-        .col-right .metric .unit { font-size: .85rem; color: #8b98a5; }
+        .col-right .metric .unit { font-size: 0.971rem; color: #8b98a5; }
         .gcap {
           display: flex; align-items: baseline; justify-content: space-between;
           gap: 10px; margin-bottom: 6px;
-          font-size: .58rem; letter-spacing: .22em; text-transform: uppercase; color: #5a6570;
+          font-size: 0.663rem; letter-spacing: .22em; text-transform: uppercase; color: #5a6570;
         }
         .gcap b { color: #e8ecf1; font-weight: 500; letter-spacing: .02em; text-transform: none;
-          font-size: .8rem; font-variant-numeric: tabular-nums; }
+          font-size: 0.914rem; font-variant-numeric: tabular-nums; }
         .sys-deck { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .sys-deck .tile {
           background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06);
@@ -1961,25 +1968,26 @@ class HomeClimatePanel extends HTMLElement {
         }
         .sys-deck .tile.col { flex-direction: column; align-items: stretch; gap: 6px; }
         .sys-deck .tile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-        .sys-deck .l { font-size: .8rem; color: #c7d0d9; flex: 0 0 auto; }
-        .sys-deck .now { margin-left: auto; font-size: .72rem; color: #8b98a5; }
+        .sys-deck .l { font-size: 0.914rem; color: #c7d0d9; flex: 0 0 auto; }
+        .sys-deck .now { margin-left: auto; font-size: 0.823rem; color: #8b98a5; }
         .sys-deck .now b { color: #e8ecf1; font-weight: 500; }
         .sys-deck .seg { display: inline-flex; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; overflow: hidden; align-self: flex-start; }
         .sys-deck .seg button {
           border: 0; border-radius: 0; background: transparent;
-          padding: 7px 18px; font-size: .78rem; color: #9aa7b5;
+          padding: 7px 18px; font-size: 0.891rem; color: #9aa7b5;
         }
         .sys-deck .seg button + button { border-left: 1px solid rgba(255,255,255,.12); }
         .sys-deck .seg button:hover { color: #e8ecf1; background: rgba(255,255,255,.05); }
         .sys-deck .seg button.a { color: #67e1f7; background: rgba(0,210,245,.10); }
         .sys-deck input[type="range"] { flex: 1 1 140px; min-width: 120px; }
         .sys-deck .tile.wide { grid-column: 1 / -1; }
+        .sys-deck .tile button { font-size: .893rem; }   /* the mock's .78rem @16px root */
         .sys-deck .curve-row { flex-direction: column; align-items: stretch; gap: 6px; }
         .sys-deck .curve-row .l { flex: 0 0 auto; }
         .curve-fields { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
         .curve-fields .mini { display: inline-flex; flex-direction: column; gap: 3px; }
         .curve-fields .mini i {
-          font-style: normal; font-size: .55rem; letter-spacing: .18em;
+          font-style: normal; font-size: 0.629rem; letter-spacing: .18em;
           text-transform: uppercase; color: #5a6570;
         }
         .curve-fields .mini input { width: 62px; min-width: 0; padding: 7px 8px; }
@@ -2034,6 +2042,7 @@ class HomeClimatePanel extends HTMLElement {
           background: transparent;
           color: #c7d0d9;
           border: 1px solid rgba(255,255,255,.12);
+          font-size: 1rem;   /* the chrome buttons keep their approved 14px */
         }
         button.ghost:hover,
         summary.ghost:hover { color: #fff; border-color: rgba(255,255,255,.3); }
