@@ -101,7 +101,20 @@ class HomeClimatePanel extends HTMLElement {
       tip.style.left = lx + "px";
       tip.style.top = Math.max(4, (ev.clientY - crect.top) - 34) + "px";
     });
-    root.addEventListener("click", (ev) => {      const t = ev.target;
+    root.addEventListener("click", (ev) => {
+      const t = ev.target;
+      // Advanced/ceiling folds: toggle SYNCHRONOUSLY on the summary click
+      // and remember the state at once — the native async toggle could
+      // otherwise fire after a re-render swapped the fold out
+      const sm = t.closest ? t.closest("summary") : null;
+      if (sm && sm.parentElement && sm.parentElement.matches("details.e-fold")) {
+        const d = sm.parentElement;
+        ev.preventDefault(); // the native async toggle would undo ours
+        d.open = !d.open;
+        this._foldStates = this._foldStates || {};
+        this._foldStates[sm.textContent.trim().slice(0, 40)] = d.open;
+        return;
+      }
       // Settings switches are controls, never navigation. Stop the click at
       // the panel root so HA or another delegated handler cannot interpret it
       // as a dashboard navigation gesture.
@@ -132,7 +145,11 @@ class HomeClimatePanel extends HTMLElement {
         this._render();
         return;
       }
-      const tab = t.closest("[data-tab]");
+      // ONLY the tab buttons may switch tabs: the page wrapper itself
+      // carries data-tab (per-tab font scoping), so a bare [data-tab]
+      // closest() matched EVERY click on the page and re-rendered the
+      // whole panel on each press
+      const tab = t.closest("button[data-tab]");
       if (tab) {
         this._tab = tab.getAttribute("data-tab");
         if (this._tab !== "settings") this._soptMsg = null;
