@@ -1051,14 +1051,14 @@ class HomeClimatePanel extends HTMLElement {
           padding: 28px 12px; overflow: auto;
         }
         .modal-back {
-          background: rgba(2, 6, 14, 0.62); backdrop-filter: blur(4px);
+          background: rgba(2, 6, 14, 0.72); backdrop-filter: blur(5px);
         }
         .modal-card {
           max-width: 640px; width: 100%; margin: 0 auto;
           border-radius: 22px;
-          background: linear-gradient(160deg, rgba(255,255,255,.045), rgba(255,255,255,.015) 55%, rgba(0,0,0,.12));
-          border: 1px solid rgba(255,255,255,.1);
-          box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.08);
+          background: linear-gradient(160deg, rgba(255,255,255,.085), rgba(255,255,255,.05) 55%, rgba(0,0,0,.18));
+          border: 1px solid rgba(255,255,255,.14);
+          box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.1);
           padding: 18px 22px 16px;
           font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         }
