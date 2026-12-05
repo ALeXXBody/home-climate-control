@@ -266,10 +266,13 @@ class HomeClimatePanel extends HTMLElement {
     root.addEventListener("input", (ev) => {
       const t = ev.target;
       if (t.type === "range") {
-        // cyan fill follows the thumb (reference slider look)
+        // cyan fill must end AT the thumb: the thumb's centre never reaches
+        // the track ends, so the raw percentage short-changes the fill
         const min = Number(t.min) || 0, max = Number(t.max) || 100;
-        const pct = ((Number(t.value) - min) / ((max - min) || 1)) * 100;
-        t.style.setProperty("--fill", pct.toFixed(1) + "%");
+        const pct = (Number(t.value) - min) / ((max - min) || 1);
+        const trackW = t.getBoundingClientRect().width || 186;
+        const pos = pct * (trackW - 16) + 8;
+        t.style.setProperty("--fill", (pos / trackW * 100).toFixed(2) + "%");
       }
       if (t.classList && t.classList.contains("z-bigtemp")) {
         // keep the styled mirror in sync while the user types
@@ -1908,6 +1911,18 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-device-wrap, #hcc-diag-wrap {
           font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         }
+        .wrap[data-tab="system"] header,
+        .wrap[data-tab="system"] .tabs,
+        .wrap[data-tab="system"] footer,
+        .wrap[data-tab="system"] #hcc-tab-hint {
+          font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        }
+        /* badge.heat in the glasshouse amber — scoped to System */
+        .wrap[data-tab="system"] .badge.heat,
+        #hcc-device-wrap .badge.heat, #hcc-diag-wrap .badge.heat {
+          color: #ffb469; background: rgba(255,157,60,.12);
+          border-color: rgba(255,157,60,.35);
+        }
         .sys-strip { flex-direction: column; align-items: stretch; gap: 10px; }
         .sys-strip .ghost { font-size: .893rem; }   /* the mock's .78rem @16px root */
         .strip-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -1917,18 +1932,19 @@ class HomeClimatePanel extends HTMLElement {
         .sys-deck input[type="range"] {
           -webkit-appearance: none; appearance: none;
           height: 8px; border-radius: 999px; padding: 0;
-          background: linear-gradient(to right, #00d2f5 0%, #00d2f5 var(--fill, 50%), #ffffff var(--fill, 50%));
+          max-width: 300px;
+          background: linear-gradient(to right, #67e1f7 0%, #67e1f7 var(--fill, 50%), #c9d0d8 var(--fill, 50%));
           outline: none;
         }
         .sys-deck input[type="range"]::-webkit-slider-thumb {
           -webkit-appearance: none; appearance: none;
-          width: 17px; height: 17px; border-radius: 50%;
-          background: #fff; border: 0; cursor: pointer;
-          box-shadow: 0 1px 5px rgba(0,0,0,.5);
+          width: 16px; height: 16px; border-radius: 50%;
+          background: #99a3ac; border: 2px solid #e8ecf1; cursor: pointer;
+          box-shadow: 0 1px 5px rgba(0,0,0,.45);
         }
         .sys-deck input[type="range"]::-moz-range-thumb {
-          width: 17px; height: 17px; border-radius: 50%;
-          background: #fff; border: 0; cursor: pointer;
+          width: 16px; height: 16px; border-radius: 50%;
+          background: #99a3ac; border: 2px solid #e8ecf1; cursor: pointer;
         }
         .sys-strip .sys-meta { font-size: 0.823rem; color: #6b7784; letter-spacing: .04em; }
         .sys-strip .sp { margin-left: auto; }
@@ -2202,7 +2218,7 @@ class HomeClimatePanel extends HTMLElement {
           color: #c7d0d9; font-variant-numeric: tabular-nums;
         }
       </style>
-      <div class="wrap">
+      <div class="wrap" data-tab="${this._tab}">
         <header>
           <img class="hcc-logo" src="/home_climate_control_static/brand/icon.png" alt="Home Climate Control logo">
           <h1>Home Climate ${sys?.demo ? '<span class="badge heat" style="font-size:0.7rem;vertical-align:middle">DEMO</span>' : ""}</h1>
@@ -2231,8 +2247,10 @@ class HomeClimatePanel extends HTMLElement {
     // paint the system sliders' fill from their current values
     root.querySelectorAll('.sys-deck input[type="range"]').forEach((r) => {
       const min = Number(r.min) || 0, max = Number(r.max) || 100;
-      const pct = ((Number(r.value) - min) / ((max - min) || 1)) * 100;
-      r.style.setProperty("--fill", pct.toFixed(1) + "%");
+      const pct = (Number(r.value) - min) / ((max - min) || 1);
+      const trackW = r.getBoundingClientRect().width || 186;
+      const pos = pct * (trackW - 16) + 8;
+      r.style.setProperty("--fill", (pos / trackW * 100).toFixed(2) + "%");
     });
     if (savedRoom) this._restoreAddRoomForm(savedRoom);
     this._applyRoomFlash(root);
@@ -4368,7 +4386,7 @@ class HomeClimatePanel extends HTMLElement {
     const items = sys.setup;
     if (!Array.isArray(items) || !items.length) return "";
     const icon = (lvl) => lvl === "ready" ? "✓" : lvl === "task" ? "⚠" : "ⓘ";
-    const color = (lvl) => lvl === "ready" ? "#66bb6a" : lvl === "task" ? "#ef9a9a" : "#ffcc80";
+    const color = (lvl) => lvl === "ready" ? "#3ecf8e" : lvl === "task" ? "#ef5350" : "#ffcc80";
     const nReady = items.filter((i) => i.level === "ready").length;
     const rows = items.map((it) => `
       <div class="diag-item">
@@ -4410,29 +4428,33 @@ class HomeClimatePanel extends HTMLElement {
     const P = d.params;
     const x0 = Math.min(P.design, 25), x1 = 25;
     const y0 = P.min_flow, y1 = P.max_flow;
-    const W = 1000, H = 210, L = 42, R = 10, T = 14, B = 26;
+    // viewBox at the card's real render size: labels stay crisp instead
+    // of being scaled down to unreadable
+    // the mock's rendered proportions: 210/1000 at the card width ≈ 83px,
+    // labels at the mock's scale
+    const W = 397, H = 83, L = 40, R = 8, T = 12, B = 18;
     const X = (o) => L + (W - L - R) * ((Math.max(x0, Math.min(x1, o)) - x0) / (x1 - x0 || 1));
     const Y = (f) => H - B - (H - T - B) * ((Math.max(y0, Math.min(y1, f)) - y0) / (y1 - y0 || 1));
     const line = (d.line || []).map((p) => `${X(p.o).toFixed(1)},${Y(p.f).toFixed(1)}`).join(" ");
     const dots = (d.points || []).map((p) =>
-      `<circle cx="${X(p.o).toFixed(1)}" cy="${Y(p.f).toFixed(1)}" r="2.5" fill="#67e1f7" fill-opacity=".8"/>`).join("");
+      `<circle cx="${X(p.o).toFixed(1)}" cy="${Y(p.f).toFixed(1)}" r="1.4" fill="#67e1f7" fill-opacity=".8"/>`).join("");
     const pts = d.points || [];
     // a lone operating point has no curve to sit on — no floating dot
     const lastDot = pts.length >= 3
       ? (() => { const l = pts[pts.length - 1];
-          return `<circle cx="${X(l.o).toFixed(1)}" cy="${Y(l.f).toFixed(1)}" r="4" fill="#fff"/>`; })()
+          return `<circle cx="${X(l.o).toFixed(1)}" cy="${Y(l.f).toFixed(1)}" r="3" fill="#fff"/>`; })()
       : "";
     return `
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-        <text x="${L + 6}" y="${T + 18}" fill="#8b98a5" font-size="15">max ${this._esc(y1)}°C</text>
-        <text x="${L + 4}" y="${H - B - 8}" fill="#8b98a5" font-size="15">min ${this._esc(y0)}°C</text>
-        <text x="${L}" y="${H - 8}" fill="#5a6570" font-size="12">${this._esc(x0)}°C out</text>
-        <text x="${W - R - 78}" y="${H - 8}" fill="#5a6570" font-size="12">+25°C out</text>
-        <line x1="${L}" x2="${W - R}" y1="${Y(0.5 * (y0 + y1)).toFixed(1)}" y2="${Y(0.5 * (y0 + y1)).toFixed(1)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="4 5"/>
-        <polyline points="${line}" fill="none" stroke="#ffb469" stroke-width="2.4" style="filter:drop-shadow(0 0 5px #ffb46966)"/>
-        ${dots}${lastDot}
+        <text x="${L + 6}" y="${T + 9}" fill="#8b98a5" font-size="6">max ${this._esc(y1)}°C</text>
+        <text x="${L + 4}" y="${H - B - 4}" fill="#8b98a5" font-size="6">min ${this._esc(y0)}°C</text>
+        <text x="${L}" y="${H - 4}" fill="#5a6570" font-size="5.5">${this._esc(x0)}°C out</text>
+        <text x="${W - R - 46}" y="${H - 4}" fill="#5a6570" font-size="5.5">+25°C out</text>
+        <line x1="${L}" x2="${W - R}" y1="${Y(0.5 * (y0 + y1)).toFixed(1)}" y2="${Y(0.5 * (y0 + y1)).toFixed(1)}" stroke="rgba(255,255,255,.14)" stroke-dasharray="3 3"/>
+        <polyline points="${line}" fill="none" stroke="#ffb469" stroke-width="3.5" style="filter:drop-shadow(0 0 3px #ffb46955)"/>
+        ${dots}
       </svg>
-      ${pts.length ? "" : '<p class="sub" style="margin:4px 0" id="hcc-curve-msg">No operating points yet — the chart fills as the control loop runs.</p>'}`;
+      ${(d.line || []).length ? "" : '<p class="sub" style="margin:4px 0" id="hcc-curve-msg">No operating points yet — the chart fills as the control loop runs.</p>'}`;
   }
 
   /** Read-only interpretation of what the curve auto-tuner has learned —
@@ -4750,7 +4772,7 @@ class HomeClimatePanel extends HTMLElement {
         <div class="col-right">
           <div class="floor-head">What the machine reports</div>
           <div class="card gauge">
-            <div class="gcap"><span>Heating curve · 24 h operating points</span><b>${this._curveData?.params ? `${this._esc(this._curveData.params.ref_setpoint)}°C SP · ` : ""}coeff ${this._fmt(sys.curve_coeff)}</b></div>
+            <div class="gcap"><span>Heating curve · 24 h operating points</span><b>${this._curveData?.params ? `${this._esc(this._curveData.params.ref_setpoint)} °C SP · ` : ""}coeff ${this._fmt(sys.curve_coeff)}</b></div>
             <div id="hcc-curve-wrap">${this._curveChartHtml()}</div>
           </div>
           <div class="card gauge"><div class="gcap"><span>Curve coefficient</span></div>
