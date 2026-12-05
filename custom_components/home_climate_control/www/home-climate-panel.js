@@ -33,6 +33,10 @@ class HomeClimatePanel extends HTMLElement {
     this._hass = hass;
     if (first) {
       this._wireOnce();
+      if (!this._fitRO) {
+        this._fitRO = new ResizeObserver(() => this._fitScale());
+        this._fitRO.observe(this);
+      }
       this._render();
       this._refresh();
       this._poll = setInterval(() => this._refresh(), 5000);
@@ -43,6 +47,25 @@ class HomeClimatePanel extends HTMLElement {
         if (active || this._tab === "devices" || this._tab === "system") this._refresh();
       }, 2000);
     }
+  }
+
+  /* ── PC proportional fit ─────────────────────────────────────────
+     The approved design lives at ~1036px of content width. On a smaller
+     PC window the app must keep EXACTLY those proportions — scale the
+     whole layout down uniformly instead of reflowing it. Reflow is only
+     for real phones (< 420px of content). */
+  static FIT_ANCHOR = 1036;
+  _fitScale() {
+    const wrap = this.shadowRoot && this.shadowRoot.querySelector(".wrap");
+    if (!wrap) return;
+    const w = this.clientWidth || 0;
+    if (w >= HomeClimatePanel.FIT_ANCHOR || w < 420) {
+      if (wrap.style.zoom || wrap.style.width) { wrap.style.zoom = ""; wrap.style.width = ""; }
+      return;
+    }
+    const z = w / HomeClimatePanel.FIT_ANCHOR;
+    wrap.style.zoom = z.toFixed(4);
+    wrap.style.width = Math.round(w / z) + "px";
   }
 
   /* ── One-time delegated event wiring ──────────────────────────────
@@ -1997,7 +2020,7 @@ class HomeClimatePanel extends HTMLElement {
         .sys-strip .bname { font-size: 1.314rem; font-weight: 300; }
         /* reference sliders: cyan fill · white track · white thumb */
         .sys-deck input[type="range"] {
-          flex: 0 0 auto; width: 194px;
+          flex: 0 1 194px; min-width: 120px;  /* shrinks so "now" stays on the line */
           accent-color: #00d2f5;
           padding: 0; border: 0; background: transparent;
         }
@@ -2047,6 +2070,11 @@ class HomeClimatePanel extends HTMLElement {
           display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
         }
         .sys-deck .tile.col { flex-direction: column; align-items: stretch; gap: 6px; }
+        /* setpoint rows: one line at desktop width — the slider shrinks into
+           the slack instead of pushing "now" onto its own line (the mock's
+           row fits its 546px content; the bench gives the tile ~520px) */
+        .sys-deck .tile.wide:not(.col) { flex-wrap: nowrap; }
+        .sys-deck .tile.wide .now { flex: 0 0 auto; white-space: nowrap; }
         .sys-deck .tile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
         .sys-deck .l { font-size: 0.914rem; color: #c7d0d9; flex: 0 0 128px; }
         .sys-deck .now { margin-left: auto; font-size: 0.823rem; color: #8b98a5; }
@@ -2072,7 +2100,7 @@ class HomeClimatePanel extends HTMLElement {
         }
         .curve-fields .mini input { width: 62px; min-width: 0; padding: 7px 8px; }
         .curve-fields .a { padding: 8px 14px; margin-left: auto; }
-        @media (max-width: 1000px) { .sys-cols { grid-template-columns: 1fr; } }
+        @media (max-width: 850px) { .sys-cols { grid-template-columns: 1fr; } }
 
         /* ── compact control deck (System) ── */
         .ctl-grid {
@@ -2281,7 +2309,59 @@ class HomeClimatePanel extends HTMLElement {
           padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.045);
           color: #c7d0d9; font-variant-numeric: tabular-nums;
         }
-      </style>
+              /* ── phone: same design, everything stacks and wraps ── */
+        @media (max-width: 640px) {
+          .sys-deck { grid-template-columns: 1fr; }
+          .sys-deck .l { flex: 0 0 auto !important; }
+          .sys-deck input[type="range"] { flex: 1 1 110px; min-width: 110px; width: auto; }
+          .sys-strip .row1, .sys-strip .row2 { flex-wrap: wrap; gap: 6px; }
+          .sys-cols .card.deck { padding: 12px 14px; border-radius: 14px; }
+          .col-right .card.gauge { padding: 12px 14px; border-radius: 14px; }
+          .wrap { min-width: 0; }
+          .wrap > * { min-width: 0; }
+          /* Energy hero: the floating stats collide with the curve on a
+             narrow card — flow them above/below the chart instead */
+          .e-hero { min-height: 0; }
+          .e-hero svg { height: 150px; }
+          .e-hero-ui, .e-hero-side, .e-hero-cap {
+            position: static; pointer-events: auto;
+          }
+          .e-hero-ui { flex-wrap: wrap; gap: 14px; padding: 10px 14px 0; }
+          .e-hero-side { flex-direction: row; text-align: left; gap: 14px; padding: 6px 14px; }
+          .e-hstat.side .e-tile-v { justify-content: flex-start; }
+          .e-hero-cap { margin: 2px 14px 10px; }
+          /* month strip: cells shrink to fit instead of overflowing */
+          .hm-cell { flex: 1 1 0; width: auto; min-width: 0; }
+        }
+        /* ── width-aware rules: container queries react to the element's
+           real available width, so they behave identically under the PC
+           fit-scale and on phones ── */
+        .sys-deck, #hcc-zones-wrap, .hm-card { container-type: inline-size; }
+        @container (max-width: 500px) {
+          /* setpoint tiles: label + "now" share the top line, slider and
+             buttons below — "now" never drops to its own line */
+          .sys-deck .tile.wide:not(.col) { flex-wrap: wrap; row-gap: 8px; }
+          .sys-deck .tile.wide:not(.col) .l { order: 1; }
+          .sys-deck .tile.wide:not(.col) .now { order: 2; margin-left: auto; }
+          .sys-deck .tile.wide:not(.col) input[type="range"] { order: 3; flex: 1 1 55%; min-width: 0; }
+          .sys-deck .tile.wide:not(.col) button { order: 4; }
+          .sys-deck .curve-row .curve-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        }
+        @container (max-width: 430px) {
+          /* slim room cards: the state line must not wrap into the temp */
+          #hcc-zones-wrap .card.zone.zc2.slim .zc2-big { font-size: 1.6rem; }
+          #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i.dec { font-size: .85rem; margin-top: .35em; }
+          #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i { font-size: .62rem; }
+          #hcc-zones-wrap .zc2-head { gap: 9px; }
+          #hcc-zones-wrap .zc2-state { letter-spacing: .14em; white-space: nowrap; }
+          #hcc-zones-wrap .zc2-tgtchip.slim { padding: 3px 8px; }
+          #hcc-zones-wrap .card.zone.zc2.slim .zc2-adj button { width: 24px; height: 24px; }
+        }
+        @container (max-width: 480px) {
+          /* month strip: cells shrink to fit instead of overflowing */
+          .hm-card .hm-cell { flex: 1 1 0; width: auto; min-width: 0; }
+        }
+</style>
       <div class="wrap" data-tab="${this._tab}">
         <header>
           <img class="hcc-logo" src="/home_climate_control_static/brand/icon.png" alt="Home Climate Control logo">
@@ -2312,6 +2392,7 @@ class HomeClimatePanel extends HTMLElement {
     this._applyRoomFlash(root);
     this._populateBoilerCatalog();
     this._reapplyFolds(root); // a full render must not close open folds
+    this._fitScale();
     // the poll's change keys start in sync with what was just rendered —
     // otherwise the first poll after any render rebuilds identically
     if (sys) {
