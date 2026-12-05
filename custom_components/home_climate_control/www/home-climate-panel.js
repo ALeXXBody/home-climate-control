@@ -60,6 +60,16 @@ class HomeClimatePanel extends HTMLElement {
     }
   }
 
+  /** Normalise anything a websocket rejection can throw into a string —
+      plain objects must never reach the UI as "[object Object]". */
+  static _errText(err) {
+    if (err == null) return "unknown error";
+    if (typeof err === "string") return err;
+    if (err.message) return String(err.message);
+    if (err.code) return String(err.code);
+    try { return JSON.stringify(err).slice(0, 200); } catch (e) { return String(err); }
+  }
+
   /* ── PC proportional fit ─────────────────────────────────────────
      The approved design lives at ~1036px of content width. On a smaller
      PC window the app must keep EXACTLY those proportions — scale the
@@ -266,6 +276,14 @@ class HomeClimatePanel extends HTMLElement {
         this._showDebug = false;
         if (this._tab === "debug") this._tab = "settings";
         this._render();
+        return;
+      }
+      if (t.closest('[data-action="onboard-demo"]')) {
+        // deep-link Home Assistant into this integration's config flow —
+        // one click from the onboarding to a working demo house
+        this._hass?.callService("frontend", "navigate", {
+          path: "/config/integrations/integration/home_climate_control",
+        });
         return;
       }
       if (t.closest('[data-action="refresh"]')) {
@@ -601,7 +619,7 @@ class HomeClimatePanel extends HTMLElement {
       this._flashNotice("Settings sent — board is saving and will reboot.");
       this._bsDraft = null;
     } catch (err) {
-      this._showError(err?.message || String(err));
+      this._showError(HomeClimatePanel._errText(err));
     }
     setTimeout(() => this._refresh(), 4000);
   }
@@ -621,7 +639,7 @@ class HomeClimatePanel extends HTMLElement {
       });
       this._error = null;
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     }
     const wasLoading = this._loading;
     this._loading = false;
@@ -808,7 +826,7 @@ class HomeClimatePanel extends HTMLElement {
       ).status;
       this._error = null;
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     }
     this._render();
   }
@@ -2509,6 +2527,32 @@ class HomeClimatePanel extends HTMLElement {
         .so-root .card h3 { text-transform: none; letter-spacing: normal; }
         .so-root .row select { flex: 1 1 140px; min-width: 120px; }
 
+        /* ── ONBOARDING — the first-run empty state (onboarding-a transfer) ── */
+        .onb-hero { text-align: center; padding: 30px 26px 20px; }
+        .onb-stat { display: inline-flex; align-items: center; gap: 8px; font-size: .62rem; letter-spacing: .28em; text-transform: uppercase; color: #ef5350; }
+        .onb-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px 2px rgba(239,83,80,.55); animation: onbBreathe 3s ease-in-out infinite; }
+        @keyframes onbBreathe { 0%,100% { opacity: .5; } 50% { opacity: 1; } }
+        .onb-big { font-size: 2.171rem; font-weight: 200; letter-spacing: -.02em; margin: 10px 0 6px; color: #e8ecf1; }
+        .onb-lede { font-size: .823rem; color: #9aa7b5; max-width: 560px; margin: 0 auto; line-height: 1.55; }
+        .onb-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; text-align: left; }
+        .onb-tile { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+        .onb-thead { display: flex; align-items: center; gap: 9px; }
+        .onb-n { width: 24px; height: 24px; border-radius: 50%; background: rgba(0,210,245,.10); border: 1px solid rgba(0,210,245,.4); color: #67e1f7; display: flex; align-items: center; justify-content: center; font-size: .72rem; font-weight: 600; flex: 0 0 auto; }
+        .onb-l { font-size: .971rem; font-weight: 500; color: #e8ecf1; }
+        .onb-tile p { font-size: .823rem; color: #6b7784; line-height: 1.5; margin: 0; }
+        .onb-where { font-size: .629rem; letter-spacing: .18em; text-transform: uppercase; color: #5a6570; margin-top: auto; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.05); }
+        .onb-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.06); margin-top: 10px; text-align: left; }
+        .onb-t { font-size: .823rem; color: #9aa7b5; }
+        .onb-dim { color: #5a6570; }
+        .onb-after { text-align: center; margin-top: 12px; }
+        .onb-after b { color: #c7d0d9; font-weight: 500; }
+        .onb-stat.onb-cyan { color: #00d2f5; }
+        .onb-stat.onb-cyan .onb-dot { box-shadow: 0 0 10px 2px rgba(0,210,245,.55); }
+        .onb-connect { text-align: center; padding: 26px; }
+        @media (max-width: 720px) {
+          .onb-steps { grid-template-columns: 1fr; }
+        }
+
         /* ── width-aware rules: container queries react to the element's
            real available width, so they behave identically under the PC
            fit-scale and on phones ── */
@@ -2663,7 +2707,7 @@ class HomeClimatePanel extends HTMLElement {
       }, 3000);
     } catch (err) {
       const msg = this.shadowRoot.getElementById("hcc-bi-msg");
-      if (msg) msg.textContent = "Failed: " + (err?.message || String(err));
+      if (msg) msg.textContent = "Failed: " + (HomeClimatePanel._errText(err));
     }
   }
 
@@ -2681,7 +2725,7 @@ class HomeClimatePanel extends HTMLElement {
       });
       if (msg) msg.textContent = "Saved to device";
     } catch (err) {
-      if (msg) msg.textContent = "Failed: " + (err?.message || String(err));
+      if (msg) msg.textContent = "Failed: " + (HomeClimatePanel._errText(err));
     }
     setTimeout(() => {
       if (msg) msg.textContent = "";
@@ -2700,12 +2744,46 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _body(sys, systems) {
-    if (!systems.length && this._tab !== "firmware") {
+      // no status AT ALL means the backend is unreachable (HA restarting,
+      // connection dropped) — a different state from "installed and
+      // unconfigured": it must never show the onboarding
+      if (this._status == null && this._tab !== "firmware") {
+        return `
+          <div class="card onb-hero">
+            <span class="onb-stat onb-cyan"><span class="onb-dot"></span>Reconnecting…</span>
+            <p class="onb-lede" style="margin-top:8px">The connection to Home Climate Control is down — it returns by itself when the link is back.</p>
+          </div>`;
+      }
+      if (!systems.length && this._tab !== "firmware") {
       return `
-        <div class="empty card">
-          <p><strong>No Home Climate Control system configured yet.</strong></p>
-          <p class="sub">Settings → Devices &amp; services → Add integration → Home Climate Control</p>
-        </div>`;
+        <div class="card onb-hero">
+          <span class="onb-stat"><span class="onb-dot"></span>Not configured yet</span>
+          <div class="onb-big">Welcome to Home Climate</div>
+          <p class="onb-lede">One system for every room: the boiler gateway, per-room intelligence and the numbers that prove it works. Three steps and the house is on its own.</p>
+          <div class="onb-steps">
+            <div class="onb-tile">
+              <div class="onb-thead"><span class="onb-n">1</span><span class="onb-l">Add the system</span></div>
+              <p>The integration brought you this panel — it's installed and waiting for its first system. A board that's already announcing itself may be waiting right there.</p>
+              <div class="onb-where">Home Assistant · Devices &amp; services → Add</div>
+            </div>
+            <div class="onb-tile">
+              <div class="onb-thead"><span class="onb-n">2</span><span class="onb-l">Connect the board</span></div>
+              <p>A powered-on board announces itself on MQTT — Home Assistant offers it automatically. No announcement yet? Enter the node id shown on the board's own web UI. No hardware? Pick the demo.</p>
+              <div class="onb-where">In the config flow · mqtt hcs/&lt;node&gt;/…</div>
+            </div>
+            <div class="onb-tile">
+              <div class="onb-thead"><span class="onb-n">3</span><span class="onb-l">Create your rooms</span></div>
+              <p>One entry per room: its TRV, an optional external temperature sensor, window sensors. Add as many as the house needs — more later with “+ Add room”.</p>
+              <div class="onb-where">In the config flow · + add another</div>
+            </div>
+          </div>
+          <div class="onb-strip">
+            <span class="onb-t">No hardware yet?</span>
+            <button type="button" class="ghost" data-action="onboard-demo">Set up the demo instead</button>
+            <span class="onb-t onb-dim">a full simulated house — everything works, nothing is real</span>
+          </div>
+        </div>
+        <p class="sub onb-after">Once configured, the <b>Setup &amp; suggestions</b> card on this page takes over — it ticks items off as you finish them.</p>`;
     }
     switch (this._tab) {
       case "stats":
@@ -2746,7 +2824,7 @@ class HomeClimatePanel extends HTMLElement {
         .catch(() => {});
       this._error = null;
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     }
     this._statsLoading = false;
     this._render();
@@ -2785,7 +2863,7 @@ class HomeClimatePanel extends HTMLElement {
         .catch(() => {});
       this._error = null;
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     }
     this._render();
   }
@@ -3486,7 +3564,7 @@ class HomeClimatePanel extends HTMLElement {
         pre.textContent = "error: " + (res?.error || "failed");
       }
     } catch (err) {
-      if (pre) pre.textContent = "error: " + (err?.message || String(err));
+      if (pre) pre.textContent = "error: " + (HomeClimatePanel._errText(err));
     } finally {
       this._debugBusy = false;
     }
@@ -3913,7 +3991,7 @@ class HomeClimatePanel extends HTMLElement {
       this._scheduleDraft = [];
       this._flashNotice(`Schedule saved for ${zone}.`);
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     }
     await this._refresh();
     this._render();
@@ -5236,7 +5314,7 @@ class HomeClimatePanel extends HTMLElement {
         ? "Board linked. This installation now monitors and commands that board only."
         : "Board unlinked. Boiler control is inert until another board is linked.";
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
       this._notice = "";
     }
     await this._refresh();
@@ -5276,7 +5354,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = { ...(this._status || {}), devices: res.devices };
       this._flashNotice(`Board ${nodeId} removed.`);
     } catch (err) {
-      this._showError(err?.message || String(err));
+      this._showError(HomeClimatePanel._errText(err));
     }
     setTimeout(() => this._refresh(), 500);
   }
@@ -5335,7 +5413,7 @@ class HomeClimatePanel extends HTMLElement {
       this._flashNotice("Discovery ping sent.");
       setTimeout(() => this._refresh(), 3000);
     } catch (err) {
-      this._showError(err?.message || String(err));
+      this._showError(HomeClimatePanel._errText(err));
     }
   }
 
@@ -5400,7 +5478,7 @@ class HomeClimatePanel extends HTMLElement {
       );
       setTimeout(() => this._refresh(), 90000);
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     } finally {
       delete this._busy[nodeId];
       setTimeout(() => this._refresh(), 300);
@@ -5420,7 +5498,7 @@ class HomeClimatePanel extends HTMLElement {
       await this._hass.callWS({ type: "home_climate_control/set_max_tset", value: v });
       this._flashNotice(`Boiler maximum set to ${v} °C — watch the ID 57 row for what the boiler accepted.`);
     } catch (err) {
-      this._showError(err?.message || String(err));
+      this._showError(HomeClimatePanel._errText(err));
     }
     await this._refresh();
   }
@@ -5431,7 +5509,7 @@ class HomeClimatePanel extends HTMLElement {
       await this._hass.callWS({ type: "home_climate_control/retest_tset_cap" });
       this._flashNotice("Ceiling re-test sent. Watch the flow setpoint — it should rise within minutes if the ceiling was stale.");
     } catch (err) {
-      this._showError(err?.message || String(err));
+      this._showError(HomeClimatePanel._errText(err));
     }
     await this._refresh();
   }
@@ -5441,7 +5519,7 @@ class HomeClimatePanel extends HTMLElement {
       await this._hass.callWS({ type: "home_climate_control/board_check_update" });
       this._flashNotice("Board asked to check for firmware now.");
     } catch (err) {
-      this._showError(err?.message || String(err));
+      this._showError(HomeClimatePanel._errText(err));
     }
     await this._refresh();
   }
@@ -5455,7 +5533,7 @@ class HomeClimatePanel extends HTMLElement {
       });
       this._flashNotice(`Reboot command sent to ${nodeId}.`);
     } catch (err) {
-      this._showError(err?.message || String(err));
+      this._showError(HomeClimatePanel._errText(err));
     }
   }
 
@@ -5741,7 +5819,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = res.status || this._status;
       this._error = null;
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     }
     this._render();
   }
@@ -5758,7 +5836,7 @@ class HomeClimatePanel extends HTMLElement {
       this._soptMsg = "Saved ✓";
       this._occDraft = null; // committed — future renders bind to saved values
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
       this._soptMsg = null;
     }
     this._render();
@@ -5884,7 +5962,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = res.status || this._status;
       this._error = null;
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = HomeClimatePanel._errText(err);
     }
     this._render();
   }
