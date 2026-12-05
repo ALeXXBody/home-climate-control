@@ -1917,6 +1917,16 @@ class HomeClimatePanel extends HTMLElement {
         .wrap[data-tab="system"] #hcc-tab-hint {
           font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         }
+        /* the Diagnostics region renders at the mock's sizes: its rem values
+           were authored for a 16px root; scoped rescale ×16/14 */
+        #hcc-diag-wrap .card { border-radius: 12px; }
+        #hcc-diag-wrap .card h3 { font-size: .971rem; }
+        #hcc-diag-wrap .diag-summary { font-size: .914rem; }
+        #hcc-diag-wrap p.sub, #hcc-diag-wrap .sub { font-size: .823rem; color: #6b7784; }
+        #hcc-diag-wrap table { font-size: .937rem; }
+        #hcc-diag-wrap .diag-item { font-size: .937rem; }
+        #hcc-diag-wrap .metric { font-size: 1.097rem; font-weight: 400; }
+
         /* badge.heat in the glasshouse amber — scoped to System */
         .wrap[data-tab="system"] .badge.heat,
         #hcc-device-wrap .badge.heat, #hcc-diag-wrap .badge.heat {
@@ -1924,7 +1934,7 @@ class HomeClimatePanel extends HTMLElement {
           border-color: rgba(255,157,60,.35);
         }
         .sys-strip { flex-direction: column; align-items: stretch; gap: 10px; }
-        .sys-strip .ghost { font-size: .893rem; }   /* the mock's .78rem @16px root */
+        .sys-strip .ghost { font-size: .893rem; color: #e8ecf1; }   /* the mock's .78rem @16px root */
         .strip-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .strip-row.actions { margin-top: -4px; }
         .sys-strip .bname { font-size: 1.314rem; font-weight: 300; }
@@ -2058,7 +2068,7 @@ class HomeClimatePanel extends HTMLElement {
           background: transparent;
           color: #c7d0d9;
           border: 1px solid rgba(255,255,255,.12);
-          font-size: 1rem;   /* the chrome buttons keep their approved 14px */
+          font-size: .893rem;   /* the mock's .78rem at its 16px root */
         }
         button.ghost:hover,
         summary.ghost:hover { color: #fff; border-color: rgba(255,255,255,.3); }
