@@ -274,15 +274,6 @@ class HomeClimatePanel extends HTMLElement {
     }, true);
     root.addEventListener("input", (ev) => {
       const t = ev.target;
-      if (t.type === "range") {
-        // cyan fill must end AT the thumb: the thumb's centre never reaches
-        // the track ends, so the raw percentage short-changes the fill
-        const min = Number(t.min) || 0, max = Number(t.max) || 100;
-        const pct = (Number(t.value) - min) / ((max - min) || 1);
-        const trackW = t.getBoundingClientRect().width || 186;
-        const pos = pct * (trackW - 16) + 8;
-        t.style.setProperty("--fill", (pos / trackW * 100).toFixed(2) + "%");
-      }
       if (t.classList && t.classList.contains("z-bigtemp")) {
         // keep the styled mirror in sync while the user types
         const m = t.parentElement.querySelector(".zc-tgt-mirror");
@@ -1971,31 +1962,24 @@ class HomeClimatePanel extends HTMLElement {
           border-color: rgba(255,157,60,.35);
         }
         .sys-strip { flex-direction: column; align-items: stretch; gap: 10px; }
-        .sys-strip .ghost { font-size: .893rem; color: #e8ecf1; }   /* the mock's .78rem @16px root */
+        .sys-strip .ghost { font-size: .891rem; color: #e8ecf1; border-radius: 999px; padding: 8px 16px; }   /* the mock's .78rem @16px root */
         .strip-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .strip-row.actions { margin-top: -4px; }
         .sys-strip .bname { font-size: 1.314rem; font-weight: 300; }
         /* reference sliders: cyan fill · white track · white thumb */
         .sys-deck input[type="range"] {
-          -webkit-appearance: none; appearance: none;
-          height: 8px; border-radius: 999px; padding: 0;
-          max-width: 300px;
-          background: linear-gradient(to right, #67e1f7 0%, #67e1f7 var(--fill, 50%), #c9d0d8 var(--fill, 50%));
-          outline: none;
-        }
-        .sys-deck input[type="range"]::-webkit-slider-thumb {
-          -webkit-appearance: none; appearance: none;
-          width: 16px; height: 16px; border-radius: 50%;
-          background: #99a3ac; border: 2px solid #e8ecf1; cursor: pointer;
-          box-shadow: 0 1px 5px rgba(0,0,0,.45);
-        }
-        .sys-deck input[type="range"]::-moz-range-thumb {
-          width: 16px; height: 16px; border-radius: 50%;
-          background: #99a3ac; border: 2px solid #e8ecf1; cursor: pointer;
+          flex: 0 0 auto; width: 194px;
+          accent-color: #00d2f5;
+          padding: 0; border: 0; background: transparent;
         }
         .sys-strip .sys-meta { font-size: 0.823rem; color: #6b7784; letter-spacing: .04em; }
         .sys-strip .sp { margin-left: auto; }
         .sys-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; align-items: stretch; }
+        .sys-cols .card.deck {
+          padding: 14px 18px; border-radius: 18px;
+          background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.016) 55%, rgba(0,0,0,.1));
+          border: 1px solid rgba(255,255,255,.07);
+        }
         .sys-cols > div:first-child { display: flex; flex-direction: column; }
         .sys-deck { flex: 1; align-content: space-between; }
         .col-right { display: flex; flex-direction: column; justify-content: space-between; }
@@ -2016,7 +2000,7 @@ class HomeClimatePanel extends HTMLElement {
           border: 1px solid rgba(255,255,255,.06);
         }
         .col-right .metric {
-          font-size: 2.171rem; font-weight: 200; letter-spacing: -.02em;
+          font-size: 30.4px; font-weight: 200; letter-spacing: -.02em;
           color: #e8ecf1; font-variant-numeric: tabular-nums; line-height: 1.15;
         }
         .col-right .metric .unit { font-size: 0.971rem; color: #8b98a5; }
@@ -2035,7 +2019,7 @@ class HomeClimatePanel extends HTMLElement {
         }
         .sys-deck .tile.col { flex-direction: column; align-items: stretch; gap: 6px; }
         .sys-deck .tile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-        .sys-deck .l { font-size: 0.914rem; color: #c7d0d9; flex: 0 0 auto; }
+        .sys-deck .l { font-size: 0.914rem; color: #c7d0d9; flex: 0 0 128px; }
         .sys-deck .now { margin-left: auto; font-size: 0.823rem; color: #8b98a5; }
         .sys-deck .now b { color: #e8ecf1; font-weight: 500; }
         .sys-deck .seg { display: inline-flex; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; overflow: hidden; align-self: flex-start; }
@@ -2046,7 +2030,7 @@ class HomeClimatePanel extends HTMLElement {
         .sys-deck .seg button + button { border-left: 1px solid rgba(255,255,255,.12); }
         .sys-deck .seg button:hover { color: #e8ecf1; background: rgba(255,255,255,.05); }
         .sys-deck .seg button.a { color: #67e1f7; background: rgba(0,210,245,.10); }
-        .sys-deck input[type="range"] { flex: 1 1 140px; min-width: 120px; }
+
         .sys-deck .tile.wide { grid-column: 1 / -1; }
         .sys-deck .tile button { font-size: .893rem; }   /* the mock's .78rem @16px root */
         .sys-deck .curve-row { flex-direction: column; align-items: stretch; gap: 6px; }
@@ -2295,14 +2279,6 @@ class HomeClimatePanel extends HTMLElement {
         </footer>
       </div>
     `;
-    // paint the system sliders' fill from their current values
-    root.querySelectorAll('.sys-deck input[type="range"]').forEach((r) => {
-      const min = Number(r.min) || 0, max = Number(r.max) || 100;
-      const pct = (Number(r.value) - min) / ((max - min) || 1);
-      const trackW = r.getBoundingClientRect().width || 186;
-      const pos = pct * (trackW - 16) + 8;
-      r.style.setProperty("--fill", (pos / trackW * 100).toFixed(2) + "%");
-    });
     if (savedRoom) this._restoreAddRoomForm(savedRoom);
     this._applyRoomFlash(root);
     this._populateBoilerCatalog();
