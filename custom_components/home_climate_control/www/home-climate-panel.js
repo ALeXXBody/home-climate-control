@@ -263,6 +263,15 @@ class HomeClimatePanel extends HTMLElement {
       this._onBoardClick(ev); // board/WC controls (no-op when unmatched)
     });
 
+    // <details> folds live inside regions that periodic updates rebuild —
+    // remember their open state and re-apply it after every rebuild
+    root.addEventListener("toggle", (ev) => {
+      const d = ev.target;
+      if (d.tagName === "DETAILS" && d.classList.contains("e-fold")) {
+        this._foldStates = this._foldStates || {};
+        this._foldStates[d.querySelector("summary")?.textContent.trim().slice(0, 40) || "fold"] = d.open;
+      }
+    }, true);
     root.addEventListener("input", (ev) => {
       const t = ev.target;
       if (t.type === "range") {
@@ -327,6 +336,15 @@ class HomeClimatePanel extends HTMLElement {
       }
     });
 
+    // <details> folds live inside regions that periodic updates rebuild —
+    // remember their open state and re-apply it after every rebuild
+    root.addEventListener("toggle", (ev) => {
+      const d = ev.target;
+      if (d.tagName === "DETAILS" && d.classList.contains("e-fold")) {
+        this._foldStates = this._foldStates || {};
+        this._foldStates[d.querySelector("summary")?.textContent.trim().slice(0, 40) || "fold"] = d.open;
+      }
+    }, true);
     root.addEventListener("input", (ev) => {
       this._boardDraftFromEvent(ev);
       const el = ev.target;
@@ -537,6 +555,16 @@ class HomeClimatePanel extends HTMLElement {
     this._applyStatus();
   }
 
+  /** Re-apply the remembered open state to rebuilt <details> folds. */
+  _reapplyFolds(scope) {
+    if (!this._foldStates) return;
+    scope.querySelectorAll("details.e-fold").forEach((d) => {
+      const key = d.querySelector("summary")?.textContent.trim().slice(0, 40) || "fold";
+      if (key in this._foldStates && d.open !== this._foldStates[key])
+        d.open = this._foldStates[key];
+    });
+  }
+
   /* True when a form control inside `scope` currently has focus — its
      region must not be swapped while the user is interacting with it. */
   _focusBlocked(scope) {
@@ -598,13 +626,22 @@ class HomeClimatePanel extends HTMLElement {
       case "system": {
         this._otAutoTick_();
         const binding = root.getElementById("hcc-device-wrap");
-        if (binding && !HomeClimatePanel._boardEditing(binding)) binding.innerHTML = this._deviceHtml();
+        if (binding && !HomeClimatePanel._boardEditing(binding)) {
+          binding.innerHTML = this._deviceHtml();
+          this._reapplyFolds(binding);
+        }
         const w = root.getElementById("hcc-diag-wrap");
         // The Advanced fold holds the OpenTherm console — rebuilding it on
         // every poll would reset the log scroll. Only the setup checklist
         // is live-updated here; the fold refreshes on full render.
         const setup = w ? w.querySelector("#hcc-setup-wrap") : null;
-        if (setup && sys) setup.innerHTML = this._setupChecklistHtml(sys);
+        if (setup && sys) {
+          // update only when the content really changed — a blind rebuild
+          // makes the card flicker on every poll
+          const next = this._setupChecklistHtml(sys);
+          if (setup.innerHTML !== next) setup.innerHTML = next;
+        }
+        this._reapplyFolds(w);
         this._curveTick_();
         break;
       }
@@ -1970,9 +2007,13 @@ class HomeClimatePanel extends HTMLElement {
         .col-right .card.gauge .gcap { margin-bottom: 4px; }
         .col-right .card.gauge p.sub { margin: 2px 0; }
         .col-right .card.gauge { margin-bottom: 12px; }
-        .col-right .card.gauge, .sys-deck .tile {
+        .col-right .card.gauge {
           background: linear-gradient(160deg, rgba(255,255,255,.045), rgba(255,255,255,.02) 55%, rgba(0,0,0,.1));
           border: 1px solid rgba(255,255,255,.07);
+        }
+        .sys-deck .tile {
+          background: rgba(255,255,255,.03);
+          border: 1px solid rgba(255,255,255,.06);
         }
         .col-right .metric {
           font-size: 2.171rem; font-weight: 200; letter-spacing: -.02em;
