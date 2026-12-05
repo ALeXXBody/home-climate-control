@@ -202,14 +202,16 @@ class HomeClimatePanel extends HTMLElement {
       }
       const sysSel = t.closest && t.closest(`select[id$="-system"]`);
       if (sysSel) {
-        // Room system chooser: swap the radiator/floor field blocks live.
-        const isFloor = sysSel.value === "floor";
+        // Room system chooser: the dialog adapts to the choice.
         const pfx = sysSel.id.startsWith("nr-") ? "nr" : "er";
-        const r = this.shadowRoot;
-        const rad = r.getElementById(pfx + "-radiator-block");
-        const flr = r.getElementById(pfx + "-floor-block");
-        if (rad) rad.style.display = isFloor ? "none" : "";
-        if (flr) flr.style.display = isFloor ? "" : "none";
+        this._adaptRoomForm(pfx);
+        return;
+      }
+      const ctlSel = t.closest && t.closest(`select[id$="-control"]`);
+      if (ctlSel) {
+        // Heater control chooser: smart/valve show the TRV fields, manual hides them.
+        const pfx = ctlSel.id.startsWith("nr-") ? "nr" : "er";
+        this._adaptRoomForm(pfx);
         return;
       }
       if (t.dataset && t.dataset.presetChip) {
@@ -392,6 +394,9 @@ class HomeClimatePanel extends HTMLElement {
         this._bsSel = t.value;
         this._bsDraft = null;
         this._render();
+      } else if (t.id && /-(system|control)$/.test(t.id)) {
+        // the room dialog adapts to the chosen heating (popups-a behaviour)
+        this._adaptRoomForm(t.id.replace(/-(system|control)$/, ""));
       }
     });
 
@@ -1045,13 +1050,46 @@ class HomeClimatePanel extends HTMLElement {
           display: flex; align-items: flex-start; justify-content: center;
           padding: 28px 12px; overflow: auto;
         }
+        .modal-back {
+          background: rgba(2, 6, 14, 0.62); backdrop-filter: blur(4px);
+        }
         .modal-card {
-          max-width: 560px; width: 100%; margin: 0 auto;
+          max-width: 640px; width: 100%; margin: 0 auto;
           border-radius: 22px;
-          background: linear-gradient(160deg, #14181e, #0e1116);
+          background: linear-gradient(160deg, rgba(255,255,255,.045), rgba(255,255,255,.015) 55%, rgba(0,0,0,.12));
           border: 1px solid rgba(255,255,255,.1);
           box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.08);
+          padding: 18px 22px 16px;
+          font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         }
+        /* dialog pieces (popups-a.html transfer; rem ×16/14) */
+        .mhead { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
+        .mchip { width: 40px; height: 40px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+        .mtitle { font-size: .971rem; font-weight: 500; color: #e8ecf1; }
+        .modal-card .q { font-size: .823rem; color: #6b7784; margin: 4px 0 12px; line-height: 1.45; }
+        .msec { font-size: .62rem; letter-spacing: .28em; text-transform: uppercase; color: #5a6570; margin: 14px 0 8px; }
+        .modal-card .flds { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+        .modal-card .flds2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+        .modal-card .mini { display: inline-flex; flex-direction: column; gap: 3px; min-width: 0; }
+        .modal-card .mini i { font-style: normal; font-size: .629rem; letter-spacing: .18em; text-transform: uppercase; color: #5a6570; }
+        .modal-card .mini input, .modal-card .mini select { width: 100%; box-sizing: border-box; padding: 7px 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); color: #e8ecf1; border-radius: 10px; font-size: .891rem; }
+        .modal-card .mini input::placeholder { color: #5a6570; }
+        .modal-card .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.05); }
+        .modal-card .row .l { font-size: .914rem; color: #c7d0d9; flex: 0 0 auto; }
+        .modal-card .sub { font-size: .823rem; color: #6b7784; line-height: 1.4; margin: 0; }
+        .modal-card .act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.05); align-items: center; }
+        .modal-card .act.lay { justify-content: flex-start; border-top: 0; padding-top: 2px; }
+        .modal-card .meta { font-size: .72rem; color: #6b7784; }
+        .wintile { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); border-radius: 12px; padding: 10px 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+        .wintile .days { display: inline-flex; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; overflow: hidden; }
+        .wintile .days button { border: 0; border-radius: 0; background: transparent; padding: 5px 0; width: 30px; font-size: .68rem; color: #5a6570; cursor: pointer; }
+        .wintile .days button + button { border-left: 1px solid rgba(255,255,255,.10); }
+        .wintile .days button.a { color: #67e1f7; background: rgba(0,210,245,.10); }
+        .wintile .mini input[type=time] { width: 92px; }
+        .wintile .mini input[type=number] { width: 70px; }
+        .unit { font-size: .72rem; color: #8b98a5; margin-left: -4px; }
+        .modal-card button.a { background: rgba(0,210,245,.10); border: 1px solid rgba(0,210,245,.40); color: #67e1f7; border-radius: 999px; }
+        .modal-card button.ghost { border-radius: 999px; }
         .card h3 {
           margin: 0 0 8px;
           font-size: 0.85rem;
@@ -2473,6 +2511,8 @@ class HomeClimatePanel extends HTMLElement {
     this._applyRoomFlash(root);
     this._populateBoilerCatalog();
     this._reapplyFolds(root); // a full render must not close open folds
+    if (this._addingRoom) this._adaptRoomForm("nr");
+    if (this._editingZone) this._adaptRoomForm("er");
     this._fitScale();
     // the poll's change keys start in sync with what was just rendered —
     // otherwise the first poll after any render rebuilds identically
@@ -3721,16 +3761,29 @@ class HomeClimatePanel extends HTMLElement {
         <input type="number" id="sched-temp-${i}" step="0.5" min="5" max="30" value="${s.temp}" style="width:64px"> °C
         <button type="button" class="ghost" data-zone-action="sched-del" data-idx="${i}" title="Remove this window">✕</button>
       </div>`).join("");
+    const wrows = this._scheduleDraft.map((s, i) => `
+      <div class="wintile">
+        <span class="days">
+          ${DAYS.map((d, di) => `
+            <button type="button" class="${s.days.includes(di) ? "a" : ""}" data-zone-action="sched-day" data-idx="${i}" data-day="${di}"
+              title="Toggle ${d}">${d}</button>`).join("")}
+        </span>
+        <span class="mini"><i>From</i><input type="time" id="sched-start-${i}" value="${this._esc(s.start)}"></span>
+        <span class="mini"><i>To</i><input type="time" id="sched-end-${i}" value="${this._esc(s.end)}"></span>
+        <span class="mini"><i>Target</i><input type="number" id="sched-temp-${i}" step="0.5" min="5" max="30" value="${s.temp}"></span>
+        <span class="unit">°C</span>
+        <button type="button" class="ghost" data-zone-action="sched-del" data-idx="${i}" title="Remove this window" style="margin-left:auto;padding:5px 12px">✕</button>
+      </div>`).join("");
     return `
-      <h3 style="margin-top:0">Schedule — ${this._esc(z.name || "")}</h3>
-      <p class="sub" style="margin:4px 0 10px">Windows set the room's target while they run. Outside them the room holds its set temperature. A window past midnight (e.g. 22:00 → 06:00) belongs to its start day. Away / Eco / Boost profiles still override the program when you set them.</p>
-      ${rows || '<p class="sub">No windows — the room heats at its set temperature around the clock.</p>'}
-      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
-        <button type="button" class="ghost" data-zone-action="sched-add">+ Add window</button>
-        <span style="flex:1"></span>
-        <button type="button" class="a" data-zone-action="sched-save" style="padding:8px 18px">Save</button>
+      <div class="mhead"><div class="mchip">🗓</div>
+        <div class="mtitle">Schedule — ${this._esc(z.name || "")}</div>
+        <span class="meta" style="margin-left:auto">${this._scheduleDraft.length} window${this._scheduleDraft.length === 1 ? "" : "s"}</span></div>
+      <p class="q">Windows set the room's target while they run; outside them the room holds its set temperature. A window past midnight (e.g. 22:00 → 06:00) belongs to its start day. Away / Eco / Boost still override the program.</p>
+      ${wrows || '<p class="sub" style="margin:4px 0">No windows — the room heats at its set temperature around the clock.</p>'}
+      <div class="act lay"><button type="button" class="ghost" data-zone-action="sched-add">+ Add window</button></div>
+      <div class="act"><span class="meta" style="margin-right:auto">overlapping windows are rejected before saving</span>
         <button type="button" class="ghost" data-zone-action="sched-cancel">Cancel</button>
-      </div>`;
+        <button type="button" class="a" data-zone-action="sched-save">Save</button></div>`;
   }
 
   async _saveSchedule() {
@@ -3850,6 +3903,30 @@ class HomeClimatePanel extends HTMLElement {
     return { cls: "smart", text: "⚡ smart" };
   }
 
+  /** Show only the fields that mean something for the chosen heating —
+      the behaviour approved in popups-a.html: underfloor rooms get the
+      loop fields and lose the TRV/valve/radiator rows; manual radiator
+      rooms lose the TRV climate and valve position. */
+  _adaptRoomForm(prefix) {
+    const r = this.shadowRoot;
+    const sys = r.getElementById(prefix + "-system");
+    if (!sys) return;
+    const ctl = r.getElementById(prefix + "-control");
+    const floor = sys.value === "floor";
+    const mode = ctl ? ctl.value : "smart";
+    const show = (id, on) => { const el = r.getElementById(id); if (el) el.style.display = on ? "" : "none"; };
+    show(prefix + "-radiator-block", !floor);
+    show(prefix + "-floor-block", floor);
+    const card = r.querySelector(".modal-card");
+    if (card) {
+      const set = (sel, on) => card.querySelectorAll(sel).forEach((el) => el.style.display = on ? "" : "none");
+      set(".f-trv", !floor && mode !== "manual");
+      set(".f-valve", !floor && mode !== "manual");
+      set(".f-rad", !floor);
+      set(".f-uf", floor);
+    }
+  }
+
   _roomFormHtml(z) {
     const isEdit = z != null;
     const prefix = isEdit ? "er" : "nr";
@@ -3902,69 +3979,85 @@ class HomeClimatePanel extends HTMLElement {
     const curTarget = (isEdit && z.target_temperature != null)
       ? z.target_temperature : 20;
     const action = isEdit ? "save-edit" : "create";
+    const showCtl = !isEdit || true; // visibility is decided by _adaptRoomForm
     return `
-      <div class="card" style="margin-top:12px">
-        <input type="hidden" id="${prefix}-form-room" value="${isEdit ? this._esc(z.name || "") : "new"}">
-        <h3>${isEdit ? "Edit room" : "New room"}</h3>
-        ${isEdit ? "" : `<div class="row"><label>Name</label>
-          <input id="${prefix}-name" type="text" placeholder="e.g. Kitchen" value="${this._esc(curName)}" style="flex:1"></div>`}
-        <div class="row"><label>Heating system</label>
-          <select id="${prefix}-system" style="flex:1">
-            <option value="radiator" ${curControl !== "floor" ? "selected" : ""}>🔥 Radiators (TRV-driven)</option>
-            <option value="floor" ${curControl === "floor" ? "selected" : ""}>🔥 Underfloor heating (beta)</option>
-          </select></div>
-        <div class="row" id="${prefix}-radiator-block" style="${curControl === "floor" ? "display:none" : ""}"><label>Heater control</label>
-          <select id="${prefix}-control" style="flex:1">
-            <option value="smart" ${curControl === "smart" ? "selected" : ""}>⚡ Smart TRV (controlled)</option>
-            <option value="valve" ${curControl === "valve" ? "selected" : ""}>🎛 Valve direct (HCC drives opening)</option>
-            <option value="manual" ${curControl === "manual" ? "selected" : ""}>✋ Manual radiator (observed)</option>
-          </select></div>
-        <div id="${prefix}-floor-block" style="${curControl === "floor" ? "" : "display:none"}">
-          <div class="row"><label>Floor loop entity<br><span style="font-weight:400">(required — switch.* on/off actuator, number.* 0-100)</span></label>
-            <input id="${prefix}-floor-loop" value="${this._esc(isEdit && z.floor_loop_entity || "")}" placeholder="switch.… / number.…" style="flex:1"></div>
-          <div class="row"><label>Mixing valve (optional)<br><span style="font-weight:400">(number.* 0-100, mixed-loop retrofits)</span></label>
-            <input id="${prefix}-floor-mixer" value="${this._esc(isEdit && z.floor_mixer_entity || "")}" placeholder="number.…" style="flex:1"></div>
-          <div class="row"><label>Floor surface sensor (optional)<br><span style="font-weight:400">(surface cap protection, default 29 °C)</span></label>
-            <input id="${prefix}-floor-surface" value="${this._esc(isEdit && z.floor_surface_sensor || "")}" placeholder="sensor.…" style="flex:1"></div>
-          <div class="row"><label>Floor flow sensor (optional)<br><span style="font-weight:400">(hard 45 °C flow cap)</span></label>
-            <input id="${prefix}-floor-flow" value="${this._esc(isEdit && z.floor_flow_sensor || "")}" placeholder="sensor.…" style="flex:1"></div>
-          <div class="row"><label>Pump entity (optional)<br><span style="font-weight:400">(interlock — never heat a dry loop)</span></label>
-            <input id="${prefix}-floor-pump" value="${this._esc(isEdit && z.floor_pump_entity || "")}" placeholder="switch.…" style="flex:1"></div>
-        </div>
-        <div class="row"><label>Floor</label>
-          <select id="${prefix}-floor" style="flex:1">
+      <input type="hidden" id="${prefix}-form-room" value="${isEdit ? this._esc(z.name || "") : "new"}">
+      <div class="mhead"><div class="mchip">${isEdit ? "✎" : "🏠"}</div>
+        <div class="mtitle">${isEdit ? "Edit room — " + this._esc(z.name || "") : "New room"}</div></div>
+      <p class="q">A room is a name, a way of heating, and the sensors it listens to. Everything else is optional.</p>
+
+      <div class="msec">Identity</div>
+      <div class="flds">
+        ${isEdit ? `<span class="mini" style="flex:0 1 200px"><i>Name</i><input id="${prefix}-name" type="text" value="${this._esc(curName)}"></span>`
+                 : `<span class="mini" style="flex:1 1 220px"><i>Name</i><input id="${prefix}-name" type="text" placeholder="e.g. Kitchen" value="${this._esc(curName)}"></span>`}
+        <span class="mini" style="flex:0 1 170px"><i>Floor</i><select id="${prefix}-floor">
             ${[0, 1, 2, 3].map((f) => `<option value="${f}" ${curFloor === String(f) ? "selected" : ""}>${HomeClimatePanel.FLOOR_LABEL(f)}</option>`).join("")}
-          </select></div>
-        <div class="row"><label>Reference target<br><span style="font-weight:400">(°C — what the room should sit at; manual rooms: the comfort-map reference)</span></label>
-          <input id="${prefix}-target" type="number" step="0.5" min="5" max="30" value="${curTarget}" style="flex:1"></div>
-        <div class="row"><label>TRV climate<br><span style="font-weight:400">(required for smart/valve, comma-sep)</span></label>
-          <input id="${prefix}-trv" list="${prefix}-climates" value="${this._esc(curTrv)}" placeholder="climate.… (blank for manual)" style="flex:1">
-          <datalist id="${prefix}-climates">${climates.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
-        <div class="row"><label>Temp sensor<br><span style="font-weight:400">(optional)</span></label>
-          <input id="${prefix}-sensor" list="${prefix}-sensors" value="${this._esc(curSensor)}" placeholder="sensor… (else TRV's own)" style="flex:1">
-          <datalist id="${prefix}-sensors">${tempSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
-        <div class="row"><label>Humidity sensor<br><span style="font-weight:400">(optional)</span></label>
-          <input id="${prefix}-humidity" list="${prefix}-hums" value="${this._esc(curHumidity)}" placeholder="sensor.… % (else TRV's own)" style="flex:1">
-          <datalist id="${prefix}-hums">${humSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
-        <div class="row"><label>Window/door<br><span style="font-weight:400">(optional, comma-sep)</span></label>
-          <input id="${prefix}-window" list="${prefix}-windows" value="${this._esc(curWindows)}" placeholder="binary_sensor.…" style="flex:1">
-          <datalist id="${prefix}-windows">${windowSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
-        <div class="row"><label>Lux sensor<br><span style="font-weight:400">(optional)</span></label>
-          <input id="${prefix}-lux" list="${prefix}-luxs" value="${this._esc(curLux)}" placeholder="sensor.… (solar gain)" style="flex:1">
-          <datalist id="${prefix}-luxs">${luxSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
-        <div class="row"><label>CO₂ sensor<br><span style="font-weight:400">(optional)</span></label>
-          <input id="${prefix}-co2" list="${prefix}-co2s" value="${this._esc(curCo2)}" placeholder="sensor.… ppm (ventilation flag)" style="flex:1">
-          <datalist id="${prefix}-co2s">${co2Sensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
-        <div class="row"><label>TRV valve position<br><span style="font-weight:400">(optional)</span></label>
-          <input id="${prefix}-valve" list="${prefix}-valves" value="${this._esc(curValve)}" placeholder="sensor.°/number.… 0-100%" style="flex:1">
-          <datalist id="${prefix}-valves">${valveSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></div>
-        <div class="row"><label>Radiator nominal power in W<br><span style="font-weight:400">(optional — nominal at ΔT50; 0–20000)</span></label>
-          <input id="${prefix}-radkw" type="text" inputmode="numeric" value="${this._esc(curRadW)}" placeholder="e.g. 1800" style="flex:1"></div>
-        <div style="display:flex;gap:8px;margin-top:10px">
-          <button type="button" class="a" data-zone-action="${action}" ${isEdit ? `data-zone-name="${this._esc(z.name || "")}"` : ""} style="flex:1">${isEdit ? "Save changes" : "Create room"}</button>
-          <button type="button" class="ghost" data-zone-action="${isEdit ? "cancel-edit" : "cancel-add"}" style="flex:1">Cancel</button>
-        </div>
-      </div>`;
+          </select></span>
+      </div>
+
+      <div class="msec">How it heats</div>
+      <div class="flds">
+        <span class="mini" style="flex:1 1 220px"><i>Heating system</i><select id="${prefix}-system">
+            <option value="radiator" ${curControl !== "floor" ? "selected" : ""}>Radiators (TRV-driven)</option>
+            <option value="floor" ${curControl === "floor" ? "selected" : ""}>Underfloor heating (beta)</option>
+          </select></span>
+        <span class="mini" style="flex:1 1 220px" id="${prefix}-radiator-block"><i>Heater control</i><select id="${prefix}-control">
+            <option value="smart" ${curControl === "smart" ? "selected" : ""}>Smart TRV (controlled)</option>
+            <option value="valve" ${curControl === "valve" ? "selected" : ""}>Valve direct (HCC drives opening)</option>
+            <option value="manual" ${curControl === "manual" ? "selected" : ""}>Manual radiator (observed)</option>
+          </select></span>
+      </div>
+
+      <div class="msec">Target</div>
+      <div class="flds">
+        <span class="mini" style="flex:0 0 110px"><i>Reference °C</i><input id="${prefix}-target" type="number" step="0.5" min="5" max="30" value="${curTarget}"></span>
+        <p class="sub" style="flex:1 1 220px;align-self:center;margin:0">What the room should sit at — manual rooms use it as the comfort-map reference.</p>
+      </div>
+
+      <div class="msec">Sensors · optional, the room falls back to its TRV's own</div>
+      <div class="flds2">
+        <span class="mini f-trv"><i>TRV climate · required for smart/valve</i>
+          <input id="${prefix}-trv" list="${prefix}-climates" value="${this._esc(curTrv)}" placeholder="climate.… (blank for manual)">
+          <datalist id="${prefix}-climates">${climates.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></span>
+        <span class="mini"><i>Temp sensor</i>
+          <input id="${prefix}-sensor" list="${prefix}-sensors" value="${this._esc(curSensor)}" placeholder="sensor… (else TRV's own)">
+          <datalist id="${prefix}-sensors">${tempSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></span>
+        <span class="mini"><i>Humidity sensor</i>
+          <input id="${prefix}-humidity" list="${prefix}-hums" value="${this._esc(curHumidity)}" placeholder="sensor.… % (else TRV's own)">
+          <datalist id="${prefix}-hums">${humSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></span>
+        <span class="mini"><i>Window / door · comma-sep</i>
+          <input id="${prefix}-window" list="${prefix}-windows" value="${this._esc(curWindows)}" placeholder="binary_sensor.…">
+          <datalist id="${prefix}-windows">${windowSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></span>
+        <span class="mini"><i>Lux sensor · solar gain</i>
+          <input id="${prefix}-lux" list="${prefix}-luxs" value="${this._esc(curLux)}" placeholder="sensor.…">
+          <datalist id="${prefix}-luxs">${luxSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></span>
+        <span class="mini"><i>CO₂ sensor · ventilation flag</i>
+          <input id="${prefix}-co2" list="${prefix}-co2s" value="${this._esc(curCo2)}" placeholder="sensor.… ppm">
+          <datalist id="${prefix}-co2s">${co2Sensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></span>
+        <span class="mini f-valve"><i>TRV valve position</i>
+          <input id="${prefix}-valve" list="${prefix}-valves" value="${this._esc(curValve)}" placeholder="sensor.°/number.… 0-100%">
+          <datalist id="${prefix}-valves">${valveSensors.map((c) => `<option value="${this._esc(c)}">${this._esc(friendly(c))}</option>`).join("")}</datalist></span>
+        <span class="mini f-rad"><i>Radiator nominal power W · at ΔT50</i>
+          <input id="${prefix}-radkw" type="text" inputmode="numeric" value="${this._esc(curRadW)}" placeholder="e.g. 1800"></span>
+      </div>
+
+      <div class="msec f-uf">Underfloor loop</div>
+      <div class="flds2 f-uf" id="${prefix}-floor-block">
+        <span class="mini"><i>Floor loop entity · required</i>
+          <input id="${prefix}-floor-loop" value="${this._esc(isEdit && z.floor_loop_entity || "")}" placeholder="switch.… / number.… 0-100"></span>
+        <span class="mini"><i>Mixing valve · mixed-loop retrofits</i>
+          <input id="${prefix}-floor-mixer" value="${this._esc(isEdit && z.floor_mixer_entity || "")}" placeholder="number.…"></span>
+        <span class="mini"><i>Surface sensor · cap protection, default 29 °C</i>
+          <input id="${prefix}-floor-surface" value="${this._esc(isEdit && z.floor_surface_sensor || "")}" placeholder="sensor.…"></span>
+        <span class="mini"><i>Flow sensor · hard 45 °C flow cap</i>
+          <input id="${prefix}-floor-flow" value="${this._esc(isEdit && z.floor_flow_sensor || "")}" placeholder="sensor.…"></span>
+        <span class="mini"><i>Pump entity · never heat a dry loop</i>
+          <input id="${prefix}-floor-pump" value="${this._esc(isEdit && z.floor_pump_entity || "")}" placeholder="switch.…"></span>
+      </div>
+
+      <div class="act"><button type="button" class="ghost" data-zone-action="${isEdit ? "cancel-edit" : "cancel-add"}">Cancel</button>
+        <button type="button" class="a" data-zone-action="${action}" ${isEdit ? `data-zone-name="${this._esc(z.name || "")}"` : ""}>${isEdit ? "Save changes" : "Create room"}</button></div>
+      ${showCtl ? "" : ""}`;
   }
 
   /* Chip icons: a knob for the TRV head, a thermometer for the room sensor. */
