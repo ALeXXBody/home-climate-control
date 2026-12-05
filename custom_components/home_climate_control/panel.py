@@ -73,11 +73,13 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     # The cache key must change whenever the panel code changes: HA's
     # service worker and browser caches keyed on the version alone froze
     # installs on the first fetch of a release. Hash the JS file itself.
-    digest = ""
     panel_file = Path(__file__).parent / "www" / PANEL_JS
+    digest = ""
     if panel_file.is_file():
-        digest = hashlib.sha256(panel_file.read_bytes()).hexdigest()[:10]
+        data = await hass.async_add_executor_job(panel_file.read_bytes)
+        digest = hashlib.sha256(data).hexdigest()[:10]
     module_url = f"{PANEL_STATIC_URL}/{PANEL_JS}?v={version}-{digest}"
+    _LOGGER.info("Panel module URL cache key: %s", module_url.rsplit("=", 1)[-1])
 
     await panel_custom.async_register_panel(
         hass,
