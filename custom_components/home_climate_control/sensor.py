@@ -412,6 +412,9 @@ class RoomControlSensor(SensorEntity):
                     "influence": "none",
                     "trained_at": learner.trained_at,
                 }
-        self.async_write_ha_state()
+        try:
+            self.async_write_ha_state()
+        except Exception:  # noqa: BLE001 - a not-yet-added sensor must not break the tick
+            pass
 
 from .setback import MIN_CYCLES

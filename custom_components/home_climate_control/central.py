@@ -231,6 +231,9 @@ class CentralController:
         if self._unsub_loop is not None:
             _LOGGER.debug("Central controller already started — ignoring restart")
             return
+        # a stop→start on the same instance must re-arm the tick guard
+        # (the stop flag is a landmine otherwise — second audit C3)
+        self._stopping = False
         await self.backend.async_start()
         if self.schedule is not None:
             try:
@@ -1300,7 +1303,10 @@ class CentralController:
                     await z.trv_keeper_tick(now, self.hass)
                 except Exception:  # noqa: BLE001
                     _LOGGER.debug("trv keeper failed", exc_info=True)
-                await self._async_maybe_autocap(z, now)
+                try:
+                    await self._async_maybe_autocap(z, now)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("auto-cap failed", exc_info=True)
         elif getattr(z, "heater_control", None) == "smart" and healthy:
             # Smart rooms that are not valve-direct still need the
             # external-temperature feed. The keeper no-ops without a
@@ -1310,7 +1316,10 @@ class CentralController:
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("trv keeper failed", exc_info=True)
         elif valve is not None:
-            await self._async_maybe_autocap(z, now)
+            try:
+                await self._async_maybe_autocap(z, now)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("auto-cap failed", exc_info=True)
 
     async def _async_maybe_autocap(self, z, now) -> None:
         """Write the suggested opening-degree cap to an oversized
@@ -1587,11 +1596,16 @@ class CentralController:
                 "retest_min_version": "1.5.33",
             }
         nodes = getattr(self.backend, "diagnostics", None)
+        nodes_data: dict = {}
         if callable(nodes):
             try:
-                data["backend_nodes"] = nodes()
+                # ONE diagnostics call per status: the second data.update()
+                # below re-ran the whole backend poll for the same values
+                # (second audit C4)
+                nodes_data = nodes() or {}
             except Exception:  # noqa: BLE001
-                pass
+                nodes_data = {}
+        data["backend_nodes"] = nodes_data
         if self.autotune is not None:
             data["autotune"] = self.autotune.as_dict()
         if self.warnings is not None:
@@ -1652,7 +1666,7 @@ class CentralController:
             pull_c=self._condense_pull_c,
             active=self._condense_active,
         )
-        data.update(self.backend.diagnostics())
+        data.update(nodes_data)  # same call, merged (was: second full poll)
         data["boiler_connected"] = getattr(self.backend, "connected", True)
         # OT bus link is separate from MQTT board reachability.
         data["ot_valid"] = getattr(self.backend, "ot_valid", None)

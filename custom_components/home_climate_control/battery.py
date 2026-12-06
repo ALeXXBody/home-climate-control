@@ -39,8 +39,12 @@ def _pct(value: Any) -> int | None:
         return None
     if num != num or num < 0:  # NaN / negative
         return None
-    # Some integrations report 0..1 instead of 0..100.
-    if 0 < num <= 1:
+    # Some integrations report 0..1 instead of 0..100. Only a value
+    # STRICTLY below 1 is scaled: `<= 1` turned a genuine 1 % battery
+    # into 100 % and it could never warn (second audit). The ambiguity
+    # at exactly 1.0 (fraction-full vs 1 %) resolves to 1 % — warning
+    # too early beats never warning.
+    if 0 < num < 1:
         num *= 100
     if num > 100:
         return None

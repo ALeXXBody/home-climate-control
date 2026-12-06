@@ -336,7 +336,8 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                     "hvac_action": str(getattr(zone, "hvac_action", "off")),
                     "preset_mode": getattr(zone, "preset_mode", "none"),
                     "boost_until": getattr(zone, "_boost_cancel", None) is not None,
-                    # epoch ms when the boost ends (None while not boosting)
+                    # epoch SECONDS when the boost ends (None while not
+                    # boosting) — the panel multiplies by 1000 for ms math
                     "boost_until_ts": getattr(zone, "_boost_until_ts", None),
                     # Read the cached demand rather than recomputing it: calling
                     # demand_level() here would run wants_heat()/_update_preheat()
@@ -698,7 +699,7 @@ def _demo_forecast(
         ctrl = data.get("controller") if isinstance(data, dict) else None
         if ctrl is None:
             continue
-        val = getattr(ctrl, "outdoor_temperature", None)
+        val = getattr(ctrl, "outdoor_temp", None)
         if callable(val):
             try:
                 val = val()

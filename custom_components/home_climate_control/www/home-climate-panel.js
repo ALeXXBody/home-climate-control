@@ -239,6 +239,7 @@ class HomeClimatePanel extends HTMLElement {
       if (t.closest('[data-action="holiday-cancel"]')
           || (t.classList && t.classList.contains("modal-back") && this._holidayModal)) {
         this._holidayModal = false;
+        this._holUntilDraft = null;
         this._render();
         return;
       }
@@ -278,6 +279,7 @@ class HomeClimatePanel extends HTMLElement {
         const hours = Math.max(0.25, (until - Date.now()) / 3600000);
         const lead = this._holLead ?? 45;
         this._holidayModal = false;
+        this._holUntilDraft = null;
         this._hass.callWS({
           type: "home_climate_control/set_holiday",
           hours, preheat_lead_min: lead,
@@ -318,7 +320,7 @@ class HomeClimatePanel extends HTMLElement {
         if (t.dataset.manualRoom != null) {
           const temps = (this._status?.systems?.[0]?.options?.preset_temps) || {};
           const v = temps[t.dataset.presetChip];
-          if (Number.isFinite(v)) this._setZone(id, { temperature: v });
+          if (Number.isFinite(v)) this._setZone(id, { temperature: Math.max(5, Math.min(35, v)) });
           return;
         }
         this._setZone(id, { preset_mode: t.dataset.presetChip });
@@ -495,11 +497,17 @@ class HomeClimatePanel extends HTMLElement {
       const d = ev.target;
       if (d.tagName === "DETAILS" && d.classList.contains("e-fold")) {
         this._foldStates = this._foldStates || {};
-        this._foldStates[d.querySelector("summary")?.textContent.trim().slice(0, 40) || "fold"] = d.open;
+        const key = d.getAttribute("data-fold-key")
+          || d.querySelector("summary")?.textContent.trim().slice(0, 40) || "fold";
+        this._foldStates[key] = d.open;
       }
     }, true);
     root.addEventListener("input", (ev) => {
       const t = ev.target;
+      if (t.id === "hol-until") {
+        // holiday return-time draft: survives the live rooms swap
+        this._holUntilDraft = t.value || null;
+      }
       if (t.classList && t.classList.contains("z-bigtemp")) {
         // keep the styled mirror in sync while the user types
         const m = t.parentElement.querySelector(".zc-tgt-mirror");
@@ -537,7 +545,12 @@ class HomeClimatePanel extends HTMLElement {
         const v = parseFloat(t.value);
         // clamp to the backend's 5-35 range — out-of-range typed values
         // surfaced as a raw error banner instead of a friendly correction
-        if (id && Number.isFinite(v)) this._setZone(id, { temperature: Math.max(5, Math.min(35, v)) });
+        if (id && Number.isFinite(v)) {
+          // mark sent: the change event this Enter also fires must not
+          // send the same value twice (audit C3)
+          t.dataset.sentTemp = t.value;
+          this._setZone(id, { temperature: Math.max(5, Math.min(35, v)) });
+        }
       }
     });
     root.addEventListener("change", (ev) => {
@@ -547,6 +560,9 @@ class HomeClimatePanel extends HTMLElement {
         return;
       }
       if (t.classList && t.classList.contains("temp-input")) {
+        // Enter already sent this exact value — skip the duplicate
+        if (t.dataset.sentTemp === t.value) { delete t.dataset.sentTemp; return; }
+        delete t.dataset.sentTemp;
         // Typed + committed (blur/Enter) — send like the Set button.
         const id = t.getAttribute("data-entity");
         const v = parseFloat(t.value);
@@ -809,8 +825,9 @@ class HomeClimatePanel extends HTMLElement {
   _reapplyFolds(scope) {
     if (!this._foldStates) return;
     scope.querySelectorAll("details.e-fold").forEach((d) => {
-      const key = d.querySelector("summary")?.textContent.trim().slice(0, 40) || "fold";
-      if (key in this._foldStates && d.open !== this._foldStates[key])
+      const key = d.getAttribute("data-fold-key")
+        || d.querySelector("summary")?.textContent.trim().slice(0, 40) || "fold";
+      if (key in this._foldStates && this._foldStates[key] !== d.open)
         d.open = this._foldStates[key];
     });
   }
@@ -914,6 +931,7 @@ class HomeClimatePanel extends HTMLElement {
         const w = root.getElementById("hcc-zones-wrap");
         if (w && !this._focusBlocked(w)) {
           w.innerHTML = this._zonesHtml(sys);
+          this._reapplyFolds(w); // keep the user's open folds (insights) alive
           this._applyRoomFlash(root); // survive polls while animating
         }
         break;
@@ -956,24 +974,15 @@ class HomeClimatePanel extends HTMLElement {
           const setupKey = JSON.stringify(sys.setup);
           if (this._sysKeySetup !== setupKey) {
             this._sysKeySetup = setupKey;
-            setup.innerHTML = this._setupChecklistHtml(sys);
+            // replace the NODE, not its contents: the checklist emits a full
+            // card that CARRIES this id — innerHTML would nest card-in-card
+            // (and duplicate the id) on every setup change
+            setup.outerHTML = this._setupChecklistHtml(sys);
           }
         }
         this._reapplyFolds(w);
         this._curveTick_();
         this._wellbeingTick_();
-        break;
-      }
-      default: { // rooms — boiler strip + floor plan + room cards
-        const w = root.getElementById("hcc-live");
-        if (w && sys)
-          w.innerHTML =
-            this._boilerStripHtml(sys) + this._alertsRow(sys) +
-            `<details class="fp-details">
-              <summary>Floor plan</summary>
-              ${this._floorplanHtml(sys)}
-            </details>` +
-            `<div id="hcc-zones-wrap">${this._zonesHtml(sys)}</div>`;
         break;
       }
     }
@@ -982,18 +991,20 @@ class HomeClimatePanel extends HTMLElement {
   async _sendBoost(entityId, minutes) {
     if (!this._hass || !entityId) return;
     try {
-      this._status = (
-        await this._hass.callWS({
-          type: "home_climate_control/set_zone",
-          entity_id: entityId,
-          boost_minutes: minutes,
-        })
-      ).status;
+      const res = await this._hass.callWS({
+        type: "home_climate_control/set_zone",
+        entity_id: entityId,
+        boost_minutes: minutes,
+      });
+      // defensive: a response without a status payload must not blank the
+      // panel into the "Reconnecting…" card until the next poll
+      this._status = res.status || this._status;
       this._error = null;
     } catch (err) {
       this._error = HomeClimatePanel._errText(err);
     }
     this._render();
+    this._boostTick();
   }
 
   /** While any visible room is boosting, re-render each minute so the
@@ -1017,13 +1028,12 @@ class HomeClimatePanel extends HTMLElement {
   async _setZone(entityId, patch) {
     if (!this._hass || !entityId) return;
     try {
-      this._status = (
-        await this._hass.callWS({
-          type: "home_climate_control/set_zone",
-          entity_id: entityId,
-          ...patch,
-        })
-      ).status;
+      const res2 = await this._hass.callWS({
+        type: "home_climate_control/set_zone",
+        entity_id: entityId,
+        ...patch,
+      });
+      this._status = res2.status || this._status;
       this._error = null;
     } catch (err) {
       this._error = HomeClimatePanel._errText(err);
@@ -1035,12 +1045,47 @@ class HomeClimatePanel extends HTMLElement {
     return this._status?.systems || [];
   }
 
+  /** Unsaved Settings draft: every so-* input/select value plus the
+      in-progress gas-band rows. Captured before a render, restored after
+      — a re-render triggered by an unrelated action (toggle, train-now,
+      stats fetch) no longer wipes typed edits (audit A4). */
+  _soDraftCapture() {
+    if (!this.shadowRoot.getElementById("so-root") &&
+        !this.shadowRoot.querySelector(".so-root, [data-sopt-save]")) return null;
+    const vals = {};
+    this.shadowRoot.querySelectorAll("[id^='so-']").forEach((el) => {
+      if (el.id === "so-root") return;
+      if (el.type === "checkbox") vals[el.id] = el.checked;
+      else if (el.value != null) vals[el.id] = el.value;
+    });
+    const bandsEl = this.shadowRoot.getElementById("gas-bands");
+    return { vals, bands: bandsEl ? bandsEl.innerHTML : null };
+  }
+
+  _soDraftRestore(d) {
+    if (!d) return;
+    const root = this.shadowRoot;
+    for (const [id, v] of Object.entries(d.vals || {})) {
+      const el = root.getElementById(id);
+      if (!el) continue;
+      if (el.type === "checkbox") el.checked = Boolean(v);
+      else if (v != null) el.value = v;
+    }
+    if (d.bands != null) {
+      const bandsEl = root.getElementById("gas-bands");
+      if (bandsEl && !bandsEl.children.length) bandsEl.innerHTML = d.bands;
+    }
+  }
+
   _render() {
     const root = this.shadowRoot;
     const systems = this._systems();
     const sys = systems[0];
 
     const savedRoom = (this._addingRoom || this._editingZone) ? this._saveAddRoomForm() : null;
+    // unsaved Settings edits survive re-renders (audit A4): any unrelated
+    // action re-rendered the tab and silently wiped typed values
+    const soDraft = this._tab === "settings" ? this._soDraftCapture() : null;
     root.innerHTML = `
       <style>
         :host {
@@ -1080,15 +1125,6 @@ class HomeClimatePanel extends HTMLElement {
           max-width: 1440px;
           margin: 0 auto;
           min-height: 0;
-        }
-        .rail {
-          flex: 0 0 86px;
-          display: flex; flex-direction: column; align-items: center; gap: 8px;
-          padding: 16px 8px;
-          border-right: 1px solid rgba(255,255,255,.07);
-          background: rgba(255,255,255,.02);
-          position: sticky; top: 0; align-self: flex-start;
-          max-height: 100vh; box-sizing: border-box;
         }
         .rail-logo {
           width: 42px; height: 42px; border-radius: 13px; padding: 8px;
@@ -1441,7 +1477,7 @@ class HomeClimatePanel extends HTMLElement {
         .diag-item {
           display: flex; align-items: baseline; gap: 7px;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-          title: auto;
+          
         }
         .diag-item .nm {
           cursor: help; text-decoration: underline dotted #666;
@@ -1791,16 +1827,6 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc-info-rows {
           display: flex; flex-direction: column; gap: 2px;
         }
-        #hcc-zones-wrap .zc-spark {
-          margin-top: 4px; width: 100%;
-        }
-        #hcc-zones-wrap .zc-spark-empty {
-          font-size: 9px; color: var(--secondary-text-color, #999); opacity: .6;
-        }
-        #hcc-zones-wrap .zc-tot {
-          font-size: 9px; color: var(--secondary-text-color, #999);
-          display: inline-block; margin-top: 1px;
-        }
         #hcc-zones-wrap .zc-grow {
           font-size: 9px; color: var(--secondary-text-color, #999);
           line-height: 14px; white-space: nowrap;
@@ -1985,16 +2011,6 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc-info-rows {
           display: flex; flex-direction: column; gap: 2px;
-        }
-        #hcc-zones-wrap .zc-spark {
-          margin-top: 4px; width: 100%;
-        }
-        #hcc-zones-wrap .zc-spark-empty {
-          font-size: 9px; color: var(--secondary-text-color, #999); opacity: .6;
-        }
-        #hcc-zones-wrap .zc-tot {
-          font-size: 9px; color: var(--secondary-text-color, #999);
-          display: inline-block; margin-top: 1px;
         }
         #hcc-zones-wrap .zc-grow {
           font-size: 9px; color: var(--secondary-text-color, #999);
@@ -2858,6 +2874,7 @@ class HomeClimatePanel extends HTMLElement {
       </div>
     `;
     if (savedRoom) this._restoreAddRoomForm(savedRoom);
+    if (soDraft) this._soDraftRestore(soDraft);
     this._applyRoomFlash(root);
     this._populateBoilerCatalog();
     this._reapplyFolds(root); // a full render must not close open folds
@@ -2970,12 +2987,6 @@ class HomeClimatePanel extends HTMLElement {
     return `<button type="button" class="tab ${this._tab === id ? "active" : ""}" data-tab="${id}">${label}</button>`;
   }
 
-  _railBtn(id, label, icon) {
-    return `<button type="button" class="tab ${this._tab === id ? "active" : ""}" data-tab="${id}" title="${label}">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
-      <span>${label}</span></button>`;
-  }
 
   _body(sys, systems) {
       // no status AT ALL means the backend is unreachable (HA restarting,
@@ -3038,7 +3049,7 @@ class HomeClimatePanel extends HTMLElement {
       default: // rooms — the main view: boiler strip, floor plan, room cards
         this._maybeFetchRoomHistory();
         return `<div id="hcc-live"><div id="hcc-boiler-wrap">${this._boilerStripHtml(sys)}${this._alertsRow(sys)}</div>
-          <details class="fp-details">
+          <details class="fp-details e-fold" data-fold-key="floorplan">
             <summary>Floor plan</summary>
             ${this._floorplanHtml(sys)}
           </details>
@@ -3929,8 +3940,7 @@ class HomeClimatePanel extends HTMLElement {
         <span class="bl-name">${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}</span>
         <span class="bl-subrow">${state}<span class="bl-stat">${statsHtml}</span></span>
         <div class="tl-cap"><span class="t">The week ahead · outdoor forecast</span></div>
-        <div class="fcurve">${this._forecastCurveSvg(fc)}</div>
-        <div class="fhours">${this._forecastHours(fc)}</div>
+        <div class="fcurve">${this._forecastChartHtml(fc)}</div>
         <div class="fdays">${(fc.daily || []).slice(0, 8).map((d, i) => this._forecastDayHtml(d, i)).join("")}</div>
       </div>
     </div>`;
@@ -3968,9 +3978,27 @@ class HomeClimatePanel extends HTMLElement {
     return `rgb(${stops[stops.length - 1][1].join(",")})`;
   }
 
+  _forecastChartHtml(fc) {
+    // one source of truth for the curve AND its hour ticks: both walk the
+    // same filtered points, so labels sit exactly under the points they
+    // describe (audit B3: the old separate tick builder walked the raw
+    // hourly list — visually offset from the curve)
+    const pts = (fc.hourly || []).filter((h) => Number.isFinite(h.t));
+    const svg = this._forecastCurveSvg(fc);
+    const n = pts.length;
+    const step = n > 8 ? 2 : 1;
+    const spans = [];
+    for (let i = 0; i < n; i += step) {
+      const dt = pts[i]?.dt ? new Date(pts[i].dt) : null;
+      spans.push(`<span>${dt && !isNaN(dt) ? dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>`);
+    }
+    return `${svg}<div class="fhours">${spans.join("")}</div>`;
+  }
+
   _forecastCurveSvg(fc) {
     const temps = (fc.hourly || []).map((h) => h.t).filter((t) => Number.isFinite(t));
     if (temps.length < 2) return "";
+    const gid = `w${HomeClimatePanel._fcGid = (HomeClimatePanel._fcGid || 0) + 1}`;
     const W = 660, H = 44, PADT = 12, PADB = 8;
     const tMin = Math.min(...temps), tMax = Math.max(...temps);
     const span = Math.max(1, tMax - tMin);
@@ -3995,14 +4023,14 @@ class HomeClimatePanel extends HTMLElement {
       .join("");
     return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
       <defs>
-        <linearGradient id="wline" x1="0" y1="0" x2="1" y2="0">${grad}</linearGradient>
-        <linearGradient id="warea" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="${gid}-wline" x1="0" y1="0" x2="1" y2="0">${grad}</linearGradient>
+        <linearGradient id="${gid}-warea" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#ffb469" stop-opacity=".24"/>
           <stop offset="100%" stop-color="#ffb469" stop-opacity="0"/>
         </linearGradient>
       </defs>
-      <path d="${area}" fill="url(#warea)"/>
-      <path d="${d}" fill="none" stroke="url(#wline)" stroke-width="2" style="filter:drop-shadow(0 0 4px rgba(103,225,247,.35))"/>
+      <path d="${area}" fill="url(#${gid}-warea)"/>
+      <path d="${d}" fill="none" stroke="url(#${gid}-wline)" stroke-width="2" style="filter:drop-shadow(0 0 4px rgba(103,225,247,.35))"/>
       ${labels}
     </svg>`;
   }
@@ -4130,9 +4158,11 @@ class HomeClimatePanel extends HTMLElement {
         </div>`;
     }
     if (this._holidayModal) {
+      // a typed return time must survive the rooms live-update swap —
+      // keep it in a draft, reset only on cancel/confirm (audit A3)
       const dflt = new Date(Date.now() + 7 * 86400000);
       dflt.setMinutes(0, 0, 0);
-      const iso = new Date(dflt.getTime() - dflt.getTimezoneOffset() * 60000)
+      const iso = this._holUntilDraft || new Date(dflt.getTime() - dflt.getTimezoneOffset() * 60000)
         .toISOString().slice(0, 16);
       out += `
       <div class="modal-back" data-zone-action="holiday-close"><div class="modal-card">
@@ -4247,19 +4277,6 @@ class HomeClimatePanel extends HTMLElement {
 
   _scheduleFormHtml(z) {
     const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-    const rows = this._scheduleDraft.map((s, i) => `
-      <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid var(--divider-color,#2a2a2a);padding-top:6px">
-        <div style="display:flex;gap:2px">
-          ${DAYS.map((d, di) => `
-            <button type="button" class="ghost ${s.days.includes(di) ? "a" : ""}" data-zone-action="sched-day" data-idx="${i}" data-day="${di}"
-              title="Toggle ${d}" style="min-width:26px;padding:2px 0;font-size:.72rem">${d}</button>`).join("")}
-        </div>
-        <input type="time" id="sched-start-${i}" value="${this._esc(s.start)}" style="width:88px">
-        <span class="sub">→</span>
-        <input type="time" id="sched-end-${i}" value="${this._esc(s.end)}" style="width:88px">
-        <input type="number" id="sched-temp-${i}" step="0.5" min="5" max="30" value="${s.temp}" style="width:64px"> °C
-        <button type="button" class="ghost" data-zone-action="sched-del" data-idx="${i}" title="Remove this window">✕</button>
-      </div>`).join("");
     const wrows = this._scheduleDraft.map((s, i) => `
       <div class="wintile">
         <span class="days">
@@ -4561,7 +4578,6 @@ class HomeClimatePanel extends HTMLElement {
     const curTarget = (isEdit && z.target_temperature != null)
       ? z.target_temperature : 20;
     const action = isEdit ? "save-edit" : "create";
-    const showCtl = !isEdit || true; // visibility is decided by _adaptRoomForm
     return `
       <input type="hidden" id="${prefix}-form-room" value="${isEdit ? this._esc(z.name || "") : "new"}">
       <div class="mhead"><div class="mchip">${isEdit ? "✎" : "🏠"}</div>
@@ -4639,29 +4655,12 @@ class HomeClimatePanel extends HTMLElement {
 
       <div class="act"><button type="button" class="ghost" data-zone-action="${isEdit ? "cancel-edit" : "cancel-add"}">Cancel</button>
         <button type="button" class="a" data-zone-action="${action}" ${isEdit ? `data-zone-name="${this._esc(z.name || "")}"` : ""}>${isEdit ? "Save changes" : "Create room"}</button></div>
-      ${showCtl ? "" : ""}`;
+      `;
   }
 
   /* Chip icons: a knob for the TRV head, a thermometer for the room sensor. */
   static BATT_ICONS = { trv: "🔘", temp: "🌡" };
 
-  /** Minimal battery chips: one per room device that reports a level. */
-  _batteryChips(z) {
-    const list = Array.isArray(z?.batteries) ? z.batteries : [];
-    return list
-      .map((b) => {
-        const icon = HomeClimatePanel.BATT_ICONS[b.kind === "trv" ? "trv" : "temp"];
-        const name = this._esc(b.name || b.entity || "device");
-        const lvl = b.level == null ? "?" : b.level;
-        return ` <span class="batt${b.low ? " low" : ""}" title="${name} — battery ${lvl}%">${icon} ${lvl}%</span>`;
-      })
-      .join("");
-  }
-
-  /* Card icon: the room's actual TRV photo (Z2M model image), the manual
-     valve photo, or a vector — per heat-control type. Photo misses fall
-     back through hccZcIconError (window scope, reachable by inline
-     onerror from inside the shadow root). */
   static ZAP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" style="width:100%;height:100%"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></svg>';
   static FLOOR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="width:100%;height:100%"><path d="M3 19.5h18"/><path d="M3 11.5c3-2.2 6 2.2 9 0s6 2.2 9 0" transform="translate(0,-4)"/><path d="M3 15.5c3-2.2 6 2.2 9 0s6 2.2 9 0" transform="translate(0,-4)"/></svg>';
 
@@ -4719,21 +4718,23 @@ class HomeClimatePanel extends HTMLElement {
   _devStateText(d) {
     const s = d.state;
     if (s === "unavailable" || s === "unknown") return null;
+    // every returned string lands in innerHTML — escape at the source:
+    // a state string is integration-provided text, never trusted markup
     if (d.kind === "temperature" || d.kind === "humidity") {
       const v = parseFloat(s);
-      if (!Number.isFinite(v)) return s;
+      if (!Number.isFinite(v)) return this._esc(s);
       return d.kind === "humidity" ? `${Math.round(v)} %` : `${this._fmt(v)} °C`;
     }
     if (d.kind === "trv") {
       const bits = [];
       if (s === "heat") bits.push("heating");
       else if (s === "off") bits.push("off");
-      else bits.push(s);
+      else bits.push(this._esc(s));
       if (d.temperature != null && Number.isFinite(Number(d.temperature)))
         bits.push(`${this._fmt(Number(d.temperature))} °C`);
       return bits.join(" · ");
     }
-    return s; // window: closed / open
+    return this._esc(s); // window: closed / open
   }
 
   _devWarnHtml(z, zkey) {
@@ -4746,7 +4747,7 @@ class HomeClimatePanel extends HTMLElement {
     const rows = [];
     const row = (name, val, ok) =>
       rows.push(
-        `<div class="d"><span>${name}</span><span class="${ok ? "ok" : "bad"}">${val}</span></div>`
+        `<div class="d"><span>${name}</span><span class="${ok ? "ok" : "bad"}">${this._esc(val)}</span></div>`
       );
     for (const d of z.linked_devices || []) {
       const txt = this._devStateText(d);
@@ -4860,7 +4861,7 @@ class HomeClimatePanel extends HTMLElement {
                       </div>
                     </div>
                     <div class="zc-stack">
-                      <details class="z-insights zc-ins">
+                      <details class="z-insights zc-ins e-fold">
                         <summary class="ghost" title="Per-room learning state"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style="margin-right:5px;flex:0 0 auto"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-5h2v2h-2v-2zm0-8h2v6h-2V7z"/></svg>Insights</summary>
                         <div class="z-ins-panel">
                           ${!manual && rate ? `warms ${rate} °C/h · ` : ""}
@@ -4971,7 +4972,7 @@ class HomeClimatePanel extends HTMLElement {
                 ${fPills.length ? `<div class="zc2-pills">${fPills.join("")}</div>` : ""}
                 <div class="zc2-foot">
                   ${!manual ? `${this._presetChipsHtml(z, manual)}
-                  <select data-zone-mode hidden data-entity="${this._esc(z.entity_id || "")}"></select>` : ""}
+` : ""}
                   <span class="spacer"></span>
                   ${!manual ? `<div class="zc2-boostrow">
                     ${boostLeft != null
@@ -4997,7 +4998,9 @@ class HomeClimatePanel extends HTMLElement {
                   </div>` : ""}
                   <div class="zc2-headacts">
                     ${insightDetails
-                      ? insightDetails[0].replace(/<summary[\s\S]*?<\/summary>/,
+                      ? insightDetails[0]
+                          .replace("<details", `<details data-fold-key="insights-${this._esc(zkey)}"`)
+                          .replace(/<summary[\s\S]*?<\/summary>/,
                           `<summary class="zc2-icobtn" title="Per-room learning state">${(insightDetails[0].match(/<svg[\s\S]*?<\/svg>/) || ["ⓘ"])[0]}</summary>`)
                       : ""}
                     <button type="button" class="zc2-icobtn" data-zone-action="edit"
@@ -5075,8 +5078,9 @@ class HomeClimatePanel extends HTMLElement {
     let covered = 0;
     for (let h = 0; h < 24; h++) {
       for (const b of bands || []) {
-        const f = Number(b.from_hour), t = Number(b.to_hour);
-        if (!Number.isFinite(f) || !Number.isFinite(t)) continue;
+        const f = Number(b.from_hour), t0 = Number(b.to_hour);
+        if (!Number.isFinite(f) || !Number.isFinite(t0)) continue;
+        const t = t0 === 0 ? 24 : t0; // "22 → 0" means midnight (second audit)
         const inBand = f <= t
           ? (h >= Math.floor(f) && h < Math.ceil(t))
           : (h >= Math.floor(f) || h < Math.ceil(t));
@@ -5323,7 +5327,7 @@ class HomeClimatePanel extends HTMLElement {
         <h3>Connection-loss failsafe</h3>
         <p class="q">If WiFi/MQTT stays down past the grace period, the device keeps the house warm by itself.</p>
         <div class="row"><div class="seg"><button type="button" data-fs-gate="1">Armed</button><button type="button" class="a" data-fs-gate="0">Off</button></div>
-          <span class="now">state <b>OFF</b></span></div>
+          <span class="now">state <b>${this._esc(String(sys?.boiler?.failsafe || "OFF").toUpperCase())}</b></span></div>
         <input type="checkbox" id="hcc-fs-en" style="display:none">
         <div class="flds">
           <span class="mini"><i>Failsafe flow °C</i><input type="number" id="hcc-fs-flow" min="20" max="90" step="1" value="40"></span>
@@ -6106,15 +6110,6 @@ class HomeClimatePanel extends HTMLElement {
     await this._refresh();
   }
 
-  async _pullNow() {
-    try {
-      await this._hass.callWS({ type: "home_climate_control/board_check_update" });
-      this._flashNotice("Board asked to check for firmware now.");
-    } catch (err) {
-      this._showError(HomeClimatePanel._errText(err));
-    }
-    await this._refresh();
-  }
 
   async _rebootDevice(nodeId) {
     if (!confirm(`Reboot ${nodeId}?`)) return;
@@ -6404,7 +6399,9 @@ class HomeClimatePanel extends HTMLElement {
       this._status = res.status || this._status;
       this._error = null;
       this._soptMsg = "Saved ✓";
-      this._occDraft = null; // committed — future renders bind to saved values
+      if (Object.keys(patch).some((k) => k.startsWith("occupancy"))) {
+        this._occDraft = null; // committed — future renders bind to saved values
+      }
     } catch (err) {
       this._error = HomeClimatePanel._errText(err);
       this._soptMsg = null;
@@ -6573,13 +6570,6 @@ class HomeClimatePanel extends HTMLElement {
 
   /* Locale-tolerant decimal: accepts "1.336" and "1,336" (common EU
      keyboards). null when nothing usable — callers decide omit vs send. */
-  _decOrNull(raw) {
-    if (raw == null) return null;
-    const str = String(raw).trim().replace(",", ".");
-    if (str === "") return null;
-    const v = parseFloat(str);
-    return isFinite(v) ? v : null;
-  }
 
   _esc(s) {
     return String(s ?? "")

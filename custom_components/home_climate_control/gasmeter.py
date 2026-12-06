@@ -310,6 +310,9 @@ class GasMeter:
                 price = float(band["price"])
             except (KeyError, TypeError, ValueError):
                 continue
+            # "22 → 0" means midnight: to_hour 0 must count as the full
+            # 24th hour, or the band silently never matches (second audit)
+            th = 24.0 if th == 0 else th
             if fh <= th:
                 if fh <= hour < th:
                     return price

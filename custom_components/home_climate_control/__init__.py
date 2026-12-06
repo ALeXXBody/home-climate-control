@@ -110,6 +110,7 @@ def _validate_restored_zones(zones):
     """Drop anything the WS validation would never accept from a live save."""
     from .const import (
         CONF_ZONE_NAME, CONF_ZONE_HEAT_CONTROL, CONF_ZONE_TRV_CLIMATES,
+        CONF_ZONE_WINDOW_SENSORS,
     )
 
     def _entity_ok(v):
@@ -131,6 +132,14 @@ def _validate_restored_zones(zones):
         trvs = z.get(CONF_ZONE_TRV_CLIMATES) or []
         clean[CONF_ZONE_TRV_CLIMATES] = [
             t for t in trvs if isinstance(t, str) and t.startswith("climate.")
+        ]
+        # window sensors ride along: the restore path silently dropped
+        # them (not in _SANITIZE_KEYS, no explicit copy) — a recovered
+        # house came back window-blind (second audit #5)
+        wins = z.get(CONF_ZONE_WINDOW_SENSORS) or []
+        clean[CONF_ZONE_WINDOW_SENSORS] = [
+            w for w in wins
+            if isinstance(w, str) and w.startswith("binary_sensor.")
         ]
         for key, types in _SANITIZE_KEYS.items():
             if key not in z or key == CONF_ZONE_NAME:

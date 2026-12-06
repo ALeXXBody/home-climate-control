@@ -651,10 +651,20 @@ class HomeClimateControlOptionsFlow(config_entries.OptionsFlow):
                 ):
                     if key not in user_input or not user_input.get(key):
                         options.pop(key, None)
-                result = self.async_create_entry(title="", data=options)
+                # Apply + reload BEFORE handing the result to the config
+                # manager: the manager writes options only after the flow
+                # returns, so a reload AFTER create_entry reloaded with the
+                # OLD options — every setting changed through the HA options
+                # UI stayed inert until the next restart (second audit F1).
+                # Pre-updating makes the manager's own update_entry a no-op
+                # (equal options) and the reload reads the NEW options.
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry, options=options
+                )
                 await self.hass.config_entries.async_reload(
                     self.config_entry.entry_id
                 )
+                result = self.async_create_entry(title="", data=options)
                 return result
         return self.async_show_form(
             step_id="init",

@@ -81,23 +81,24 @@ def test_boost_revert_restores_target_for_schedule_sourced_room():
 
 def test_boost_reload_restores_expiry_and_snapshot():
     """Audit HIGH: a reload during a boost pinned the room at the boost
-    setpoint forever — the revert timer died and nothing re-armed it."""
+    setpoint forever — the revert timer died and nothing re-armed it.
+    The test now goes through the REAL production path: async_boost_start
+    persists by itself (second audit Z2)."""
     z = _zone()
     z._preset = "none"
     z._preset_source = "schedule"
     z._target_temp = 16.0
-    asyncio.run(z.async_boost_start(30))
     saved = {}
 
     async def _capture(payload):
         saved.update(payload)
 
     z._mode_store.async_save = _capture
-    asyncio.run(z._persist_mode_state())
-    payload = saved["boost"] if "boost" in saved else saved
-    until_ts = payload["until_ts"]
-    prev = payload["prev"]
-    was_user = payload["was_user"]
+    asyncio.run(z.async_boost_start(30))   # the start must persist …
+    assert "boost" in saved, "async_boost_start must persist the mode state"
+    until_ts = saved["boost"]["until_ts"]
+    prev = saved["boost"]["prev"]
+    was_user = saved["boost"]["was_user"]
 
     # simulate the reload: a fresh zone with the same store payload
     z2 = _zone()
@@ -128,7 +129,10 @@ def test_boost_reload_restores_expiry_and_snapshot():
 
 
 def test_holiday_reload_expired_ends_and_restores():
-    """A holiday that expires while the system is down ends on restore."""
+    """A holiday that expires while the system is down ends on restore —
+    through the REAL restore path, no hand-staged entity state (the old
+    version of this test set _preset_source by hand and masked the guard
+    bug: second audit Z1)."""
     z = _zone()
     z._preset = "none"
     z._preset_source = "schedule"
@@ -143,11 +147,8 @@ def test_holiday_reload_expired_ends_and_restores():
     asyncio.run(z._persist_mode_state())
     hol = saved["holiday"]
 
-    z2 = _zone()
-    z2._preset = "away"
-    z2._preset_source = "holiday"
-    z2._target_temp = 16.0
-    z2._mode_store.async_load = AsyncMock(return_value={
+    z2 = _zone()   # constructor state: source "schedule", until_ts None —
+    z2._mode_store.async_load = AsyncMock(return_value={   # exactly post-reload
         "holiday": {
             "until_ts": time.time() - 10,  # expired while away
             "prev": hol["prev"],
@@ -157,3 +158,31 @@ def test_holiday_reload_expired_ends_and_restores():
     assert z2.holiday_until_ts is None
     assert z2._target_temp == pytest.approx(20.7)
     assert z2._preset_source == "schedule"
+
+
+def test_reboost_keeps_original_snapshot():
+    """Second audit Z3: boosting while already boosting must keep the
+    ORIGINAL snapshot — snapshotting the boost itself reverts into the
+    boost and pins the room forever."""
+    z = _zone()
+    z._preset = "none"
+    z._preset_source = "schedule"
+    z._target_temp = 16.0
+    asyncio.run(z.async_boost_start(30))     # snapshot = (none, 16.0)
+    asyncio.run(z.async_boost_start(30))     # re-boost: must NOT re-snapshot
+    assert z._boost_prev == ("none", 16.0)
+    asyncio.run(z._boost_revert())
+    assert z._target_temp == pytest.approx(16.0)
+
+
+def test_holiday_extension_keeps_original_snapshot():
+    """Second audit Z3: extending a holiday keeps the original snapshot."""
+    z = _zone()
+    z._preset = "none"
+    z._preset_source = "schedule"
+    z._target_temp = 20.7
+    asyncio.run(z.async_holiday_start(time.time() + 3600))
+    asyncio.run(z.async_holiday_start(time.time() + 7200))  # extension
+    assert z._holiday_prev == ("none", 20.7)
+    asyncio.run(z.async_holiday_end())
+    assert z._target_temp == pytest.approx(20.7)

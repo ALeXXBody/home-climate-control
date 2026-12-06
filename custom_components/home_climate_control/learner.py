@@ -264,7 +264,18 @@ class RoomLearner:
             handle = getattr(self, attr, None)
             if handle is not None:
                 try:
-                    (handle.cancel)()
+                    # HA 2026.11: async_call_later returns the cancel
+                    # FUNCTION, async_track_time_interval returns a handle
+                    # whose async_cancel is the callable — the old
+                    # handle.cancel() raised AttributeError on both shapes
+                    # and the except swallowed it, leaking one immortal
+                    # watch per reload (second audit #6)
+                    if callable(handle):
+                        handle()
+                    elif hasattr(handle, "async_cancel"):
+                        handle.async_cancel()
+                    elif hasattr(handle, "cancel"):
+                        handle.cancel()
                 except Exception:  # noqa: BLE001
                     pass
                 setattr(self, attr, None)
