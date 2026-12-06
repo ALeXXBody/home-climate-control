@@ -3924,7 +3924,7 @@ class HomeClimatePanel extends HTMLElement {
         <div style="display:flex;justify-content:flex-end;margin:2px 0 10px;gap:10px">
           <button type="button" class="ghost" data-action="holiday-open"
             style="display:inline-flex;align-items:center;gap:7px">${suitcase}Holiday</button>
-          <button type="button" class="e-primary" data-zone-action="add">+ Add room</button>
+          <button type="button" class="ghost" data-zone-action="add">+ Add room</button>
         </div>`;
     }
     if (this._holidayModal) {
