@@ -2294,6 +2294,17 @@ class HomeClimatePanel extends HTMLElement {
           display: block; font-size: .68rem; color: #6b7784; margin-top: 3px;
         }
         .e-tile-s .e-cost, .e-cost { color: #67e1f7; }
+        .e-badge{display:inline-flex;align-items:center;gap:7px;font-size:.55rem;letter-spacing:.16em;
+          text-transform:uppercase;border-radius:999px;padding:2px 10px;border:1px solid rgba(255,255,255,.1);
+          color:#9aa7b5;background:rgba(255,255,255,.05);align-self:flex-start}
+        .e-badge.down{color:#3ecf8e;border-color:rgba(62,207,142,.35);background:rgba(62,207,142,.08)}
+        .e-badge.up{color:#ffb469;border-color:rgba(255,157,60,.35);background:rgba(255,157,60,.08)}
+        .e-badge .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px 2px currentColor}
+        .e-trow{display:flex;gap:26px;flex-wrap:wrap;padding:6px 0 2px}
+        .e-trow .e-hstat{display:flex;flex-direction:column;gap:2px}
+        .e-t-sub{font-size:.72rem;color:#6b7784;line-height:1.5;margin:10px 0 0}
+        .e-t-honest{font-size:.72rem;color:#5a6570;line-height:1.45;margin:8px 0 0;
+          border-top:1px solid rgba(255,255,255,.05);padding-top:8px}
         .e-hero {
           position: relative; padding: 0 !important; overflow: hidden;
           min-height: 250px;
