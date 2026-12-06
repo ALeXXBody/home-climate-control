@@ -70,6 +70,9 @@ class CurveAutoTuner:
         self.coeff_max = coeff_max
         self.coeff = float(initial_coeff)
         self.adjustments = 0
+        # the learner's story: every coefficient move recorded so the panel
+        # can draw the curve over time (bounded — the oldest entries drop)
+        self.history: list[dict[str, Any]] = []
         self.last_action = "listening"
         self.mean_error: float | None = None
 
@@ -99,8 +102,18 @@ class CurveAutoTuner:
             _LOGGER.info("Auto-tune restored curve coefficient %.3f", self.coeff)
         try:
             self.adjustments = int(data.get("adjustments", 0) or 0)
+            self.history = list(data.get("history", []) or [])[-200:]
         except (TypeError, ValueError):
             self.adjustments = 0
+
+    def _record(self, action: str) -> None:
+        self.history.append({
+            "ts": round(time.time(), 1),
+            "coeff": round(self.coeff, 3),
+            "err": round(self._ema, 3) if self._ema is not None else None,
+            "action": action,
+        })
+        del self.history[:-200]
 
     def _persist(self) -> None:
         if self._store is None:
@@ -108,9 +121,11 @@ class CurveAutoTuner:
 
         async def _save() -> None:
             try:
-                await self._store.async_save(
-                    {"coeff": self.coeff, "adjustments": self.adjustments}
-                )
+                await self._store.async_save({
+                    "coeff": self.coeff,
+                    "adjustments": self.adjustments,
+                    "history": self.history[-200:],
+                })
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("autotune persist failed", exc_info=True)
 
@@ -192,6 +207,7 @@ class CurveAutoTuner:
         self._relax_next_mono = now + RELAX_EVERY_S
         self.coeff = round(target, 3)
         self.adjustments += 1
+        self._record(self.last_action or "relaxed at limit")
         self._cooldown_until_mono = now + COOLDOWN_AFTER_MOVE_S
         self._relax_since_mono = None
         _LOGGER.info("Curve auto-tune relaxing at limit: %s", self.last_action)
@@ -248,6 +264,7 @@ class CurveAutoTuner:
 
         self.coeff = suggestion
         self.adjustments += 1
+        self._record(self.last_action or "")
         self._cooldown_until_mono = now + COOLDOWN_AFTER_MOVE_S
         self.last_action = (
             f"{'raised' if direction > 0 else 'lowered'} to "
@@ -267,5 +284,6 @@ class CurveAutoTuner:
                 round(self.mean_error, 3) if self.mean_error is not None else None
             ),
             "adjustments": self.adjustments,
+            "history": self.history[-100:],
             "last_action": self.last_action,
         }

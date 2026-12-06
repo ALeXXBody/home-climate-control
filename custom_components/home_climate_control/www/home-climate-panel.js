@@ -5128,6 +5128,35 @@ class HomeClimatePanel extends HTMLElement {
 
   /** Read-only interpretation of what the curve auto-tuner has learned —
       advice, never control: the tuner itself still owns any change. */
+  /** The learner's story: every coefficient move the tuner made, drawn
+      as a curve over time with the log of what it changed and why. */
+  _learnerStoryHtml(sys) {
+    const at = sys.autotune;
+    const hist = (at && at.history) || [];
+    if (hist.length < 2) {
+      return `<p class="sub" style="margin-top:6px">The story begins with the first adjustment — ${at?.adjustments ?? 0} so far.</p>`;
+    }
+    const pts = hist.map((h) => ({
+      day: new Date((h.ts || 0) * 1000).toLocaleDateString([], { month: "short", day: "numeric" }),
+      coeff: h.coeff,
+    }));
+    const chart = this._glowSeries(pts, "coeff", "#3ecf8e", {
+      title: "Coefficient · every move the tuner made", unit: "", days: 100, h: 110,
+    });
+    const log = hist.slice(-12).reverse().map((h) => {
+      const when = new Date((h.ts || 0) * 1000).toLocaleString([], {
+        month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      return `<div class="diag-item"><span class="nm">${this._esc(when)}</span>
+        <span>${this._esc(h.action || "")}</span></div>`;
+    }).join("");
+    return `
+      ${chart}
+      <details class="e-fold" style="margin-top:8px">
+        <summary>Every move — the log</summary>
+        <div class="diag-list">${log}</div>
+      </details>`;
+  }
+
   _curveAdviceHtml(sys) {
     const at = sys.autotune;
     if (!at) {
@@ -5446,7 +5475,8 @@ class HomeClimatePanel extends HTMLElement {
           </div>
           <div class="card gauge"><div class="gcap"><span>Curve coefficient</span></div>
           <div class="metric">${this._fmt(sys.curve_coeff)}</div>
-          ${this._curveAdviceHtml(sys)}</div>
+          ${this._curveAdviceHtml(sys)}
+          ${this._learnerStoryHtml(sys)}</div>
           <div class="card gauge"><div class="gcap"><span>Flow limits</span><b>${this._fmt(sys.min_flow)} / ${this._fmt(sys.max_flow)} °C</b></div>${(sys.tset_cap ?? sys.boiler?.tset_cap) != null ? `<p class="sub">Boiler maximum: ${this._fmt(sys.tset_cap ?? sys.boiler.tset_cap)} °C</p>` : ""}</div>
           ${sys.cycle_guard ? `<div class="card gauge"><div class="gcap"><span>Burner cycles</span><b>${sys.cycle_guard.starts_1h}/h</b></div><p class="sub">${this._esc(sys.cycle_guard.last_reason || sys.cycle_guard.state)} · patience ×${this._esc(sys.cycle_guard.multiplier)}</p></div>` : ""}
           ${sys.gas ? `<div class="card gauge"><div class="gcap"><span>Gas estimate</span><b>${this._esc(sys.gas.today_kwh)} kWh today</b></div><p class="sub">${this._esc(sys.gas.mode)} · ${this._esc(sys.gas.rated_power_kw)} kW nameplate${sys.gas.last_rate_kw != null ? ` · now ${this._esc(sys.gas.last_rate_kw)} kW` : ""}${sys.gas.today_cost != null ? ` · ~${this._esc(sys.gas.today_cost)} today` : ""}</p></div>` : ""}
