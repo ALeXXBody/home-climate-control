@@ -14,7 +14,7 @@ and where it stands. Statuses: `planned → mocked → building → shipped`.
 | 6 | Boiler wellbeing panel — flame-on histogram, modulation, short-cycle detection + advice | backend + panel | planned | cycleguard + datalogger already produce the signals |
 | 7 | Proactive warnings — window open, battery low, sensor offline, learning stalled → HA notifications | backend + panel | planned | companion-app push; toggle in Settings |
 | 8 | The learner's story — coefficient-over-time chart + adjustment log | backend + panel | planned | makes auto-tune trustworthy |
-| 9 | Data export — CSV of statistics / training tables | panel | planned | straight from the stats store |
+| 9 | Data export — CSV of daily statistics rows | panel | **shipped** | verified: 32-row CSV downloaded from the bench |
 | 10 | Assist intents — "set the living room to 22" | config | planned | entity traits / intents configuration |
 | — | Sonoff TRV + external temperature sensor | backend | owner-driven | the owner defines the mechanism; builds on the existing external-sensor plumbing |
 

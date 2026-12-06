@@ -253,6 +253,27 @@ class HomeClimatePanel extends HTMLElement {
         this._setZone(id, { preset_mode: t.dataset.presetChip });
         return;
       }
+      if (t.closest('[data-action="stats-export"]')) {
+        const d = this._statsData;
+        const rows = (d && d.rows) || [];
+        if (!rows.length) { this._flashNotice("No statistics yet — nothing to export."); return; }
+        const cols = ["day", "gas_kwh", "cost", "out_avg", "out_min", "out_max",
+          "kwh_per_dd", "heat_degmin", "burner_h", "flow_avg"];
+        const head = cols.join(",") + "\n";
+        const body = rows.map((r) => cols.map((c) =>
+          r[c] == null ? "" : String(r[c]).includes(",") ? `"${r[c]}"` : r[c]).join(",")).join("\n");
+        const blob = new Blob([head + body + "\n"], { type: "text/csv" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `home-climate-daily-${rows[rows.length - 1]?.day || "data"}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        this._flashNotice(`CSV exported — ${rows.length} daily rows.`);
+        return;
+      }
       if (t.closest('[data-action="stats-reset"]')) {
         if (!confirm("Reset all statistics?\nClears every day bucket and zeroes the gas meter totals.")) return;
         this._resetStats();
@@ -2983,8 +3004,12 @@ class HomeClimatePanel extends HTMLElement {
       <div class="e-page">
         <div class="row" style="margin:0 0 10px">
           <div class="floor-head" style="margin:0">Energy</div>
-          <span style="margin-left:auto" title="Persisted locally (survives HA restarts and integration updates). Reset clears all history and zeroes the gas meter.">
-            <button type="button" class="ghost" data-action="stats-reset">Reset</button>
+          <span style="margin-left:auto;display:flex;gap:8px">
+            <button type="button" class="ghost" data-action="stats-export"
+              title="Download every daily row as a CSV file">Export CSV</button>
+            <span title="Persisted locally (survives HA restarts and integration updates). Reset clears all history and zeroes the gas meter.">
+              <button type="button" class="ghost" data-action="stats-reset">Reset</button>
+            </span>
           </span>
         </div>
         <div class="e-hero e-card ${gasChartBig ? "" : "nochart"}">
