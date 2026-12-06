@@ -51,6 +51,12 @@ class HomeClimatePanel extends HTMLElement {
       return;
     }
     // push: a watched entity changed in the hass stream → instant refresh
+    // a reconnect re-fires set hass — retry a pending connection-lost
+    // state right away instead of waiting for the retry timer
+    if (this._error && this._error.startsWith("Connection lost")) {
+      this._handleConnLost();
+      return;
+    }
     if (this._status && this._pushCheck(hass)) {
       if (this._pushTimer) clearTimeout(this._pushTimer);
       this._pushTimer = setTimeout(() => {
@@ -58,6 +64,34 @@ class HomeClimatePanel extends HTMLElement {
         this._refresh();
       }, 300);
     }
+  }
+
+  /** HA's websocket rejects in-flight commands with code 3 when the
+     socket to Home Assistant dropped (HA restart, network blip, sleeping
+     tab). The rejection arrives as the raw result wrapper, too —
+     {"type":"result","success":false,"error":{"code":3,...}}. */
+  static _isConnLost(err) {
+    const e = err && err.error ? err.error : err;
+    if (!e) return false;
+    return e.code === 3 ||
+      /connection lost/i.test(String(e.message || ""));
+  }
+
+  /** Connection-lost is transient: HA reconnects on its own — surface a
+      friendly state, keep the last good data on screen, and retry. */
+  _setError(err) {
+    if (HomeClimatePanel._isConnLost(err)) {
+      this._error = "Connection lost — reconnecting…";
+      this._showError(this._error);
+      if (!this._reconnTimer) {
+        this._reconnTimer = setTimeout(() => {
+          this._reconnTimer = null;
+          this._refresh();
+        }, 2000);
+      }
+      return;
+    }
+    this._setError(err);
   }
 
   /** Normalise anything a websocket rejection can throw into a string —
@@ -642,6 +676,10 @@ class HomeClimatePanel extends HTMLElement {
       clearTimeout(this._noticeTimer);
       this._noticeTimer = null;
     }
+    if (this._reconnTimer) {
+      clearTimeout(this._reconnTimer);
+      this._reconnTimer = null;
+    }
   }
 
   connectedCallback() {
@@ -781,7 +819,7 @@ class HomeClimatePanel extends HTMLElement {
       this._flashNotice("Settings sent — board is saving and will reboot.");
       this._bsDraft = null;
     } catch (err) {
-      this._showError(HomeClimatePanel._errText(err));
+      this._setError(err);
     }
     setTimeout(() => this._refresh(), 4000);
   }
@@ -800,12 +838,16 @@ class HomeClimatePanel extends HTMLElement {
         type: "home_climate_control/get_status",
       });
       this._error = null;
+      if (this._reconnTimer) {
+        clearTimeout(this._reconnTimer);
+        this._reconnTimer = null;
+      }
       await this._ensureForecast();
       // evaluate the stale-code badge on every refresh, including the
       // first-load path that returns before _applyStatus (audit M4)
       this._computeVersionStale();
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     const wasLoading = this._loading;
     this._loading = false;
@@ -1001,7 +1043,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = res.status || this._status;
       this._error = null;
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     this._render();
     this._boostTick();
@@ -1036,7 +1078,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = res2.status || this._status;
       this._error = null;
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     this._render();
   }
@@ -3073,7 +3115,7 @@ class HomeClimatePanel extends HTMLElement {
         .catch(() => {});
       this._error = null;
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     this._statsLoading = false;
     this._render();
@@ -3091,7 +3133,7 @@ class HomeClimatePanel extends HTMLElement {
       this._fetchStats();
       this._render();
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
       this._render();
     }
   }
@@ -3110,7 +3152,7 @@ class HomeClimatePanel extends HTMLElement {
         .catch(() => {});
       this._error = null;
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     this._render();
   }
@@ -4409,7 +4451,7 @@ class HomeClimatePanel extends HTMLElement {
       this._scheduleDraft = [];
       this._flashNotice(`Schedule saved for ${zone}.`);
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     await this._refresh();
     this._render();
@@ -5121,7 +5163,7 @@ class HomeClimatePanel extends HTMLElement {
         ${inp("hcc-bs-user", "MQTT user", "mqtt_user")}
         ${inp("hcc-bs-pass", "MQTT password", "mqtt_pass", "password", "(unchanged)")}
         ${inp("hcc-bs-ota", "OTA password", "ota_password", "password", cfg.ota_password_set ? "(set — type to replace)" : "(none)")}
-        <div class="row"><label>MQTT prefix</label><input id="hcc-bs-prefix" data-bs-field="mqtt_prefix" type="text" value="${this._esc(val("mqtt_prefix", "hcs"))}"></div>
+
         <p class="sub">Secrets are write-only. Saving reboots the board.
           ${cfg.ota_password_set ? " · OTA password: set" : ""}${cfg.mqtt_user_set ? " · MQTT user: set" : ""}
           ${dev.cfg_ts ? ` · synced ${this._ago(dev.cfg_ts)}` : " · pre-1.2.0 firmware: save works, live sync of board-side edits needs v1.2.0+"}</p>
@@ -5928,7 +5970,7 @@ class HomeClimatePanel extends HTMLElement {
         ? "Board linked. This installation now monitors and commands that board only."
         : "Board unlinked. Boiler control is inert until another board is linked.";
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
       this._notice = "";
     }
     await this._refresh();
@@ -5966,7 +6008,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = { ...(this._status || {}), devices: res.devices };
       this._flashNotice(`Board ${nodeId} removed.`);
     } catch (err) {
-      this._showError(HomeClimatePanel._errText(err));
+      this._setError(err);
     }
     setTimeout(() => this._refresh(), 500);
   }
@@ -6011,7 +6053,7 @@ class HomeClimatePanel extends HTMLElement {
       this._flashNotice("Discovery ping sent.");
       setTimeout(() => this._refresh(), 3000);
     } catch (err) {
-      this._showError(HomeClimatePanel._errText(err));
+      this._setError(err);
     }
   }
 
@@ -6074,7 +6116,7 @@ class HomeClimatePanel extends HTMLElement {
       );
       setTimeout(() => this._refresh(), 90000);
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     } finally {
       delete this._busy[nodeId];
       setTimeout(() => this._refresh(), 300);
@@ -6094,7 +6136,7 @@ class HomeClimatePanel extends HTMLElement {
       await this._hass.callWS({ type: "home_climate_control/set_max_tset", value: v });
       this._flashNotice(`Boiler maximum set to ${v} °C — watch the ID 57 row for what the boiler accepted.`);
     } catch (err) {
-      this._showError(HomeClimatePanel._errText(err));
+      this._setError(err);
     }
     await this._refresh();
   }
@@ -6105,7 +6147,7 @@ class HomeClimatePanel extends HTMLElement {
       await this._hass.callWS({ type: "home_climate_control/retest_tset_cap" });
       this._flashNotice("Ceiling re-test sent. Watch the flow setpoint — it should rise within minutes if the ceiling was stale.");
     } catch (err) {
-      this._showError(HomeClimatePanel._errText(err));
+      this._setError(err);
     }
     await this._refresh();
   }
@@ -6120,7 +6162,7 @@ class HomeClimatePanel extends HTMLElement {
       });
       this._flashNotice(`Reboot command sent to ${nodeId}.`);
     } catch (err) {
-      this._showError(HomeClimatePanel._errText(err));
+      this._setError(err);
     }
   }
 
@@ -6384,7 +6426,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = res.status || this._status;
       this._error = null;
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     this._render();
   }
@@ -6403,7 +6445,7 @@ class HomeClimatePanel extends HTMLElement {
         this._occDraft = null; // committed — future renders bind to saved values
       }
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
       this._soptMsg = null;
     }
     this._render();
@@ -6548,7 +6590,7 @@ class HomeClimatePanel extends HTMLElement {
       this._status = res.status || this._status;
       this._error = null;
     } catch (err) {
-      this._error = HomeClimatePanel._errText(err);
+      this._setError(err);
     }
     this._render();
   }
