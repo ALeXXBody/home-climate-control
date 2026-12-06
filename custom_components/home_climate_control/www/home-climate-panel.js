@@ -2828,6 +2828,92 @@ class HomeClimatePanel extends HTMLElement {
         ${x.s ? `<span class="e-tile-s">${this._esc(x.s)}</span>` : ""}
       </div>`).join("")}</div>`;
 
+    // ── this month's money: spent so far, trend-based month-end projection,
+    // and the honest "did the tuning bend the curve" gauge ──
+    let moneyHtml = "";
+    if (price && rows.length >= 7) {
+      const today = new Date();
+      const ym = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+      const mtdRows = rows.filter((r) => (r.day || "").startsWith(ym) && r.cost != null);
+      const spent = +mtdRows.reduce((a2, r) => a2 + (r.cost || 0), 0).toFixed(2);
+      const last7 = rows.slice(-7).filter((r) => r.cost != null);
+      const avg7 = last7.length ? last7.reduce((a2, r) => a2 + (r.cost || 0), 0) / last7.length : 0;
+      const dayOfMonth = today.getDate();
+      const dim = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+      const remaining = Math.max(0, dim - dayOfMonth);
+      const projected = +(spent + remaining * avg7).toFixed(2);
+      // the weather-inclusive expectation for the last week: the trend
+      // model (gas vs outdoor) evaluated at each day's own mean temp
+      const tr = d.trend || {};
+      let expected = null, delta = null;
+      if (tr.slope != null && rows.length >= 10) {
+        const last7full = rows.slice(-7).filter((r) => r.gas_kwh != null);
+        const act = last7full.reduce((a2, r) => a2 + r.gas_kwh, 0) / Math.max(1, last7full.length);
+        const exp = last7full.reduce((a2, r) =>
+          a2 + (tr.intercept + tr.slope * (r.out_avg ?? 0)), 0) / Math.max(1, last7full.length);
+        if (exp > 0.5) {
+          expected = +exp.toFixed(1);
+          delta = Math.round(((act - exp) / exp) * 1000) / 10;
+        }
+      }
+      const monthName = today.toLocaleDateString([], { month: "long" });
+      const costSeries = rows.filter((r) => r.cost != null).map((r) => ({
+        day: r.day, cost: r.cost,
+      }));
+      const costChart = this._glowSeries(costSeries, "cost", "#67e1f7", {
+        unit: "€", days: 30, h: 110,
+      });
+      const badge = delta == null ? "" : delta <= 0
+        ? `<span class="e-badge down"><span class="dot"></span>7 days ${delta}% vs the 30-day trend</span>`
+        : `<span class="e-badge up"><span class="dot"></span>7 days +${delta}% vs the 30-day trend</span>`;
+      moneyHtml = `
+        <div class="floor-head">This month's money</div>
+        <div class="e-tiles">
+          <div class="e-tile e-t-cyan">
+            <span class="e-tile-k">Cost so far · ${monthName}</span>
+            <div class="e-trow">
+              <div class="e-hstat">
+                <span class="e-tile-k">Spent so far</span>
+                <span class="e-tile-v">${spent}<i>€</i></span>
+                <span class="e-tile-s">${ym}-01 – today</span>
+              </div>
+              <div class="e-hstat">
+                <span class="e-tile-k">Projected month end</span>
+                <span class="e-tile-v">${projected}<i>€</i></span>
+                <span class="e-tile-s">trend-based, updated daily</span>
+              </div>
+              <div class="e-hstat">
+                <span class="e-tile-k">Last 7 days</span>
+                <span class="e-tile-v">${avg7.toFixed(2)}<i>€/day</i></span>
+              </div>
+            </div>
+            <div class="e-card" style="margin:10px 0 0;padding:10px 14px">
+              ${costChart || `<div class="e-cap"><span class="e-cap-t">Daily cost · €</span></div>`}
+            </div>
+          </div>
+          <div class="e-tile e-t-green">
+            <span class="e-tile-k">Did the tuning bend the curve?</span>
+            <div style="display:flex;flex-direction:column;gap:16px;padding:8px 0 4px">
+              ${badge || `<span class="e-badge"><span class="dot"></span>not enough weather/gas data yet</span>`}
+              ${delta == null ? "" : `
+              <div class="e-hstat">
+                <span class="e-tile-k">Last 7 days average</span>
+                <span class="e-tile-v">${(function () {
+                  const lf = rows.slice(-7).filter((r) => r.gas_kwh != null);
+                  return lf.length ? (lf.reduce((a2, r) => a2 + r.gas_kwh, 0) / lf.length).toFixed(1) : "—";
+                })()}<i>kWh/day</i></span>
+              </div>
+              <div class="e-hstat">
+                <span class="e-tile-k">The trend expects</span>
+                <span class="e-tile-v">${expected}<i>kWh/day</i></span>
+              </div>`}
+            </div>
+            <p class="e-t-sub">Balancing, curve tuning and setbacks all show up here: the last week against the 30-day trend, weather included.</p>
+            <p class="e-t-honest">An honest read, not a lab: weather swings still move this number. Treat it as a direction, not a receipt.</p>
+          </div>
+        </div>`;
+    }
+
     // ── glow charts: gas (full width), efficiency + heat demand (two-up) ──
     const gasChartBig = this._glowSeries(rows, "gas_kwh", "#ffb469", {
       unit: "kWh/day", days: 30, h: 250,
@@ -2923,6 +3009,7 @@ class HomeClimatePanel extends HTMLElement {
           </div>
           <div class="e-hero-cap">GAS · kWh per day</div>
         </div>
+        ${moneyHtml}
         ${this._hmHtml(rows)}
         <div class="e-duo">
           <div class="e-card">${effChart || `<div class="e-cap"><span class="e-cap-t">Efficiency</span></div><p class="sub" style="margin:6px 0 0">${"appears once ≥3 days have degree-day data (warmer days excluded)"}</p>`}</div>
