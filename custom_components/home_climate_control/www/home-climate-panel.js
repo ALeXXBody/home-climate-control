@@ -875,6 +875,7 @@ class HomeClimatePanel extends HTMLElement {
         }
         this._reapplyFolds(w);
         this._curveTick_();
+        this._wellbeingTick_();
         break;
       }
       default: { // rooms — boiler strip + floor plan + room cards
@@ -2374,6 +2375,16 @@ class HomeClimatePanel extends HTMLElement {
         .e-badge.down{color:#3ecf8e;border-color:rgba(62,207,142,.35);background:rgba(62,207,142,.08)}
         .e-badge.up{color:#ffb469;border-color:rgba(255,157,60,.35);background:rgba(255,157,60,.08)}
         .e-badge .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px 2px currentColor}
+        /* boiler wellbeing (wellbeing-mock.html transfer) */
+        .bwb-card { text-align: left; }
+        .bwb-row { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+        .bwb-stat { flex: 1; min-width: 130px; }
+        .bwb-k { display: block; font-size: .58rem; letter-spacing: .24em; text-transform: uppercase; color: #5a6570; margin-bottom: 4px; }
+        .bwb-v { font-size: 1.9rem; font-weight: 200; font-variant-numeric: tabular-nums; color: #e8ecf1; line-height: 1.05; display: inline-flex; align-items: baseline; gap: 4px; }
+        .bwb-v i { font-style: normal; font-size: .8rem; font-weight: 200; color: #8b98a5; }
+        .bwb-v.bwb-cy { color: #67e1f7; }
+        .bwb-v.bwb-gr { color: #3ecf8e; }
+        .bwb-s { display: block; font-size: .68rem; color: #6b7784; margin-top: 3px; }
         /* holiday (holiday-mock.html transfer) */
         #hcc-live .hol-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
           padding: 10px 16px; border-radius: 16px; margin: 2px 0 10px;
@@ -5086,6 +5097,25 @@ class HomeClimatePanel extends HTMLElement {
     }
   }
 
+  async _fetchWellbeing() {
+    if (!this._hass) return;
+    const now = Date.now();
+    if (this._wellbeingAt && now - this._wellbeingAt < 300000) return;
+    this._wellbeingAt = now;
+    try {
+      this._wellbeingData = await this._hass.callWS({
+        type: "home_climate_control/get_boiler_wellbeing",
+      });
+      if (this._tab === "system") this._render();
+    } catch (err) {
+      this._wellbeingData = { available: false };
+    }
+  }
+
+  _wellbeingTick_() {
+    if (this._tab === "system") this._fetchWellbeing();
+  }
+
   _curveTick_() {
     if (this._tab === "system") this._fetchCurve();
   }
@@ -5157,6 +5187,47 @@ class HomeClimatePanel extends HTMLElement {
       </details>`;
   }
 
+  _boilerWellbeingHtml() {
+    const w = this._wellbeingData;
+    if (!w || !w.available || w.minutes < 60) {
+      return `<details class="e-fold">
+        <summary>Boiler wellbeing — flame · cycles · condensing</summary>
+        <p class="sub">${w && w.minutes != null
+          ? `Only ${w.minutes} minutes of training rows so far — the wellbeing read appears once a couple of days have accumulated.`
+          : "No training rows yet — the wellbeing read appears once the datalogger has a couple of days."}</p>
+      </details>`;
+    }
+    const bands = ["0–10", "10–20", "20–30", "30–40", "40–50", "50–60", "60–70", "70–80", "80–90", "90–100"];
+    const hist = w.mod_histogram || [];
+    const chartRows = bands.map((b, i) => ({ day: b, minutes: hist[i] ?? 0 }));
+    const chart = this._glowSeries(chartRows, "minutes", "#67e1f7", {
+      title: "Modulation while burning · minutes per band", unit: "min", days: 10, h: 130,
+    });
+    const peakBand = hist.indexOf(Math.max(...hist));
+    const cycling = (w.starts_per_day ?? 0) >= 8
+      ? "on the short side — the cycle guard's patience absorbs most of it"
+      : "in a healthy band";
+    return `<details class="e-fold" open>
+      <summary>Boiler wellbeing — flame · cycles · condensing</summary>
+      <div class="bwb-card">
+        <div class="gcap"><span>Last 14 days</span><b>${this._fmt(w.minutes)} minutes analysed</b></div>
+        <div class="bwb-row">
+          <div class="bwb-stat"><span class="bwb-k">Flame on</span>
+            <span class="bwb-v bwb-cy">${this._fmt(w.flame_share_pct)}<i>%</i></span>
+            <span class="bwb-s">of the time · ~${Math.round(w.minutes * w.flame_share_pct / 100)} min</span></div>
+          <div class="bwb-stat"><span class="bwb-k">Burner starts</span>
+            <span class="bwb-v">${this._fmt(w.starts_per_day)}<i>/day</i></span>
+            <span class="bwb-s">median flame-on ${this._fmt(w.median_flame_on_min)} min · ${cycling}</span></div>
+          <div class="bwb-stat"><span class="bwb-k">Condensing</span>
+            <span class="bwb-v bwb-gr">${this._fmt(w.condensing_pct)}<i>%</i></span>
+            <span class="bwb-s">return below 50 °C while burning</span></div>
+        </div>
+        ${chart}
+        <p class="sub">The modulation peak sits at ${bands[peakBand] ?? "—"} % — ${peakBand >= 5 ? "mid-band: the boiler modulates instead of rail-to-rail." : "low-band: the boiler spends its burn time near minimum."} Every minute of training data feeds this read.</p>
+      </div>
+    </details>`;
+  }
+
   _curveAdviceHtml(sys) {
     const at = sys.autotune;
     if (!at) {
@@ -5186,6 +5257,7 @@ class HomeClimatePanel extends HTMLElement {
     const online = !!d?.online;
     return `
       ${this._setupChecklistHtml(sys)}
+      ${this._boilerWellbeingHtml()}
       <div style="display:none">${this._capGapHtml(sys, d, online)}</div>
       <details class="e-fold">
         <summary>Advanced telemetry — OpenTherm console · ID map · rooms table · training data · probes</summary>

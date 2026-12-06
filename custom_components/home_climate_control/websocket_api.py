@@ -139,6 +139,7 @@ async def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_zone)
     websocket_api.async_register_command(hass, ws_set_options)
     websocket_api.async_register_command(hass, ws_set_holiday)
+    websocket_api.async_register_command(hass, ws_get_boiler_wellbeing)
     websocket_api.async_register_command(hass, ws_calibrate_zone)
     websocket_api.async_register_command(hass, ws_add_zone)
     websocket_api.async_register_command(hass, ws_rename_zone)
@@ -771,6 +772,30 @@ async def ws_set_holiday(
         c._holiday_preheat_at = revert_at
 
     connection.send_result(msg["id"], {"ok": True, "status": await _async_collect_status(hass)})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/get_boiler_wellbeing",
+})
+@websocket_api.async_response
+async def ws_get_boiler_wellbeing(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Boiler wellbeing from the training rows: flame share, modulation
+    histogram, cycling behaviour, condensing share."""
+    logger_ = None
+    for data in (hass.data.get(DOMAIN) or {}).values():
+        if isinstance(data, dict) and data.get("controller") is not None:
+            logger_ = getattr(data["controller"], "datalogger", None)
+            if logger_ is not None:
+                break
+    if logger_ is None:
+        connection.send_result(msg["id"], {"available": False})
+        return
+    out = await hass.async_add_executor_job(logger_.wellbeing, 14)
+    connection.send_result(msg["id"], out)
 
 
 def _detect_trv_position_entity(

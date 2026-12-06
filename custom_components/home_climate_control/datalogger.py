@@ -153,6 +153,91 @@ class TrainingDataLogger:
         except Exception:  # noqa: BLE001
             pass
 
+    def wellbeing(self, days: int = 14) -> dict[str, Any]:
+        """Boiler wellbeing from the training rows: flame share, modulation
+        histogram, burner starts and flame-on durations, condensing share.
+        Computed from the last `days` days of per-minute rows."""
+        import statistics as _stats
+
+        cutoff = time.time() - days * 86400
+        rows: list[dict[str, Any]] = []
+        try:
+            if self._dir.is_dir():
+                for path in sorted(self._dir.glob("data-*.jsonl")):
+                    with path.open("r", encoding="utf-8") as fh:
+                        for line in fh:
+                            line = line.strip()
+                            if not line:
+                                continue
+                            try:
+                                r = json.loads(line)
+                            except (ValueError, TypeError):
+                                continue
+                            ts = r.get("ts")
+                            if not ts:
+                                continue
+                            try:
+                                t = datetime.fromisoformat(
+                                    str(ts).replace("Z", "+00:00")
+                                ).timestamp()
+                            except (ValueError, TypeError):
+                                continue
+                            if t >= cutoff:
+                                rows.append(r)
+        except OSError:
+            return {"available": False}
+        if len(rows) < 60:
+            return {"available": False, "minutes": len(rows)}
+
+        def _b(r):
+            return r.get("boiler") or {}
+
+        flame_rows = [r for r in rows if _b(r).get("flame")]
+        flame_min = len(flame_rows)
+        share = round(100 * flame_min / len(rows), 1)
+        mods = [float(_b(r)["modulation"]) for r in flame_rows
+                if _b(r).get("modulation") is not None]
+        hist = [0] * 10
+        for m in mods:
+            hist[min(9, max(0, int(m // 10)))] += 1
+        # burner starts + flame-on durations from off→on transitions
+        starts = 0
+        durations: list[float] = []
+        on_since = None
+        prev_flame = False
+        for r in rows:
+            f = bool(_b(r).get("flame"))
+            if f and not prev_flame:
+                starts += 1
+                on_since = r.get("ts")
+            if not f and prev_flame and on_since is not None:
+                try:
+                    t0 = datetime.fromisoformat(str(on_since).replace("Z", "+00:00"))
+                    t1 = datetime.fromisoformat(str(r["ts"]).replace("Z", "+00:00"))
+                    durations.append((t1 - t0).total_seconds() / 60)
+                except (ValueError, TypeError):
+                    pass
+                on_since = None
+            prev_flame = f
+        med_on = round(_stats.median(durations), 1) if durations else None
+        cond_rows = [r for r in flame_rows if _b(r).get("return_t") is not None]
+        condensing = round(
+            100 * sum(1 for r in cond_rows if float(_b(r)["return_t"]) < 50)
+            / len(cond_rows), 1) if cond_rows else None
+        per_day = round(len(rows) / max(0.5, days), 0)
+        return {
+            "available": True,
+            "days": days,
+            "minutes": len(rows),
+            "minutes_per_day": per_day,
+            "flame_share_pct": share,
+            "mod_histogram": hist,
+            "starts": starts,
+            "starts_per_day": round(starts / max(0.5, days), 1),
+            "median_flame_on_min": med_on,
+            "condensing_pct": condensing,
+        }
+
     def _load_meta(self) -> None:
         try:
             assert self._dir is not None
