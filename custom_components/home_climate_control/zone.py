@@ -2484,6 +2484,15 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         internal = (st.attributes or {}).get("current_temperature")
         if not isinstance(internal, (int, float)):
             return
+        # EQUILIBRIUM GATE — the stability backbone of this feature. The
+        # room−internal difference is only a trustworthy mounting offset
+        # when the room has SETTLED at its target. During heat-up the
+        # radiator runs several degrees above the room; writing that
+        # transient difference would tell the TRV the room is colder than
+        # it is, make it over-open, and oscillate the whole loop.
+        target = self.effective_setpoint()
+        if target is None or abs(float(target) - float(room)) > 0.2:
+            return
         offset = round(float(room) - float(internal), 2)
         cal_st = self.hass.states.get(calib)
         if cal_st is None:
