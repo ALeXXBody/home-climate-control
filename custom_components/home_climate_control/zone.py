@@ -1023,6 +1023,8 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     self._zone_name(),
                     fallback=fallback,
                     dead_time_s=self._dead_time_s(),
+                    outdoor=getattr(self.coordinator, "outdoor_temp", lambda: None)(),
+                    flow_sp=getattr(self.coordinator, "flow_setpoint", None),
                 )
                 # The user's dial wins: the learned catch-up may lift a
                 # setback back toward comfort, but never ABOVE what the
@@ -1212,6 +1214,8 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     temperature,
                     self._preset,
                     heating_allowed=not self._preheat_active,
+                    outdoor=getattr(self.coordinator, "outdoor_temp", lambda: None)(),
+                    flow_sp=getattr(self.coordinator, "flow_setpoint", None),
                 )
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("setback observe failed", exc_info=True)

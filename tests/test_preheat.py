@@ -122,7 +122,7 @@ def test_zone_preheat_drives_comfort_setpoint():
         def warm_rate_for(self, name):
             return 2.0  # slow
 
-        def offset_for(self, name, fallback, dead_time_s=None):
+        def offset_for(self, name, fallback, dead_time_s=None, outdoor=None, flow_sp=None):
             return -3.0
 
     class Coord:
@@ -187,7 +187,7 @@ def test_zone_preheat_pushes_setpoint_to_trv():
         def warm_rate_for(self, name):
             return 2.0
 
-        def offset_for(self, name, fallback, dead_time_s=None):
+        def offset_for(self, name, fallback, dead_time_s=None, outdoor=None, flow_sp=None):
             return -3.0
 
     class Coord:
@@ -234,7 +234,7 @@ def test_zone_no_preheat_when_shallow_setback():
         def warm_rate_for(self, name):
             return 5.0  # fast room
 
-        def offset_for(self, name, fallback, dead_time_s=None):
+        def offset_for(self, name, fallback, dead_time_s=None, outdoor=None, flow_sp=None):
             return -2.0
 
     class Coord:

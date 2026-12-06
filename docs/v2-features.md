@@ -25,3 +25,5 @@ and where it stands. Statuses: `planned → mocked → building → shipped`.
 - Never name SAT, Better Thermostat, Versatile Thermostat or OTGW-firmware
   in any public document, page, release note or code.
 - Releases only when the owner says so.
+
+| 11 | Weather-tagged learning — warm-rate samples carry their conditions (outdoor, flow setpoint); the setback depth uses condition-matched samples | backend | **shipped** | Gaussian condition-match, 60 d sample life; the learning tracks the changing world |

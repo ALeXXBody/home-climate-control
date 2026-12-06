@@ -22,6 +22,7 @@ across restarts via the HA Store.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from homeassistant.helpers.storage import Store
@@ -42,13 +43,17 @@ MIN_CYCLES = 3              # completed cycles before offsets are trusted
 LEARNED_MIN_C = -5.0        # deepest allowed learned offset
 LEARNED_MAX_C = -1.0        # shallowest useful setback
 EMA_ALPHA = 0.35            # smoothing for rate estimates
+SAMPLE_MAX_AGE_S = 60 * 86400   # weather-tagged samples older than 60 d drop
+SAMPLE_KEEP = 40            # bounded sample list per room
+OUTDOOR_MATCH_C = 6.0       # condition-match kernel width, outdoor °C
+FLOW_MATCH_C = 8.0          # condition-match kernel width, flow °C
 MIN_SEGMENT_S = 15 * 60     # segments shorter than this are noise
 
 
 class _RoomState:
     __slots__ = (
         "phase", "seg_t0", "seg_temp0", "cool_ema", "warm_ema",
-        "cycles", "rec_samples",
+        "cycles", "rec_samples", "samples",
     )
 
     def __init__(self) -> None:
@@ -59,6 +64,9 @@ class _RoomState:
         self.warm_ema: float | None = None
         self.cycles = 0
         self.rec_samples: list[tuple[float, float]] = []
+        # weather-tagged warm-rate samples: the conditions a recovery ran
+        # at (outdoor temp, flow setpoint) travel with the measurement
+        self.samples: list[dict[str, Any]] = []
 
 
 class SetbackLearner:
@@ -90,6 +98,8 @@ class SetbackLearner:
             try:
                 st.cool_ema = r.get("cool_ema")
                 st.warm_ema = r.get("warm_ema")
+                st.samples = [s for s in (r.get("samples") or [])
+                              if isinstance(s, dict)][-SAMPLE_KEEP:]
                 st.cycles = int(r.get("cycles", 0))
             except (TypeError, ValueError):
                 continue
@@ -104,6 +114,7 @@ class SetbackLearner:
             name: {
                 "cool_ema": st.cool_ema,
                 "warm_ema": st.warm_ema,
+                "samples": st.samples[-SAMPLE_KEEP:],
                 "cycles": st.cycles,
             }
             for name, st in self.rooms.items()
@@ -132,6 +143,8 @@ class SetbackLearner:
         preset: str | None,
         *,
         heating_allowed: bool = True,
+        outdoor: float | None = None,
+        flow_sp: float | None = None,
     ) -> None:
         """Feed one temperature sample for a room.
 
@@ -184,6 +197,14 @@ class SetbackLearner:
                 else:
                     st.warm_ema += EMA_ALPHA * (warm - st.warm_ema)
                 st.cycles += 1
+                # weather-tag the measurement: the conditions it ran at
+                age_cut = ts - SAMPLE_MAX_AGE_S
+                st.samples = [s for s in st.samples if s["ts"] >= age_cut][-SAMPLE_KEEP:]
+                st.samples.append({
+                    "ts": round(ts, 1), "warm": round(warm, 3),
+                    "outdoor": round(outdoor, 2) if outdoor is not None else None,
+                    "flow": round(flow_sp, 1) if flow_sp is not None else None,
+                })
                 st.phase = "comfort"
                 st.seg_t0 = st.seg_temp0 = None
                 st.rec_samples = []
@@ -223,12 +244,42 @@ class SetbackLearner:
             return None
         return float(st.warm_ema)
 
+    def _matched_rate(self, st, outdoor: float | None, flow_sp: float | None):
+        """Warm rate for the CURRENT conditions: samples taken in similar
+        weather and at a similar flow setpoint lead; the all-weather EMA
+        anchors the blend. This is what makes the learning track the
+        constantly-changing world instead of averaging it away."""
+        import math as _math
+
+        if not st.samples:
+            return st.warm_ema
+        age_cut = time.time() - SAMPLE_MAX_AGE_S
+        recent = [s for s in st.samples if s["ts"] >= age_cut]
+        if not recent:
+            return st.warm_ema
+        weights = []
+        for s in recent:
+            w = 1.0
+            if outdoor is not None and s.get("outdoor") is not None:
+                w *= _math.exp(-(((s["outdoor"] - outdoor) / OUTDOOR_MATCH_C) ** 2))
+            if flow_sp is not None and s.get("flow") is not None:
+                w *= _math.exp(-(((s["flow"] - flow_sp) / FLOW_MATCH_C) ** 2))
+            weights.append(w)
+        total = sum(weights)
+        if total <= 1e-9:
+            return st.warm_ema
+        matched = sum(s["warm"] * w for s, w in zip(recent, weights)) / total
+        anchor = st.warm_ema if st.warm_ema is not None else matched
+        return 0.7 * matched + 0.3 * anchor
+
     def offset_for(
         self,
         zone: str,
         fallback: float,
         *,
         dead_time_s: float | None = None,
+        outdoor: float | None = None,
+        flow_sp: float | None = None,
     ) -> float:
         """Learned setback offset for a room, or the fixed fallback.
 
@@ -245,7 +296,8 @@ class SetbackLearner:
             or st.warm_ema is None
         ):
             return fallback
-        depth = setback_depth_c(st.warm_ema, dead_time_s)
+        rate = self._matched_rate(st, outdoor, flow_sp)
+        depth = setback_depth_c(rate, dead_time_s)
         if self._insulation_k is not None:
             depth *= depth_scale_for_k(self._insulation_k(zone))
         return max(LEARNED_MIN_C, min(LEARNED_MAX_C, -depth))
