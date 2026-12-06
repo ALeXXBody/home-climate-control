@@ -318,6 +318,27 @@ class HomeClimatePanel extends HTMLElement {
         this._setZone(id, { preset_mode: t.dataset.presetChip });
         return;
       }
+      if (t.closest('[data-action="band-add"]')) {
+        const card = t.closest(".card");
+        const idx = card.querySelectorAll(".gas-band").length
+          ? Math.max(...[...card.querySelectorAll(".gas-band")].map((b) => parseInt(b.dataset.bi, 10))) + 1
+          : 0;
+        const row = document.createElement("span");
+        row.className = "mini";
+        row.innerHTML = `<i>Band ${idx + 1} · from (h)</i><input type="number" class="gas-band" data-bi="${idx}" data-bf="from_hour" step="0.5" min="0" max="23.5" value="22">
+          <i>Band ${idx + 1} · to (h)</i><input type="number" class="gas-band" data-bi="${idx}" data-bf="to_hour" step="0.5" min="0" max="24" value="6">
+          <i>Band ${idx + 1} · €/kWh</i><input type="number" class="gas-band" data-bi="${idx}" data-bf="price" step="0.01" min="0" max="100" value="">`;
+        const flds = card.querySelector("#gas-bands");
+        flds.appendChild(row);
+        card.querySelectorAll(".apply").forEach((b) => b.classList.add("pending"));
+        return;
+      }
+      if (t.closest('[data-action="band-clear"]')) {
+        const card = t.closest(".card");
+        card.querySelectorAll(".gas-band").forEach((el) => el.remove());
+        card.querySelectorAll(".apply").forEach((b) => b.classList.add("pending"));
+        return;
+      }
       if (t.closest('[data-action="stats-export"]')) {
         const d = this._statsData;
         const rows = (d && d.rows) || [];
@@ -2975,7 +2996,8 @@ class HomeClimatePanel extends HTMLElement {
     // ── this month's money: spent so far, trend-based month-end projection,
     // and the honest "did the tuning bend the curve" gauge ──
     let moneyHtml = "";
-    if (price && rows.length >= 7) {
+    const banded = Array.isArray(sm.price_bands) && sm.price_bands.length;
+    if ((price || banded) && rows.length >= 7) {
       const today = new Date();
       const ym = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
       const mtdRows = rows.filter((r) => (r.day || "").startsWith(ym) && r.cost != null);
@@ -4911,7 +4933,7 @@ class HomeClimatePanel extends HTMLElement {
         <span class="badge ${o.autotune_curve ? "on" : ""}">learning ${o.autotune_curve ? "on" : "off"}</span>
         <span class="badge ${o.auto_master ? "on" : ""}">master ${o.auto_master ? "on" : "off"}</span>
         <span class="badge ${o.balance_autocap ? "on" : ""}">auto-balance ${o.balance_autocap ? "on" : "off"}</span>
-        <span class="meta">outdoor: ${o.outdoor_sensor ? "HA entity" : "boiler"} · price ${o.gas_price_per_kwh != null ? this._esc(String(o.gas_price_per_kwh)) : "—"} €/kWh</span>
+        <span class="meta">outdoor: ${o.outdoor_sensor ? "HA entity" : "boiler"} · ${Array.isArray(o.gas_price_bands) && o.gas_price_bands.length ? `tariff bands (${o.gas_price_bands.length})` : `price ${o.gas_price_per_kwh != null ? this._esc(String(o.gas_price_per_kwh)) : "—"} €/kWh`}</span>
       </div>
 
       <div class="floor-head" style="margin-top:14px">How hard the boiler works</div>
@@ -5042,6 +5064,16 @@ class HomeClimatePanel extends HTMLElement {
           <span class="mini"><i>Calibration</i><input type="number" id="so-gas-calib" step="0.05" min="0.2" max="5" value="${num(o.gas_calibration)}" ${numCls}></span>
           <span class="mini"><i>Price /kWh</i><input type="number" id="so-gas-price" step="0.01" min="0" max="100" value="${num(o.gas_price_per_kwh)}" ${numCls}></span>
         </div>
+        <div class="row"><span class="l">Tariff bands</span>
+          <span class="meta" style="margin-left:auto">day/night pricing — overrides the flat price</span></div>
+        <div class="flds" id="gas-bands">
+          ${(o.gas_price_bands || []).map((b, i) => `
+          <span class="mini"><i>Band ${i + 1} · from (h)</i><input type="number" class="gas-band" data-bi="${i}" data-bf="from_hour" step="0.5" min="0" max="23.5" value="${b.from_hour ?? 22}"></span>
+          <span class="mini"><i>Band ${i + 1} · to (h)</i><input type="number" class="gas-band" data-bi="${i}" data-bf="to_hour" step="0.5" min="0" max="24" value="${b.to_hour ?? 6}"></span>
+          <span class="mini"><i>Band ${i + 1} · €/kWh</i><input type="number" class="gas-band" data-bi="${i}" data-bf="price" step="0.01" min="0" max="100" value="${b.price ?? ""}"></span>`).join("")}
+        </div>
+        <div class="row"><button type="button" class="ghost" data-action="band-add" style="padding:5px 12px">Add band</button>
+          ${(o.gas_price_bands || []).length ? `<button type="button" class="ghost" data-action="band-clear" style="padding:5px 12px">Clear bands (flat price)</button>` : ""}</div>
         <div class="act"><button type="button" class="apply" data-sopt-save="gas">Apply</button><span class="sopt-msg" data-sopt-msg="gas"></span></div>
       </div>
       <div class="card">
@@ -6299,6 +6331,19 @@ class HomeClimatePanel extends HTMLElement {
         break;
       }
       case "gas": {
+        const bandRows = [...this.shadowRoot.querySelectorAll(".gas-band")];
+        if (bandRows.length) {
+          const bands = {};
+          for (const el of bandRows) {
+            const i = el.dataset.bi;
+            bands[i] = bands[i] || {};
+            const v = parseFloat(el.value);
+            if (Number.isFinite(v)) bands[i][el.dataset.bf] = v;
+          }
+          const list = Object.values(bands)
+            .filter((b) => Number.isFinite(b.price));
+          if (list.length) patch.gas_price_bands = list;
+        }
         const rated = this._soptNum("so-gas-rated");
         const minKw = this._soptNum("so-gas-min");
         const nomod = this._soptNum("so-gas-nomod");

@@ -10,7 +10,7 @@ and where it stands. Statuses: `planned → mocked → building → shipped`.
 | 2 | Timed boost per room — "boost 1 h, then back to schedule" | backend + panel | **shipped** | backend timer survives browser close; verified live start/stop/revert |
 | 3 | Schedule visual editor — 24 h timeline bar, live redraw, copy between rooms | panel | **shipped** | timeline paints from the draft and refreshes each second; copy verified end-to-end |
 | 4 | Cost forecast & savings proof — projected month-end cost, last-month compare, € saved by tuning | panel | planned | stats store already holds daily gas + price |
-| 5 | Tariff-aware gas price — day/night or monthly prices | backend + panel | planned | replaces flat gas_price_per_kwh |
+| 5 | Tariff-aware gas price — day/night bands (wrap allowed), flat price fallback | backend + panel | **shipped** | gasmeter integrates per-band cost; the Gas metering card edits the bands |
 | 6 | Boiler wellbeing panel — flame-on histogram, modulation, short-cycle detection + advice | backend + panel | planned | cycleguard + datalogger already produce the signals |
 | 7 | Proactive warnings — window open >30 min, TRV battery <20 %, sensor offline >10 min → HA notifications | backend + panel | **shipped** | warnings.py on the control tick, 6 h cooldown, auto-clear; toggle in the Policy Desk + the Rooms alerts row |
 | 8 | The learner's story — coefficient-over-time chart + adjustment log | backend + panel | **shipped** | history persisted in the tuner store; chart + log in the coefficient card |

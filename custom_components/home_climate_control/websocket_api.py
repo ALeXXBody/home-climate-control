@@ -1041,6 +1041,7 @@ def _options_view(opts: dict) -> dict:
     view["balance_autocap"] = opts.get("balance_autocap", False)
     view["auto_master"] = opts.get("auto_master", True)
     view["notify_warnings"] = opts.get("notify_warnings", True)
+    view["gas_price_bands"] = opts.get("gas_price_bands")
     view["auto_flowcap"] = opts.get("auto_flowcap", True)
     view["preset_temps"] = {
         **DEFAULT_PRESET_TEMPS,
@@ -1126,6 +1127,7 @@ _SET_OPTIONS_SCHEMA = {
             | set(_OPTION_ENTITY_MULTI)
             | set(_OPTION_PRESETS)
             | set(_OPTION_DICTS)
+            | {"gas_price_bands"}
         )
     },
 }
@@ -1164,6 +1166,7 @@ async def ws_set_options(
             set(_OPTION_RANGES) | set(_OPTION_BOOLS)
             | set(_OPTION_ENTITY_SINGLE) | set(_OPTION_ENTITY_MULTI)
             | set(_OPTION_PRESETS) | set(_OPTION_DICTS)
+            | {"gas_price_bands"}
         ):
             _err("unknown_option", f"Key not editable: {key}")
             return
@@ -1200,6 +1203,28 @@ async def ws_set_options(
                 pop_keys.append(key)
             else:
                 patch[key] = cleaned
+        elif key == "gas_price_bands":
+            # tariff bands: a daily pattern of {from_hour, to_hour, price}
+            if not isinstance(raw, list) or not raw:
+                _err("invalid_value", "gas_price_bands must be a non-empty list")
+                return
+            cleaned = []
+            for i, band in enumerate(raw):
+                if not isinstance(band, dict):
+                    _err("invalid_value", f"gas_price_bands[{i}] must be an object")
+                    return
+                try:
+                    fh = float(band["from_hour"])
+                    th = float(band["to_hour"])
+                    price = float(band["price"])
+                except (KeyError, TypeError, ValueError):
+                    _err("invalid_value", f"gas_price_bands[{i}] needs from_hour, to_hour, price")
+                    return
+                if not (0 <= fh < 24 and 0 <= th <= 24) or not 0 <= price <= 100:
+                    _err("invalid_value", f"gas_price_bands[{i}] out of range")
+                    return
+                cleaned.append({"from_hour": fh, "to_hour": th, "price": price})
+            patch[key] = cleaned
         elif key in _OPTION_DICTS:
             if not isinstance(raw, dict):
                 _err("invalid_value", f"{key} must be an object")

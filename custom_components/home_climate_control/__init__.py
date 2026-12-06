@@ -248,6 +248,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         nomod_factor=opts.get("nomod_duty_factor", 0.6),
         calibration=opts.get("gas_calibration", 1.0),
         price_per_kwh=opts.get("gas_price_per_kwh"),
+        price_bands=opts.get("gas_price_bands"),
     )
     await gas.async_load()
 

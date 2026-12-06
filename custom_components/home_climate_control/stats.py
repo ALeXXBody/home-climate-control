@@ -139,7 +139,13 @@ class HccStats:
             try:
                 gas = float((self.gas_meter.days or {}).get(day, 0.0))
                 d["gas_kwh"] = round(gas, 3)
-                if self.price_per_kwh:
+                bands = getattr(self.gas_meter, "price_bands", None)
+                if isinstance(bands, list) and bands:
+                    # tariff bands: the meter integrates cost per band
+                    day_cost = getattr(self.gas_meter, "day_cost", None)
+                    if isinstance(day_cost, dict):
+                        d["cost"] = round(float(day_cost.get(day, 0.0)), 4)
+                elif self.price_per_kwh:
                     d["cost"] = round(gas * self.price_per_kwh, 4)
             except Exception:  # noqa: BLE001
                 pass

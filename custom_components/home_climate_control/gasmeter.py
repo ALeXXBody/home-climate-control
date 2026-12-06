@@ -60,6 +60,7 @@ class GasMeter:
         nomod_factor: float = 0.6,
         calibration: float = 1.0,
         price_per_kwh: float | None = None,
+        price_bands: list[dict[str, float]] | None = None,
     ) -> None:
         self.hass = hass
         self.p_max_kw = max(0.5, float(rated_power_kw))
@@ -69,6 +70,10 @@ class GasMeter:
         self.price_per_kwh = (
             float(price_per_kwh) if price_per_kwh else None
         )
+        # tariff bands: [{from_hour, to_hour, price}] — a daily pattern
+        # (wrap allowed, e.g. night 22→6). Flat price wins when absent.
+        self.price_bands = price_bands or None
+        self.day_cost: dict[str, float] = {}
 
         self.total_kwh = 0.0
         self.days: dict[str, float] = {}
@@ -272,8 +277,29 @@ class GasMeter:
                 # is sliced, but the live dict was never pruned).
                 self.days = dict(sorted(self.days.items())[-(KEEP_DAYS - 1):])
             self.days[day] = self.days.get(day, 0.0) + kwh
+            price = self.price_at(t)
+            if price is not None:
+                self.day_cost[day] = self.day_cost.get(day, 0.0) + kwh * price
             self._persist()
         return kwh
+
+    def price_at(self, ts: float | None = None) -> float | None:
+        """The price at a moment: tariff bands when set, else the flat
+        price. Bands wrap midnight (from > to spans the day break)."""
+        dt = datetime.fromtimestamp(ts if ts is not None else time.time())
+        hour = dt.hour + dt.minute / 60
+        for band in self.price_bands or []:
+            try:
+                fh, th = float(band["from_hour"]), float(band["to_hour"])
+                price = float(band["price"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if fh <= th:
+                if fh <= hour < th:
+                    return price
+            elif hour >= fh or hour < th:
+                return price
+        return self.price_per_kwh
 
     # --------------------------------------------------------------- output
     def today_kwh(self) -> float:
@@ -286,7 +312,9 @@ class GasMeter:
             for d, v in sorted(self.days.items())[-7:]
         ]
         price = self.price_per_kwh
+        banded = bool(self.price_bands)
         today = round(self.today_kwh(), 2)
+        day = datetime.now().strftime("%Y-%m-%d")
         out = {
             "mode": self.mode,
             "rated_power_kw": self.p_max_kw,
@@ -299,7 +327,11 @@ class GasMeter:
             "last_hydronic_kw": self.last_hydronic_kw,
             "last_dt_k": self.last_dt_k,
         }
-        if price:
+        if banded:
+            out["today_cost"] = round(self.day_cost.get(day, 0.0), 2)
+            out["price_bands"] = self.price_bands
+            out["price_per_kwh"] = None
+        elif price:
             out["today_cost"] = round(today * price, 2)
             out["price_per_kwh"] = price
         return out
