@@ -2280,7 +2280,7 @@ class HomeClimatePanel extends HTMLElement {
           border: 1px solid rgba(255,255,255,.12);
           color: #e8ecf1;
           font-weight: 400;
-          border-radius: 10px;
+          border-radius: 999px;
           padding: 7px 14px;
           transition: border-color .15s, background .15s, color .15s;
         }
@@ -2308,7 +2308,7 @@ class HomeClimatePanel extends HTMLElement {
           background: rgba(255,255,255,.04);
           border: 1px solid rgba(255,255,255,.12);
           color: #e8ecf1;
-          border-radius: 10px;
+          border-radius: 999px;
           padding: 7px 10px;
         }
         input:focus, select:focus, textarea:focus {
