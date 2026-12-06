@@ -207,9 +207,13 @@ class CurveAutoTuner:
         self._relax_next_mono = now + RELAX_EVERY_S
         self.coeff = round(target, 3)
         self.adjustments += 1
-        self._record(self.last_action or "relaxed at limit")
         self._cooldown_until_mono = now + COOLDOWN_AFTER_MOVE_S
         self._relax_since_mono = None
+        self.last_action = (
+            f"relaxed at limit to {self.coeff:.2f} — the curve sat pinned "
+            "against its bound, so it walks back inside"
+        )
+        self._record(self.last_action)
         _LOGGER.info("Curve auto-tune relaxing at limit: %s", self.last_action)
         self._persist()
         return "relaxed"
@@ -264,13 +268,16 @@ class CurveAutoTuner:
 
         self.coeff = suggestion
         self.adjustments += 1
-        self._record(self.last_action or "")
         self._cooldown_until_mono = now + COOLDOWN_AFTER_MOVE_S
         self.last_action = (
             f"{'raised' if direction > 0 else 'lowered'} to "
             f"{self.coeff:.2f} (rooms {'cold' if direction > 0 else 'hot'} by "
             f"{abs(err):.2f} C)"
         )
+        # record AFTER the new action text is set — the old order logged
+        # the PREVIOUS move's label, so every history entry mislabelled
+        # its own coefficient change (2026-12 audit #10)
+        self._record(self.last_action)
         _LOGGER.info("Curve auto-tune %s", self.last_action)
         self._persist()
         return self.coeff

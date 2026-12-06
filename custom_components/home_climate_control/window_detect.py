@@ -103,9 +103,12 @@ class SlopeWindowDetector:
     def _recent_setpoint_drop(self, ts: float = None) -> bool:
         """A schedule/manual setpoint drop cools the room faster than
         structural losses — not an open window. The suppression stays
-        active for half an hour after the drop (the cooling tail)."""
+        active for two hours after the drop: a house cooling after a
+        holiday or a big setback falls far longer than the original
+        half-hour horizon, and re-tripping the cliff detector through
+        that tail paused rooms over and over (2026-12 audit M2)."""
         if self._sp_drop_ts is not None and ts is not None:
-            return ts - self._sp_drop_ts < 1800.0
+            return ts - self._sp_drop_ts < 7200.0
         return False
 
     def _check_setpoint_drop(self, ts: float) -> None:
@@ -249,12 +252,17 @@ class SlopeWindowDetector:
 
     # ---------------------------------------------------------------- output
     def as_dict(self) -> dict[str, Any]:
+        # setpoint guard must be evaluated against NOW — passing ts=0.0
+        # made the flag always False (2026-12 audit cosmetic)
         return {
             "active": self.open,
             "reason": self._escape_reason,
             "since": self._opened_at,
             "samples": len(self.samples),
-            "setpoint_guard": self._recent_setpoint_drop(0.0) if self._sp_drop_ts is not None else False,
+            "setpoint_guard": (
+                self._recent_setpoint_drop(time.time())
+                if self._sp_drop_ts is not None else False
+            ),
         }
 
 

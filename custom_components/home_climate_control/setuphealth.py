@@ -20,11 +20,6 @@ INFO = "improvable"
 TASK = "task"
 _TRV_BRANDS_HINT = (
     "TRVs that report valve position (e.g. SONOFF TRVZB, Moes/Tuya eTRV, "
-    "Danfoss eTRV) unlock the balancing and metering suggestions"
-)
-
-_TRV_BRANDS_HINT = (
-    "TRVs that report valve position (e.g. SONOFF TRVZB, Moes/Tuya eTRV, "
     "Danfoss eTRV) unlock balancing suggestions and per-radiator metering"
 )
 

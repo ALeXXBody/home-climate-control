@@ -18,6 +18,7 @@ from .const import (
     CONF_BACKEND,
     CONF_NODE_ID,
     CONF_OUTDOOR_SENSOR,
+    CONF_WEATHER_ENTITY,
     CONF_AUTO_OPTIMIZE,
     CONF_AUTO_FLOWCAP,
     CONF_BALANCE_AUTOCAP,
@@ -248,6 +249,9 @@ class HomeClimateControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_CURVE, default=DEFAULT_CURVE_COEFF): vol.All(
                     vol.Coerce(float), vol.Range(min=CURVE_COEFF_MIN, max=CURVE_COEFF_MAX)
                 ),
+                vol.Optional(CONF_WEATHER_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="weather")
+                ),
             }
         )
         return self.async_show_form(
@@ -310,6 +314,11 @@ class HomeClimateControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_MAX_FLOW: self._data[CONF_MAX_FLOW],
                         CONF_CURVE: self._data[CONF_CURVE],
                         CONF_ZONES: self._zones,
+                        **(
+                            {CONF_WEATHER_ENTITY: self._data[CONF_WEATHER_ENTITY]}
+                            if self._data.get(CONF_WEATHER_ENTITY)
+                            else {}
+                        ),
                     },
                 )
 
@@ -447,6 +456,20 @@ class HomeClimateControlOptionsFlow(config_entries.OptionsFlow):
                     **(
                         {"default": opts[CONF_WIND_ENTITY]}
                         if opts.get(CONF_WIND_ENTITY)
+                        else {}
+                    ),
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain=["weather"],
+                        multiple=False,
+                    )
+                ),
+                vol.Optional(
+                    CONF_WEATHER_ENTITY,
+                    description="forecast_weather_entity",
+                    **(
+                        {"default": opts[CONF_WEATHER_ENTITY]}
+                        if opts.get(CONF_WEATHER_ENTITY)
                         else {}
                     ),
                 ): selector.EntitySelector(
@@ -622,6 +645,7 @@ class HomeClimateControlOptionsFlow(config_entries.OptionsFlow):
                 for key in (
                     CONF_OUTDOOR_SENSOR,
                     CONF_WIND_ENTITY,
+                    CONF_WEATHER_ENTITY,
                     CONF_SCHEDULE_ENTITY,
                     CONF_OCCUPANCY_TRACKERS,
                 ):

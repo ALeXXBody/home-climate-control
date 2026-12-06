@@ -115,6 +115,10 @@ class GasMeter:
                 str(k): float(v)
                 for k, v in (data.get("days") or {}).items()
             }
+            self.day_cost = {
+                str(k): float(v)
+                for k, v in (data.get("day_cost") or {}).items()
+            }
         except (TypeError, ValueError, AttributeError):
             _LOGGER.warning("GasMeter store malformed; ignoring")
             self.total_kwh = 0.0
@@ -131,6 +135,13 @@ class GasMeter:
             "total_kwh": round(self.total_kwh, 4),
             "last_t": round(self._last_t, 1) if self._last_t else None,
             "days": dict(sorted(self.days.items())[-KEEP_DAYS:]),
+            # day_cost survives restarts too — otherwise a restart mid-day
+            # zeroed today's cost while the kWh persisted and "today" was
+            # understated for the rest of the day (2026-12 audit M11)
+            "day_cost": {
+                k: round(v, 4)
+                for k, v in sorted(self.day_cost.items())[-KEEP_DAYS:]
+            },
         }
 
     async def async_flush(self) -> None:
@@ -276,6 +287,11 @@ class GasMeter:
                 # RAM mirror of the stored KEEP_DAYS window (the Store payload
                 # is sliced, but the live dict was never pruned).
                 self.days = dict(sorted(self.days.items())[-(KEEP_DAYS - 1):])
+                # prune day_cost in lockstep — it grew one key per day, never
+                # bounded (2026-12 audit INFO)
+                self.day_cost = dict(
+                    sorted(self.day_cost.items())[-(KEEP_DAYS - 1):]
+                )
             self.days[day] = self.days.get(day, 0.0) + kwh
             price = self.price_at(t)
             if price is not None:

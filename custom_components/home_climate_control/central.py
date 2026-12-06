@@ -758,6 +758,17 @@ class CentralController:
         self.total_demand = raw_demand
         self.estimated_gas_percent = min(100.0, raw_demand * 100.0)
 
+        # Proactive warnings run on EVERY tick (own 60 s throttle): the
+        # situations they describe — a window dumped open, a sensor gone
+        # dark — REMOVE the demand, so gating them behind the demand
+        # branch meant the engine never ran exactly when it mattered
+        # (2026-12 audit H4).
+        if self.warnings is not None:
+            try:
+                await self.warnings.check(self)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("warnings check failed", exc_info=True)
+
         if not ch_state and not self._ch_on:
             # Fully at rest: no demand honoured this tick.
             if not demanding or not duty_want:
@@ -883,11 +894,6 @@ class CentralController:
             # The *write* sits behind the Auto-Optimize master gate; with the
             # gate off the learner stays in observe mode and only records the
             # suggestion it would have applied.
-            if self.warnings is not None:
-                try:
-                    await self.warnings.check(self)
-                except Exception:  # noqa: BLE001
-                    _LOGGER.debug("warnings check failed", exc_info=True)
             if self.autotune is not None:
                 errs = []
                 weights = []
@@ -1022,40 +1028,8 @@ class CentralController:
                             "floor tick failed for %s", getattr(z, "name", "?"),
                             exc_info=True,
                         )
-            elif (
-                (getattr(z, "valve_direct_active", lambda: False)()
-                 and z.valve_direct_active())
-                or getattr(z, "valve_failover_eligible", lambda: False)()
-            ):
-                    # Valve-driving rooms and stuck-valve failover candidates
-                    # (smart rooms with a writable position) ignore the
-                    # auto-cap path — run pin + failover + drive.
-                    try:
-                        await z.valve_pin_tick(now)
-                        if healthy:
-                            await z.valve_failover_tick(now, self.hass)
-                            await z.trv_keeper_tick(now, self.hass)
-                            z.valve_apply(now, self.hass)
-                            await z.maybe_exercise(now)
-                        else:
-                            # Supervision lost (backend diagnostics down,
-                            # device offline…): never leave a latched
-                            # opening serving an unsupervised room.
-                            self.hass.async_create_task(
-                                z.valve_close_for_outage()
-                            )
-                    except Exception:  # noqa: BLE001
-                        _LOGGER.debug("valve drive failed", exc_info=True)
-            elif getattr(z, "heater_control", None) == "smart" and healthy:
-                # Smart rooms that are not valve-direct still need the
-                # external-temperature feed. The keeper no-ops without a
-                # TRV input entity.
-                try:
-                    await z.trv_keeper_tick(now, self.hass)
-                except Exception:  # noqa: BLE001
-                    _LOGGER.debug("trv keeper failed", exc_info=True)
-            elif valve is not None:
-                await self._async_maybe_autocap(z, now)
+            else:
+                await self._zone_dispatch_tick(z, now, healthy)
 
         # Auto-flow-cap feed: sample the hot-return signal each tick
         # (True only when the condensing pull was actually active), and
@@ -1270,6 +1244,73 @@ class CentralController:
             "line": line,
             "points": list(self._curve_ring),
         }
+
+    async def _zone_dispatch_tick(self, z, now: float, healthy: bool) -> None:
+        """Per-room dispatch: valve drive, TRV keeper and balance auto-cap.
+
+        Kept as its own method so tests can exercise the WIRING — which
+        branch a room actually lands in during a control tick — instead of
+        invoking the auto-cap or drive methods directly (the field incident
+        lived exactly in that gap: the cap writer existed, the wiring never
+        reached it).
+
+        * valve-direct or actively-failing rooms: pin + failover + drive
+          own the position — the auto-cap must not fight the closed loop;
+        * smart rooms with a writable valve the TRV supervises: the TRV
+          owns the valve, the balance auto-cap is HCC's input here;
+        * other smart rooms: the external-temperature keeper;
+        * anything else with a valve reading: the auto-cap (legacy path).
+        """
+        valve = getattr(z, "_valve_pct", None)
+        if (
+            (getattr(z, "valve_direct_active", lambda: False)()
+             and z.valve_direct_active())
+            or (
+                getattr(z, "valve_failover_eligible", lambda: False)()
+                and getattr(z, "valve_failover_active", lambda: False)()
+            )
+        ):
+            # Valve-driving rooms and rooms actually under stuck-valve
+            # failover: pin + failover + drive own the position this
+            # tick — the auto-cap must not fight the closed loop.
+            try:
+                await z.valve_pin_tick(now)
+                if healthy:
+                    await z.valve_failover_tick(now, self.hass)
+                    await z.trv_keeper_tick(now, self.hass)
+                    z.valve_apply(now, self.hass)
+                    await z.maybe_exercise(now)
+                else:
+                    # Supervision lost (backend diagnostics down,
+                    # device offline…): never leave a latched
+                    # opening serving an unsupervised room.
+                    self.hass.async_create_task(
+                        z.valve_close_for_outage()
+                    )
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("valve drive failed", exc_info=True)
+        elif getattr(z, "valve_failover_eligible", lambda: False)():
+            # Smart rooms with a writable valve the TRV supervises
+            # (failover candidate but not failing): the TRV owns the
+            # valve, so the balance auto-cap is HCC's input here —
+            # cap an oversized room, release a starving one
+            # (2026-11-14 field evidence: LivingRoom pinned at 31 %).
+            if healthy:
+                try:
+                    await z.trv_keeper_tick(now, self.hass)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("trv keeper failed", exc_info=True)
+                await self._async_maybe_autocap(z, now)
+        elif getattr(z, "heater_control", None) == "smart" and healthy:
+            # Smart rooms that are not valve-direct still need the
+            # external-temperature feed. The keeper no-ops without a
+            # TRV input entity.
+            try:
+                await z.trv_keeper_tick(now, self.hass)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("trv keeper failed", exc_info=True)
+        elif valve is not None:
+            await self._async_maybe_autocap(z, now)
 
     async def _async_maybe_autocap(self, z, now) -> None:
         """Write the suggested opening-degree cap to an oversized

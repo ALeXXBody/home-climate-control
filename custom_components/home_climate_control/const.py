@@ -139,6 +139,7 @@ DEMO_DEFAULT_ROOMS = (
     ("Bedroom", 17.0, 19.0),
 )
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"
+CONF_WEATHER_ENTITY = "forecast_weather_entity"
 CONF_WIND_ENABLED = "wind_compensation"
 CONF_WIND_ENTITY = "wind_entity"
 CONF_WIND_MAX_DELTA = "wind_max_delta"

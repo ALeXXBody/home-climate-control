@@ -187,8 +187,13 @@ class HccStats:
             out.append({
                 "day": k,
                 "gas_kwh": round(d.get("gas_kwh", 0.0), 2),
+                # cost: banded days carry their integrated day_cost in the
+                # bucket — it must surface even without a flat price, or
+                # the entire money section disappears for bands-only
+                # tariffs (2026-12 audit #6)
                 "cost": (round(d.get("cost", 0.0), 2)
-                         if self.price_per_kwh else None),
+                         if (self.price_per_kwh or d.get("cost") is not None)
+                         else None),
                 "heat_degmin": round(d.get("degmin", 0.0), 1),
                 "out_avg": (round(d["out_sum"] / d["out_n"], 1)
                             if d.get("out_n") else None),
@@ -223,6 +228,9 @@ class HccStats:
         def sum_key(key: str, days: int) -> float:
             return round(sum(r.get(key) or 0.0 for r in rows[-days:]), 2)
 
+        # banded rows carry per-day costs even without a flat price —
+        # the money section must work for bands-only tariffs too
+        any_cost = any(r.get("cost") is not None for r in rows)
         dd30 = sum(r.get("degdays") or 0.0 for r in rows[-30:])
         gas30 = sum_key("gas_kwh", 30)
         kwh_per_dd_30d = (
@@ -233,11 +241,15 @@ class HccStats:
             "today": rows[-1] if rows else None,
             "gas_kwh_7d": sum_key("gas_kwh", 7),
             "gas_kwh_30d": sum_key("gas_kwh", 30),
-            "cost_7d": (sum_key("cost", 7) if self.price_per_kwh else None),
-            "cost_30d": (sum_key("cost", 30) if self.price_per_kwh else None),
+            "cost_7d": (sum_key("cost", 7) if (self.price_per_kwh or any_cost) else None),
+            "cost_30d": (sum_key("cost", 30) if (self.price_per_kwh or any_cost) else None),
             "heat_degmin_30d": sum_key("heat_degmin", 30),
             "burner_h_30d": sum_key("burner_h", 30),
             "price_per_kwh": self.price_per_kwh,
+            "price_bands": (
+                list(getattr(self.gas_meter, "price_bands", None) or [])
+                if self.gas_meter is not None else None
+            ),
             "days": len(rows),
         }
 

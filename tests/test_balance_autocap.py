@@ -332,3 +332,72 @@ def test_flowcap_blocked_when_ot_invalid():
         c._maybe_flowcap_tick(58.0, t)
         t += timedelta(seconds=60)
     assert c.max_flow == 75.0
+
+
+def _eligible_zone(entity="number.livingroom_trv_valve_opening_degree",
+                   valve=8.0, last_ts=None):
+    """A smart room with a writable valve: failover ELIGIBLE, not failing."""
+    z = _zone(entity=entity, valve=valve, last_ts=last_ts)
+    return z
+
+
+def test_dispatch_reaches_autocap_for_eligible_room():
+    """THE WIRING BUG (2026-12 audit): smart rooms with a number.* valve
+    were swallowed by the valve-drive branch — eligible but not failing —
+    so the auto-cap never ran in the field (LivingRoom pinned at 31 %).
+    The dispatch must route them to the cap writer."""
+    c = _controller(True, current_val=40)
+    z = _eligible_zone()
+    z.heater_control = "smart"
+    z._valve_failover = False
+    # valve_failover_tick / valve_pin_tick exist on real zones; not needed
+    # on this path (failover inactive → drive branch skipped entirely).
+    keeper = AsyncMock()
+    z.trv_keeper_tick = keeper
+    asyncio.run(c._zone_dispatch_tick(z, NOW, healthy=True))
+    assert c.hass.services.async_call.await_count == 1, \
+        "auto-cap must run for failover-ELIGIBLE (not failing) rooms"
+    call = c.hass.services.async_call.await_args
+    assert call.args[0] == "number"
+    # the external-temperature keeper runs alongside the cap (best-effort)
+    keeper.assert_awaited()
+
+
+def test_dispatch_drive_branch_for_actively_failing_room():
+    """A room actually under failover goes to the drive branch — the
+    auto-cap must NOT fight the closed loop there."""
+    c = _controller(True, current_val=40)
+    z = _eligible_zone()
+    z.heater_control = "smart"
+    z._valve_failover = True
+    z.valve_pin_tick = AsyncMock()
+    z.valve_failover_tick = AsyncMock()
+    z.valve_apply = MagicMock()
+    z.maybe_exercise = AsyncMock()
+    z.trv_keeper_tick = AsyncMock()
+    z.valve_close_for_outage = AsyncMock()
+    asyncio.run(c._zone_dispatch_tick(z, NOW, healthy=True))
+    # drive branch ran: failover tick + apply called
+    z.valve_failover_tick.assert_awaited()
+    z.valve_apply.assert_called()
+    # and the auto-cap did NOT write a cap
+    assert c.hass.services.async_call.await_count == 0
+
+
+def test_dispatch_valve_direct_room_skips_autocap():
+    """Valve-direct (closed loop) rooms: the loop is the cap — no cap write."""
+    c = _controller(True, current_val=40)
+    z = _eligible_zone()
+    z.heater_control = "valve"
+    z._valve_failover = False
+    z._valve_direct = True
+    z.valve_direct_active = lambda: True
+    z.valve_pin_tick = AsyncMock()
+    z.valve_failover_tick = AsyncMock()
+    z.valve_apply = MagicMock()
+    z.maybe_exercise = AsyncMock()
+    z.trv_keeper_tick = AsyncMock()
+    z.valve_close_for_outage = AsyncMock()
+    asyncio.run(c._zone_dispatch_tick(z, NOW, healthy=True))
+    z.valve_apply.assert_called()
+    assert c.hass.services.async_call.await_count == 0

@@ -31,6 +31,7 @@ from .const import (
     CONF_ZONE_TRV_POSITION,
     CONF_ZONE_NAME,
     CONF_ZONE_TEMP_SENSOR,
+    CONF_WEATHER_ENTITY,
     CONF_NODE_ID,
     CONF_ZONE_TRV_CLIMATES,
     CONF_ZONE_WINDOW_SENSORS,
@@ -135,6 +136,7 @@ async def async_setup_websocket(hass: HomeAssistant) -> None:
     if hass.data.get(key):
         return
     websocket_api.async_register_command(hass, ws_get_status)
+    websocket_api.async_register_command(hass, ws_get_forecast)
     websocket_api.async_register_command(hass, ws_get_curve)
     websocket_api.async_register_command(hass, ws_set_zone)
     websocket_api.async_register_command(hass, ws_set_options)
@@ -241,12 +243,60 @@ def _is_num(v: Any) -> bool:
         return False
 
 
-def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
+def _demo_mode(hass: HomeAssistant) -> bool:
+    """True when any configured entry runs on the demo backend."""
     store = hass.data.get(DOMAIN, {})
-    demo_mode = any(
+    return any(
         isinstance(d, dict) and d.get("backend_type") == BACKEND_DEMO
         for d in store.values()
     )
+
+
+def _zone_linked_devices(hass: HomeAssistant, zone) -> list[dict[str, Any]]:
+    """Every device linked to a room, with its live HA state.
+
+    Feeds the room card's warning badge and the devices-&-links card:
+    unavailable/unknown states and missing sensors surface there.
+    """
+    out: list[dict[str, Any]] = []
+
+    def _add(kind: str, eid: str | None) -> None:
+        if not eid:
+            return
+        st = hass.states.get(eid)
+        out.append(
+            {
+                "kind": kind,
+                "entity_id": eid,
+                "name": (st.name if st else None) or eid,
+                "state": st.state if st else "unavailable",
+                "temperature": (
+                    float(st.attributes["current_temperature"])
+                    if st and st.attributes.get("current_temperature") is not None
+                    else None
+                ),
+            }
+        )
+
+    _add("temperature", getattr(zone, "temp_sensor_entity", None))
+    _add("humidity", getattr(zone, "_humidity_sensor", None))
+    for w in list(getattr(zone, "window_sensor_entities", []) or []):
+        _add("window", w)
+    trvs = list(getattr(zone, "trv_entities", None) or [])
+    if not trvs and getattr(zone, "trv_entity", None):
+        trvs = [getattr(zone, "trv_entity", None)]
+    for t in trvs:
+        _add("trv", t)
+    if not out and getattr(zone, "entity_id", None):
+        # nothing linked yet — the room's own climate entity is still a
+        # device the panel can report on (demo mode always lands here)
+        _add("trv", getattr(zone, "entity_id", None))
+    return out
+
+
+def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
+    store = hass.data.get(DOMAIN, {})
+    demo_mode = _demo_mode(hass)
     boiler_info = None
     try:
         from .boiler_info import get_boiler_info
@@ -304,6 +354,7 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                         for w in (getattr(zone, "schedule", []) or [])
                     ],
                     "trv": getattr(zone, "trv_entity", None),
+                    "linked_devices": _zone_linked_devices(hass, zone),
                     "trv_climates": list(
                         getattr(zone, "trv_entities", None)
                         or ([getattr(zone, "trv_entity", None)]
@@ -534,6 +585,154 @@ async def ws_get_curve(
     connection.send_result(msg["id"], data)
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_forecast"})
+@websocket_api.async_response
+async def ws_get_forecast(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The week ahead: outdoor temperatures from a weather.* entity.
+
+    Real deployments read the first healthy `weather.*` entity via HA's
+    forecast service. The demo backend has no hardware or weather
+    integration, so it synthesizes a plausible week so the panel's
+    forecast view can be exercised on the bench.
+    """
+    hourly: list[dict[str, Any]] = []
+    daily: list[dict[str, Any]] = []
+    source: str | None = None
+    out_now: float | None = None
+
+    # Real weather wins when any healthy weather.* entity exists — even
+    # on mixed installs where a demo entry also runs (the demo forecast
+    # must never mask a real one).
+    best = None
+    # the entity picked at first setup wins; auto-discovery is the
+    # fallback for systems configured before this option existed
+    configured: str | None = None
+    for entry_id in (hass.data.get(DOMAIN) or {}):
+        ent = hass.config_entries.async_get_entry(entry_id)
+        val = (getattr(ent, "options", None) or {}).get(CONF_WEATHER_ENTITY)
+        if val:
+            configured = str(val)
+            break
+    if configured:
+        best = hass.states.get(configured)
+        if best is not None and best.state in ("unavailable", "unknown"):
+            best = None
+    if best is None:
+        for st in sorted(hass.states.async_all("weather"), key=lambda s: s.entity_id):
+            if st.state not in ("unavailable", "unknown"):
+                best = st
+                break
+
+    if best is None and _demo_mode(hass):
+        out_now, hourly, daily = _demo_forecast(hass)
+    elif best is not None:
+        if best is not None:
+            source = best.entity_id
+            try:
+                from homeassistant.components.weather import async_get_forecasts
+
+                data = (await async_get_forecasts(hass, [source]) or {}).get(source) or {}
+            except Exception:  # noqa: BLE001 — any service hiccup falls back
+                data = {}
+            hourly = list(data.get("hourly") or [])
+            daily = list(data.get("daily") or [])
+            if not hourly and best.attributes.get("forecast"):
+                hourly = list(best.attributes["forecast"])
+            if out_now is None:
+                # HA entity states are ALWAYS strings — an isinstance
+                # (int, float) check never passes, so outdoor_now was
+                # null on every real install (2026-12 audit M10).
+                try:
+                    out_now = float(best.state)
+                except (TypeError, ValueError):
+                    out_now = None
+
+    def _keep_h(h: dict[str, Any]) -> dict[str, Any] | None:
+        dt = h.get("datetime") or h.get("valid_time") or ""
+        try:
+            t = float(h.get("temperature"))
+        except (TypeError, ValueError):
+            return None
+        return {"dt": dt, "t": round(t, 1), "cond": h.get("condition")}
+
+    def _keep_d(d: dict[str, Any]) -> dict[str, Any] | None:
+        dt = d.get("datetime") or d.get("valid_time") or ""
+        try:
+            hi = float(d.get("temperature"))
+        except (TypeError, ValueError):
+            return None
+        lo = d.get("templow")
+        try:
+            lo = float(lo) if lo is not None else None
+        except (TypeError, ValueError):
+            lo = None
+        return {"dt": dt, "hi": round(hi, 1), "lo": lo, "cond": d.get("condition")}
+
+    connection.send_result(
+        msg["id"],
+        {
+            "source": source,
+            "outdoor_now": out_now,
+            "hourly": [k for k in (_keep_h(h) for h in hourly) if k][:12],
+            "daily": [k for k in (_keep_d(d) for d in daily) if k][:7],
+        },
+    )
+
+
+def _demo_forecast(
+    hass: HomeAssistant,
+) -> tuple[float | None, list[dict[str, Any]], list[dict[str, Any]]]:
+    """A believable outdoor week for the demo bench.
+
+    Starts from the demo controller's outdoor temperature (so the curve
+    agrees with the boiler card) and walks a diurnal sine through the
+    next 36 hours plus a seven-day swing.
+    """
+    import math
+    from datetime import datetime, timedelta, timezone
+
+    base = 8.0
+    for entry_id, data in (hass.data.get(DOMAIN) or {}).items():
+        ctrl = data.get("controller") if isinstance(data, dict) else None
+        if ctrl is None:
+            continue
+        val = getattr(ctrl, "outdoor_temperature", None)
+        if callable(val):
+            try:
+                val = val()
+            except Exception:  # noqa: BLE001
+                val = None
+        if isinstance(val, (int, float)):
+            base = float(val)
+            break
+
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    hourly: list[dict[str, Any]] = []
+    for i in range(12):
+        when = now + timedelta(hours=i)
+        hour = when.hour
+        t = base + 4.0 * math.sin(((hour - 9) / 24.0) * 2 * math.pi)
+        hourly.append(
+            {
+                "datetime": when.isoformat(),
+                "temperature": round(t, 1),
+                "condition": "sunny" if 8 <= hour < 18 else "clear-night",
+            }
+        )
+    daily: list[dict[str, Any]] = []
+    conds = ["sunny", "cloudy", "partlycloudy", "partlycloudy", "rainy", "sunny", "snowy"]
+    for i, cond in enumerate(conds):
+        when = now + timedelta(days=i)
+        hi = base + 2.5 + (i * -0.4 if i < 5 else 0.5)
+        lo = base - 3.5 + (i * -0.3 if i < 5 else 0.2)
+        daily.append(
+            {"datetime": when.isoformat(), "temperature": round(hi, 1), "templow": round(lo, 1), "condition": cond}
+        )
+    return round(base, 1), hourly, daily
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_status"})
 @websocket_api.async_response
 async def ws_get_status(
@@ -754,7 +953,14 @@ async def ws_set_holiday(
         await z.async_holiday_start(until)
 
     async def _revert(_now=None):
-        for c in controllers:
+        # Re-resolve controllers at fire time: a closure over the objects
+        # captured at start would push setpoints into entities that a
+        # reload has since replaced, while the fresh rooms stay away.
+        live = [
+            d["controller"] for d in (hass.data.get(DOMAIN) or {}).values()
+            if isinstance(d, dict) and "controller" in d
+        ]
+        for c in live:
             c._holiday_cancel = None
             for z in getattr(c, "zones", []) or []:
                 if getattr(z, "heater_control", "smart") == "manual":
@@ -963,6 +1169,7 @@ _OPTION_BOOLS = (
 _OPTION_ENTITY_SINGLE: dict[str, tuple[str, ...]] = {
     "outdoor_sensor": ("sensor.", "weather."),
     "wind_entity": ("weather.",),
+    "forecast_weather_entity": ("weather.",),
     "schedule_entity": ("schedule.", "input_select.", "sensor.", "input_text."),
 }
 _OPTION_ENTITY_MULTI: dict[str, tuple[str, ...]] = {
@@ -1204,10 +1411,17 @@ async def ws_set_options(
             else:
                 patch[key] = cleaned
         elif key == "gas_price_bands":
-            # tariff bands: a daily pattern of {from_hour, to_hour, price}
-            if not isinstance(raw, list) or not raw:
-                _err("invalid_value", "gas_price_bands must be a non-empty list")
+            # tariff bands: a daily pattern of {from_hour, to_hour, price}.
+            # An EMPTY list clears the bands (back to the flat price) —
+            # without this the UI's band-clear could never reach the
+            # backend and stale bands silently kept overriding it
+            # (2026-12 audit H8).
+            if not isinstance(raw, list):
+                _err("invalid_value", "gas_price_bands must be a list")
                 return
+            if not raw:
+                pop_keys.append(key)
+                continue
             cleaned = []
             for i, band in enumerate(raw):
                 if not isinstance(band, dict):
@@ -2576,7 +2790,6 @@ async def ws_set_boiler_info(
     connection.send_result(msg["id"], {"ok": True, "info": bi.as_dict()})
 
 
-@websocket_api.require_admin
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/check_updates"}

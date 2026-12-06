@@ -309,8 +309,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # so a boost survives closing the browser. _boost_prev remembers
         # what the room returns to when the timer runs out.
         self._boost_prev: tuple[str, str] | None = None
+        self._boost_until_ts: float | None = None
         self._boost_cancel = None
         self._holiday_prev: tuple[str, str] | None = None
+        self._holiday_cancel = None
+        self._was_user_sourced = False
+        self._mode_store = None
         self._calib_entity: str | None = None
         self._calib_entity_checked: bool = False
         self._last_calib_written: float | None = None
@@ -465,6 +469,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             preset = last.attributes.get("preset_mode")
             if preset in ZONE_PRESETS:
                 self._preset = preset
+        # Holiday/boost outlive reloads: the revert timers died with the
+        # old entity — re-arm them (or expire an elapsed mode) here.
+        try:
+            await self._restore_mode_state()
+        except Exception:  # noqa: BLE001 - never block setup on restore
+            logging.getLogger(__name__).debug(
+                "mode-state restore failed", exc_info=True
+            )
 
     async def _async_persist_balance(self) -> None:
         """Save balance history + cap cooldown so reloads/updates keep it."""
@@ -615,7 +627,13 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
           manual target becomes the effective setpoint.
         * A manual temperature that EQUALS a preset's temp (within a step)
           auto-selects that preset instead of hiding it.
-        """
+
+        NOTE: this holds between windows. While a room's OWN program has
+        a window active, `scheduled_target()` wins — the program's window
+        temperature overrides the dial until the window ends (asserted by
+        tests/test_zone_schedule.py; the "dial wins through warm windows"
+        rule applies to the HOUSE-schedule presets, see
+        apply_schedule_preset)."""
         temps = getattr(self.coordinator, "preset_temps", None)
         if not isinstance(temps, dict):
             temps = DEFAULT_PRESET_TEMPS
@@ -750,12 +768,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if self._boost_cancel:
             self._boost_cancel()
             self._boost_cancel = None
-        # remember the current user intent only (schedule/occupancy-applied
-        # presets re-apply themselves; the boost reverts to the user's dial)
-        if self._preset_source == "user":
-            self._boost_prev = (self._preset, self._target_temp)
-        else:
-            self._boost_prev = None
+        # remember the room's prior state ALWAYS (not just user-sourced
+        # rooms): without a schedule entity to re-apply, the revert would
+        # otherwise leave the room pinned at the boost temperature
+        # (2026-12 audit: boost stop left a 16° room at 23°)
+        self._boost_prev = (self._preset, self._target_temp)
+        self._was_user_sourced = self._preset_source == "user"
         await self.async_set_preset_mode(PRESET_BOOST)
         # async_set_preset_mode marks the source "user" — a boost IS a user
         # action; the revert below re-stamps it so the schedule can win after
@@ -768,10 +786,13 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._boost_until_ts = None
         prev = self._boost_prev
         self._boost_prev = None
+        was_user = getattr(self, "_was_user_sourced", False)
+        self._was_user_sourced = False
+        await self._persist_mode_state()
         if prev is not None:
             preset, temp = prev
             self._preset = preset
-            self._preset_source = "user"
+            self._preset_source = "user" if was_user else "schedule"
             try:
                 self._target_temp = min(
                     self._attr_max_temp, max(self._attr_min_temp, float(temp))
@@ -781,11 +802,116 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             await self._push_setpoint_to_trv("boost revert")
             self._safe_write_ha_state()
         else:
-            # no sticky user intent — let the schedule/occupancy decide again
+            # no snapshot (boost started by an older build) — hand the room
+            # back to schedule/occupancy and let them re-apply
             self._preset = "none"
             self._preset_source = "schedule"
             await self._push_setpoint_to_trv("boost revert to schedule")
             self._safe_write_ha_state()
+
+    async def _persist_mode_state(self) -> None:
+        """Persist holiday/boost state so a reload or restart restores it
+        (and its expiry) instead of pinning rooms mid-mode forever."""
+        if self._mode_store is None:
+            return
+        payload: dict[str, Any] = {"version": 1}
+        if self.holiday_until_ts is not None:
+            payload["holiday"] = {
+                "until_ts": self.holiday_until_ts,
+                "prev": list(self._holiday_prev) if self._holiday_prev else None,
+                "was_user": self._was_user_sourced,
+            }
+        if self._boost_until_ts is not None:
+            payload["boost"] = {
+                "until_ts": self._boost_until_ts,
+                "prev": list(self._boost_prev) if self._boost_prev else None,
+                "was_user": self._was_user_sourced,
+            }
+        try:
+            await self._mode_store.async_save(payload)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).debug(
+                "mode-state save failed", exc_info=True
+            )
+
+    async def _restore_mode_state(self) -> None:
+        """Re-arm holiday/boost after a reload or restart: the backend
+        timers died with the old entity, and a room restored into a
+        preset with no expiry stays pinned in it forever."""
+        if self._mode_store is None:
+            self._mode_store = Store(
+                self.hass, 1, f"{self._attr_unique_id}_mode"
+            )
+        try:
+            data = await self._mode_store.async_load()
+        except Exception:  # noqa: BLE001 - storage never blocks setup
+            data = None
+        if not isinstance(data, dict):
+            return
+        import time as _time
+
+        now = _time.time()
+        hol = data.get("holiday")
+        if isinstance(hol, dict) and hol.get("until_ts") is not None:
+            try:
+                until = float(hol["until_ts"])
+            except (TypeError, ValueError):
+                until = 0.0
+            prev = hol.get("prev")
+            if isinstance(prev, (list, tuple)) and len(prev) == 2:
+                self._holiday_prev = (str(prev[0]), prev[1])
+            self._was_user_sourced = bool(hol.get("was_user"))
+            if until > now:
+                self.holiday_until_ts = until
+                self._preset = PRESET_AWAY
+                self._preset_source = "holiday"
+                temps = getattr(self.coordinator, "preset_temps", None)
+                if isinstance(temps, dict):
+                    try:
+                        pt = float(temps["away"])
+                        self._target_temp = min(
+                            self._attr_max_temp, max(self._attr_min_temp, pt)
+                        )
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                if self.hass is not None:
+                    from homeassistant.helpers.event import (
+                        async_call_later as _acl,
+                    )
+
+                    self._holiday_cancel = _acl(
+                        self.hass, until - now, self._holiday_self_revert
+                    )
+            else:
+                # expired while away: end it now (restores the snapshot)
+                self._holiday_prev = (
+                    tuple(prev) if isinstance(prev, (list, tuple)) else None
+                )
+                await self.async_holiday_end()
+        bst = data.get("boost")
+        if isinstance(bst, dict) and bst.get("until_ts") is not None:
+            try:
+                until = float(bst["until_ts"])
+            except (TypeError, ValueError):
+                until = 0.0
+            prev = bst.get("prev")
+            self._was_user_sourced = bool(bst.get("was_user"))
+            if until > now:
+                self._boost_until_ts = until
+                if isinstance(prev, (list, tuple)) and len(prev) == 2:
+                    self._boost_prev = (str(prev[0]), prev[1])
+                if self.hass is not None:
+                    from homeassistant.helpers.event import (
+                        async_call_later as _acl,
+                    )
+
+                    self._boost_cancel = _acl(
+                        self.hass, until - now, self._boost_revert
+                    )
+            else:
+                self._boost_until_ts = None
+                await self._boost_revert()
+        self._was_user_sourced = False
 
     async def async_holiday_start(self, until_ts: float) -> None:
         """House-wide away hold: the room sits on the away preset with a
@@ -795,10 +921,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
 
         if self.heater_control == "manual":
             return
-        if self._preset_source == "user":
-            self._holiday_prev = (self._preset, self._target_temp)
-        else:
-            self._holiday_prev = None
+        # Snapshot ALWAYS, not just for user-sourced rooms: rooms handed
+        # back to schedule/occupancy with no schedule entity to re-apply
+        # would otherwise be stuck at the away temperature forever
+        # (2026-12 audit: holiday end left 20.7° rooms at 16.0°).
+        self._holiday_prev = (self._preset, self._target_temp)
+        self._was_user_sourced = self._preset_source == "user"
         self._preset = PRESET_AWAY
         self._preset_source = "holiday"
         self._preheat_active = False
@@ -811,21 +939,32 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         except (KeyError, TypeError, ValueError):
             pass
         self.holiday_until_ts = until_ts
+        await self._persist_mode_state()
         await self._push_setpoint_to_trv("holiday away")
         self._safe_write_ha_state()
 
     async def async_holiday_end(self) -> None:
-        """Holiday over: restore the user's sticky intent, or hand the room
-        back to schedule/occupancy (they re-apply on their next tick)."""
+        """Holiday over: restore the pre-holiday preset AND temperature.
+
+        Rooms never on holiday no-op here — the house-wide end path (and a
+        stale crossfire timer) must not stomp a sticky user dial on a room
+        that was never away. The snapshot is restored regardless of source:
+        without a schedule entity to re-apply, "hand back to schedule"
+        otherwise means "stay at the away temperature forever"."""
         import time as _time
 
+        if self._preset_source != "holiday" and self.holiday_until_ts is None:
+            return
         self.holiday_until_ts = None
         prev = getattr(self, "_holiday_prev", None)
         self._holiday_prev = None
         if prev is not None:
             preset, temp = prev
             self._preset = preset
-            self._preset_source = "user"
+            # keep the user's stickiness when the dial was sticky before
+            # the holiday; otherwise schedule/occupancy may re-apply over
+            # it, and the restored temperature holds until then
+            self._preset_source = "user" if self._was_user_sourced else "schedule"
             try:
                 self._target_temp = min(
                     self._attr_max_temp, max(self._attr_min_temp, float(temp))
@@ -835,8 +974,28 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         else:
             self._preset = "none"
             self._preset_source = "schedule"
+        self._was_user_sourced = False
+        await self._persist_mode_state()
         await self._push_setpoint_to_trv("holiday ended")
         self._safe_write_ha_state()
+
+    async def _holiday_self_revert(self, _now=None) -> None:
+        """Zone-owned holiday expiry, armed on restore after a reload —
+        the system-level revert timer cannot survive one. Idempotent with
+        the system revert: async_holiday_end no-ops when already ended."""
+        await self.async_holiday_end()
+        sched = getattr(self.coordinator, "schedule", None)
+        if sched is not None:
+            try:
+                sched.apply(force=True)
+            except Exception:  # noqa: BLE001
+                pass
+        occ = getattr(self.coordinator, "occupancy", None)
+        if occ is not None:
+            try:
+                occ.apply(force=True)
+            except Exception:  # noqa: BLE001
+                pass
 
     def apply_schedule_preset(self, preset_mode: str) -> bool:
         """Apply a timetable preset (sync). Returns True if the room changed."""
@@ -1392,9 +1551,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             return
         if pushed is not None and trv_min is not None and (
             abs(trv_target - max(pushed, trv_min)) <= 0.3
-            or abs(trv_target - min(pushed, trv_max)) <= 0.3
+            or (trv_max is not None and abs(trv_target - min(pushed, trv_max)) <= 0.3)
             or abs(pushed - trv_min) <= 0.3
-            or abs(pushed - trv_max) <= 0.3
+            or (trv_max is not None and abs(pushed - trv_max) <= 0.3)
         ):
             _LOGGER.debug(
                 "%s: TRV clamped %.1f (pushed %.1f) — echo, not a user change",
@@ -2445,7 +2604,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         try:
             if not self._trv_entity or self.hass is None:
                 return None
-            ent_reg = self.hass.helpers.entity_registry.async_get(self.hass)
+            from homeassistant.helpers import entity_registry as _er
+
+            ent_reg = _er.async_get(self.hass)
             entry = ent_reg.async_get(self._trv_entity)
             if entry is None or not entry.device_id:
                 return None
@@ -2474,8 +2635,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         the TRV's local-temperature-calibration. The TRV then tracks the
         room, and HCC's setpoint push lands where intended.
 
-        Throttled: at most one zigbee write per 10 minutes, and only when
-        the offset moved ≥ 0.3 °C since the last write."""
+        Throttled: at most one zigbee write per 10 minutes (hard), and
+        never a no-op write — the offset must have moved ≥ 0.05 °C since
+        the last one."""
         import time as _time
 
         calib = self._trv_calibration_entity()
@@ -2510,9 +2672,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         offset = min(hi, max(lo, offset))
         now = _time.time()
         last = getattr(self, "_last_calib_written", None)
+        # HARD 10-minute throttle (OR semantics would let a fast-moving
+        # offset write on every sensor update during transients — the
+        # zigbee write storm the docstring promises against). The 0.05 °C
+        # dead-band below stops no-op writes once the throttle allows one.
         if (self._last_calib_ts is not None
-                and now - self._last_calib_ts < 600
-                and last is not None and abs(offset - last) < 0.3):
+                and now - self._last_calib_ts < 600):
             return
         if last is not None and abs(offset - last) < 0.05:
             return

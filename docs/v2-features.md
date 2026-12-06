@@ -27,3 +27,5 @@ and where it stands. Statuses: `planned → mocked → building → shipped`.
 - Releases only when the owner says so.
 
 | 11 | Weather-tagged learning — warm-rate samples carry their conditions (outdoor, flow setpoint); the setback depth uses condition-matched samples | backend | **shipped** | Gaussian condition-match, 60 d sample life; the learning tracks the changing world |
+| 12 | Week forecast on the boiler card — the week ahead outdoor curve + seven day cards, curve coloured by temperature | backend + panel | **shipped** | get_forecast verb: configured weather entity from setup (config flow / options / Policy Desk), auto-discovery fallback; demo backend synthesizes a week. Verified live on the bench |
+| 13 | Per-room device tracking — warning triangle on rooms whose linked devices have problems; hover lists them, click opens the devices-&-links card | backend + panel | **shipped** | zones expose linked_devices with live states; badge lives on the card wrapper (glow clipping untouched); room card layout unchanged |

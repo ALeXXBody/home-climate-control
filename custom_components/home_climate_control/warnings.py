@@ -36,6 +36,7 @@ class HccWarnings:
         self.active: list[dict[str, Any]] = []
         self._last_run = 0.0
         self._since: dict[str, float] = {}
+        self._fired_at: dict[str, float] = {}
 
     # ------------------------------------------------------------- delivery
     async def _deliver(self, key: str, title: str, message: str) -> None:
@@ -78,12 +79,13 @@ class HccWarnings:
                 if open_min >= WINDOW_OPEN_MIN and key not in {
                     w["key"] for w in self.active
                 } and not any(k == key for k, _, _ in fired):
-                    fired.append((
-                        key,
-                        f"Home Climate — window open in {name}",
-                        f"The {name} window has been open for {open_min} minutes "
-                        "and heating is paused behind it. Close it to resume.",
-                    ))
+                    if self._cooldown_ok(key, now):
+                        fired.append((
+                            key,
+                            f"Home Climate — window open in {name}",
+                            f"The {name} window has been open for {open_min} minutes "
+                            "and heating is paused behind it. Close it to resume.",
+                        ))
             else:
                 self._since.pop(key, None)
             # 2. temperature sensor gone dark
@@ -101,32 +103,48 @@ class HccWarnings:
                 if down_min >= SENSOR_DOWN_MIN and not any(
                     k == key for k, _, _ in fired
                 ) and key not in {w["key"] for w in self.active}:
-                    fired.append((
-                        key,
-                        f"Home Climate — {name} sensor offline",
-                        f"The temperature sensor for {name} ({ent}) has been "
-                        f"unavailable for {down_min} minutes. The room is "
-                        "flying blind until it returns.",
-                    ))
-            else:
-                self._since.pop(key, None)
-            # 3. dying TRV batteries
-            try:
-                for b in zone_batteries(self.hass, getattr(z, "entity_id", None)) or []:
-                    lvl = b.get("level")
-                    if isinstance(lvl, (int, float)) and lvl < BATTERY_PCT:
-                        true_keys.add(key)
-                        key = f"battery:{b.get('entity') or name}"
-                        if key in {w["key"] for w in self.active} or any(
-                            k == key for k, _, _ in fired
-                        ):
-                            continue
+                    if self._cooldown_ok(key, now):
                         fired.append((
                             key,
-                            "Home Climate — TRV battery low",
-                            f"{b.get('name') or name}: battery at {lvl}% — "
-                            "replace it before the valve stops reporting.",
+                            f"Home Climate — {name} sensor offline",
+                            f"The temperature sensor for {name} ({ent}) has been "
+                            f"unavailable for {down_min} minutes. The room is "
+                            "flying blind until it returns.",
                         ))
+            else:
+                self._since.pop(key, None)
+            # 3. dying TRV batteries — the batteries helper is keyword-only;
+            # it must be fed the room's TRVs and temp sensor, not a bare
+            # positional entity id (the old call raised on every cycle and
+            # was silently swallowed — battery warnings never fired).
+            try:
+                trvs = list(getattr(z, "trv_entities", None) or [])
+                if not trvs and getattr(z, "trv_entity", None):
+                    trvs = [getattr(z, "trv_entity", None)]
+                if not trvs and getattr(z, "entity_id", None):
+                    trvs = [getattr(z, "entity_id", None)]
+                for b in zone_batteries(
+                    self.hass,
+                    trvs=trvs,
+                    temp_sensor=getattr(z, "_temp_sensor", None),
+                ) or []:
+                    lvl = b.get("level")
+                    bkey = f"battery:{b.get('entity') or name}"
+                    if isinstance(lvl, (int, float)) and lvl < BATTERY_PCT:
+                        true_keys.add(bkey)
+                        if bkey in {w["key"] for w in self.active} or any(
+                            k == bkey for k, _, _ in fired
+                        ):
+                            continue
+                        if self._cooldown_ok(bkey, now):
+                            fired.append((
+                                bkey,
+                                "Home Climate — TRV battery low",
+                                f"{b.get('name') or name}: battery at {lvl}% — "
+                                "replace it before the valve stops reporting.",
+                            ))
+                    else:
+                        self._since.pop(bkey, None)
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("battery check failed", exc_info=True)
 
@@ -138,6 +156,7 @@ class HccWarnings:
             self.active.append(
                 {"key": key, "title": title, "message": message, "ts": now_ts}
             )
+            self._fired_at[key] = now
             await self._deliver(key, title, message)
         del self.active[:-20]
         # a warning whose cause is gone leaves the active list
@@ -147,6 +166,18 @@ class HccWarnings:
             or w["key"] in true_keys
         ]
         return self.active
+
+    def _cooldown_ok(self, key: str, now: float) -> bool:
+        """The same warning re-fires at most once per COOLDOWN_S.
+
+        Without this a flapping condition (sensor on the availability
+        edge, battery hovering at the threshold) re-delivers every time
+        it dips back under its trigger — notification spam.
+        """
+        last = self._fired_at.get(key)
+        if last is not None and now - last < COOLDOWN_S:
+            return False
+        return True
 
     def end_key(self, key: str) -> None:
         """A warning's cause is gone — drop it from the active list."""

@@ -38,6 +38,19 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+
+def _row_ts(r: dict[str, Any]) -> float:
+    """Row timestamp as epoch seconds (0 when unparsable)."""
+    ts = r.get("ts")
+    if not ts:
+        return 0.0
+    try:
+        return datetime.fromisoformat(
+            str(ts).replace("Z", "+00:00")
+        ).timestamp()
+    except (ValueError, TypeError):
+        return 0.0
+
 _LOGGER = logging.getLogger(__name__)
 
 DIR_NAME = "home_climate_training"
@@ -71,6 +84,9 @@ class TrainingDataLogger:
         self.last_row_ts: str | None = None
         self._pruned_month: str | None = None
         self._dir: Path | None = None
+        # wellbeing parse cache — keyed by (days, file mtimes)
+        self._wellbeing_cache: dict[tuple, list[dict[str, Any]]] = {}
+
         if hass is not None:
             try:
                 self._dir = Path(hass.config.path(DIR_NAME))
@@ -156,36 +172,50 @@ class TrainingDataLogger:
     def wellbeing(self, days: int = 14) -> dict[str, Any]:
         """Boiler wellbeing from the training rows: flame share, modulation
         histogram, burner starts and flame-on durations, condensing share.
-        Computed from the last `days` days of per-minute rows."""
+        Computed from the last `days` days of per-minute rows.
+
+        The corpus is parsed once per file mtime and cached — the panel
+        polls this every visit and re-reading ~13 months of JSONL per
+        call was the heaviest thing on the executor (2026-12 audit)."""
         import statistics as _stats
 
         cutoff = time.time() - days * 86400
-        rows: list[dict[str, Any]] = []
-        try:
-            if self._dir.is_dir():
-                for path in sorted(self._dir.glob("data-*.jsonl")):
-                    with path.open("r", encoding="utf-8") as fh:
-                        for line in fh:
-                            line = line.strip()
-                            if not line:
-                                continue
-                            try:
-                                r = json.loads(line)
-                            except (ValueError, TypeError):
-                                continue
-                            ts = r.get("ts")
-                            if not ts:
-                                continue
-                            try:
-                                t = datetime.fromisoformat(
-                                    str(ts).replace("Z", "+00:00")
-                                ).timestamp()
-                            except (ValueError, TypeError):
-                                continue
-                            if t >= cutoff:
-                                rows.append(r)
-        except OSError:
-            return {"available": False}
+        cache_key = (days, tuple(
+            (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+            for p in sorted(self._dir.glob("data-*.jsonl"))
+        ) if self._dir.is_dir() else ())
+        cached = self._wellbeing_cache.get(cache_key)
+        rows: list[dict[str, Any]] | None = None
+        if cached is not None:
+            rows = [r for r in cached if _row_ts(r) >= cutoff]
+        if rows is None:
+            rows = []
+            try:
+                if self._dir.is_dir():
+                    for path in sorted(self._dir.glob("data-*.jsonl")):
+                        with path.open("r", encoding="utf-8") as fh:
+                            for line in fh:
+                                line = line.strip()
+                                if not line:
+                                    continue
+                                try:
+                                    r = json.loads(line)
+                                except (ValueError, TypeError):
+                                    continue
+                                ts = r.get("ts")
+                                if not ts:
+                                    continue
+                                try:
+                                    t = datetime.fromisoformat(
+                                        str(ts).replace("Z", "+00:00")
+                                    ).timestamp()
+                                except (ValueError, TypeError):
+                                    continue
+                                if t >= cutoff:
+                                    rows.append(r)
+            except OSError:
+                return {"available": False}
+            self._wellbeing_cache = {cache_key: rows}
         if len(rows) < 60:
             return {"available": False, "minutes": len(rows)}
 

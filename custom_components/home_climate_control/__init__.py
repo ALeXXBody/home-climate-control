@@ -100,6 +100,9 @@ _SANITIZE_KEYS = {
     "floor_flow_sensor": (str, type(None)),
     "floor_pump_entity": (str, type(None)),
     "floor_surface_max": (int, float, type(None)),
+    # demo rooms re-seed their physics from this — dropping it left
+    # backup-restored demo houses with no temperature seed
+    "demo_start_temp": (int, float, type(None)),
 }
 
 
