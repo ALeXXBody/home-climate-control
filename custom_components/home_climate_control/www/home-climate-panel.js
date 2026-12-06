@@ -1402,7 +1402,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc2-slim-ico img.zc-img,
         #hcc-zones-wrap .zc2-slim-ico .zc-vec svg { width: 19px; height: 19px; }
         #hcc-zones-wrap .zc2-slim-ico + .zc2-idcol { min-width: 0; }
-        #hcc-zones-wrap .zc2-slim-ico + .zc2-idcol .zc-name { font-size: 1.02rem; }
+        #hcc-zones-wrap .zc2-slim-ico + .zc2-idcol .zc-name { font-size: 1.45rem; }
         #hcc-zones-wrap .card.zone.zc2.slim .zc2-big { font-size: 2rem; }
         #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i.dec { font-size: 1rem; margin-top: .4em; }
         #hcc-zones-wrap .card.zone.zc2.slim .zc2-big i { font-size: .72rem; margin-top: .6em; }
@@ -1427,7 +1427,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc2-head .zc-ico .zc-vec svg { width: 26px; height: 26px; }
         #hcc-zones-wrap .zc2-idcol { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
         #hcc-zones-wrap .zc2-head .zc-name {
-          font-size: 1.28rem; font-weight: 300; letter-spacing: .02em; line-height: 1.15;
+          font-size: 1.8rem; font-weight: 300; letter-spacing: .02em; line-height: 1.15;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         #hcc-zones-wrap .zc2-state {
