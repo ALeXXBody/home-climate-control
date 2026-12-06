@@ -162,10 +162,6 @@ class HomeClimatePanel extends HTMLElement {
       // Settings switches are controls, never navigation. Stop the click at
       // the panel root so HA or another delegated handler cannot interpret it
       // as a dashboard navigation gesture.
-      if (t.closest && t.closest(".hcc-switch")) {
-        ev.stopPropagation();
-        return;
-      }
       // Slim room cards: clicking the row expands it to the full card;
       // clicking the name block of a full card collapses it again.
       const collapser = t.closest("[data-zone-collapse]");
@@ -1245,99 +1241,6 @@ class HomeClimatePanel extends HTMLElement {
         .diag-kv .k { color: var(--secondary-text-color, #999); font-size: .8rem; }
         .diag-kv .v { font-weight: 600; font-variant-numeric: tabular-nums; }
         .diag-summary { float: right; font-size: .8rem; color: var(--secondary-text-color,#999); }
-        .settings-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-          gap: 12px;
-        }
-        .settings-grid > .card {
-          min-width: 0;
-          height: 100%;
-          box-sizing: border-box;
-        }
-        .settings-grid > .card h3 {
-          color: var(--primary-text-color, inherit);
-          font-size: .92rem;
-          letter-spacing: .02em;
-          text-transform: none;
-          padding-bottom: 9px;
-          border-bottom: 1px solid var(--divider-color, #2a2a2a);
-        }
-        .settings-grid > .card > label:not(.hcc-switch) {
-          display: block;
-          font-size: .78rem;
-          color: var(--secondary-text-color, #aaa);
-          margin: 10px 0 5px;
-        }
-        .settings-grid input[type="number"],
-        .settings-grid select {
-          box-sizing: border-box;
-          min-height: 38px;
-        }
-        .hcc-switch {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          margin: 12px 0;
-          position: relative; /* anchors the hidden input inside the row */
-          color: var(--primary-text-color, inherit);
-          font-size: .9rem;
-          cursor: pointer;
-          white-space: nowrap;
-          width: fit-content;
-        }
-        .hcc-switch input {
-          position: absolute;
-          opacity: 0;
-          width: 1px;
-          height: 1px;
-        }
-        .hcc-switch-track {
-          /* MUST be non-inline: bare <span> ignores width/height, which
-             collapsed the pill to zero width (the knob then floated free
-             over the text). */
-          display: inline-block;
-          position: relative;
-          width: 42px;
-          height: 24px;
-          flex: 0 0 auto;
-          border-radius: 999px;
-          background: var(--disabled-text-color, #777);
-          transition: background .18s ease;
-        }
-        .hcc-switch-track::after {
-          content: "";
-          position: absolute;
-          top: 3px;
-          left: 3px;
-          width: 18px;
-          height: 18px;
-          border-radius: 50%;
-          background: #fff;
-          box-shadow: 0 1px 3px #0006;
-          transition: transform .18s ease, background .18s ease;
-        }
-        .hcc-switch input:checked + .hcc-switch-track {
-          /* solid green — same Material green as the header status pill */
-          background: #4caf50;
-        }
-        .hcc-switch input:checked + .hcc-switch-track::after {
-          transform: translateX(18px);
-          background: #fff;
-        }
-        .hcc-switch input:focus-visible + .hcc-switch-track {
-          outline: 2px solid var(--primary-color, #03a9f4);
-          outline-offset: 2px;
-        }
-        .settings-save {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          margin-top: 14px;
-          padding-top: 10px;
-          border-top: 1px solid var(--divider-color, #2a2a2a);
-        }
-        .settings-save button { margin-top: 0 !important; }
         .chips {
           display: flex;
           flex-wrap: wrap;
@@ -1376,7 +1279,6 @@ class HomeClimatePanel extends HTMLElement {
           white-space: nowrap;
         }
         @media (max-width: 620px) {
-          .settings-grid { grid-template-columns: 1fr; }
         }
         .badge {
           display: inline-block;
@@ -1416,9 +1318,6 @@ class HomeClimatePanel extends HTMLElement {
         .ota-done { color: #a5d6a7; font-size: 13px; margin-top: 8px; }
         .zones { display: flex; flex-direction: column; gap: 12px; }
         /* Rooms tab — compact cards */
-
-
-
 
         /* ── PROPOSAL F: glasshouse glow card ───────────────────────────── */
         #hcc-zones-wrap .card.zone.zc2::before {
@@ -1988,7 +1887,6 @@ class HomeClimatePanel extends HTMLElement {
         }
         .z-row2 select { padding: 4px 8px; }
 
-
         #hcc-zones-wrap .zones { gap: 14px; }
         #hcc-zones-wrap .floor-head { margin-bottom: 6px; }
         #hcc-zones-wrap .card {
@@ -2301,20 +2199,6 @@ class HomeClimatePanel extends HTMLElement {
         .ctl-grid .row button,
         .ctl-grid .row span { flex: 0 0 auto; }
         .ctl-grid .row:has(input[type="range"]) { grid-column: 1 / -1; }
-        /* ── settings rows: label left, control right ── */
-        .set-row {
-          display: flex; align-items: center; justify-content: space-between;
-          gap: 14px; padding: 7px 0;
-          border-bottom: 1px solid rgba(255,255,255,.05);
-        }
-        .set-row:last-child { border-bottom: 0; }
-        .set-row .set-l { font-size: .8rem; color: #c7d0d9; flex: 1 1 auto; }
-        .set-row input, .set-row select {
-          flex: 0 1 auto; width: auto; min-width: 120px; max-width: 220px;
-          padding: 6px 10px;
-        }
-        .settings-grid .card h3 { margin-bottom: 2px; }
-
         /* ── Glasshouse controls: the whole app speaks one language ── */
         button {
           cursor: pointer;
@@ -3136,7 +3020,6 @@ class HomeClimatePanel extends HTMLElement {
       .finally(() => { this._roomHistFetching = false; });
   }
 
-
   /** PROPOSAL C: preset chips (one-tap profiles). Manual rooms: a chip
       sets the room's reference target. */
   _presetChipsHtml(z, manual = false) {
@@ -3341,41 +3224,6 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   /** Inline-SVG bar chart for one per-day series (rows sorted by day asc). */
-  _dailyBars({ title, rows, key, unit = "", color = "#4fc3f7", days = 30 }) {
-    if (!rows || !rows.length) return "";
-    const W = 640, H = 190, PAD = 42, PBASE = 22;
-    const data = rows.slice(-days);
-    const vals = data.map(r => (typeof r[key] === "number" ? r[key] : 0));
-    const top = Math.max(0.01, Math.max(...vals)) * 1.1;
-    const n = data.length;
-    const plotW = W - PAD - 4, plotH = H - PBASE - 18;
-    const sx = (i) => PAD + (i / n) * plotW;
-    const sy = (v) => (H - PBASE) - (v / top) * plotH;
-    const bw = plotW / n - 2;
-    const fmtV = (v) => v >= 1000
-      ? `${(v / 1000).toFixed(1)}k`
-      : (v >= 100 ? v.toFixed(0) : v.toFixed(1));
-    const grid = [0, 0.5, 1].map((f) => {
-      const y = sy(top * f).toFixed(1);
-      return `<line x1="${PAD}" y1="${y}" x2="${W - 4}" y2="${y}" stroke="#fff" stroke-opacity=".07"/>
-        <text x="${PAD - 6}" y="${+y + 3}" fill="#ffffff88" font-size="9" text-anchor="end">${fmtV(top * f)}</text>`;
-    }).join("");
-    const every = Math.max(1, Math.ceil(n / 8));
-    const xlabels = data.map((r, i) => (i % every === 0 || i === n - 1)
-      ? `<text x="${sx(i).toFixed(1)}" y="${H - 6}" fill="#ffffff88" font-size="9" text-anchor="middle">${r.day.slice(5)}</text>`
-      : "").join("");
-    const bars = data.map((r, i) => {
-      const v = typeof r[key] === "number" ? r[key] : 0;
-      const y = sy(v), h = (H - PBASE) - y;
-      return `<rect x="${(sx(i) + 1).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}"
-        height="${Math.max(0, h).toFixed(1)}" rx="2" fill="${color}" opacity=".9">
-        <title>${this._esc(r.day)}: ${typeof r[key] === "number" ? r[key] : 0} ${this._esc(unit.trim())}</title></rect>`;
-    }).join("");
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;background:#10151c;border-radius:10px" role="img">
-        <text x="${PAD}" y="14" fill="#8ab" font-size="11">${title}</text>
-        ${grid}${bars}${xlabels}
-      </svg>`;
-  }
 
   _healthHtml(sys) {
     const rooms = sys.boiler?.health?.rooms || {};
@@ -5528,7 +5376,6 @@ class HomeClimatePanel extends HTMLElement {
         url = item?.url;
         label = item?.title || selection;
       }
-
 
       this._busy[nodeId] = true;
       this._notice = null;
