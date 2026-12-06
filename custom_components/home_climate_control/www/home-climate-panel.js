@@ -1465,7 +1465,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc2-tgtchip .v i.dec { font-size: .85rem; }
         #hcc-zones-wrap .zc2-tgtchip .lbl {
           font-size: .55rem; letter-spacing: .24em; text-transform: uppercase;
-          color: #5fc9e0; margin-top: 1px;
+          color: #67e1f7; margin-top: 1px;
         }
         #hcc-zones-wrap .zc2-tgtchip.muted { border-color: rgba(255,255,255,.1); background: rgba(255,255,255,.03); }
         #hcc-zones-wrap .zc2-tgtchip.muted .v { color: #aeb9c5; }
@@ -2101,6 +2101,7 @@ class HomeClimatePanel extends HTMLElement {
 
         /* ── month heatmap (Energy) ── */
         .hm-card { padding: 12px 16px; }
+        #hcc-stats-wrap { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
         .hm-row { display: flex; gap: 4px; }
         .hm-cell {
           flex: 0 0 30px; width: 30px; height: 34px; border-radius: 7px;
@@ -2479,7 +2480,7 @@ class HomeClimatePanel extends HTMLElement {
         }
         /* ── SETTINGS — the policy desk (settings-a.html transfer;
            rem values rescaled ×16/14 for HA's 14px root) ── */
-        .so-root { min-width: 0; }
+        .so-root { min-width: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
         .so-root .band { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
         .so-root .band .wide { grid-column: 1/-1; }
         .so-root .card { border-radius: 18px; padding: 14px 18px; background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.015) 55%, rgba(0,0,0,.1)); border: 1px solid rgba(255,255,255,.07); margin: 0 0 0; }
