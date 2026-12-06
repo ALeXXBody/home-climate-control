@@ -138,6 +138,7 @@ async def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get_curve)
     websocket_api.async_register_command(hass, ws_set_zone)
     websocket_api.async_register_command(hass, ws_set_options)
+    websocket_api.async_register_command(hass, ws_set_holiday)
     websocket_api.async_register_command(hass, ws_calibrate_zone)
     websocket_api.async_register_command(hass, ws_add_zone)
     websocket_api.async_register_command(hass, ws_rename_zone)
@@ -472,6 +473,12 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                 "setup": _setup_health(hass, entry_id, controller, zones_out),
                 "update_info": update_info,
                 "zones": zones_out,
+                "holiday_preheat_at": getattr(controller, "_holiday_preheat_at", None),
+                "holiday_until_ts": max(
+                    (getattr(z, "holiday_until_ts", None) or 0
+                     for z in getattr(controller, "zones", []) or []),
+                    default=0,
+                ) or None,
             }
         )
 
@@ -668,6 +675,102 @@ async def ws_calibrate_zone(
         return
 
     connection.send_result(msg["id"], {**result, "status": await _async_collect_status(hass)})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/set_holiday",
+    vol.Required("hours"): vol.All(vol.Coerce(float), vol.Range(min=0, max=720)),
+    vol.Optional("preheat_lead_min"): vol.All(vol.Coerce(int), vol.Range(min=0, max=360)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_holiday(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """House-wide away with return planning: every smart room holds the
+    away preset until the return time; the revert fires PRE-HEAT LEAD
+    minutes before the return so the house is warm on arrival."""
+    import time as _time
+    from homeassistant.helpers.event import async_call_later as _acl
+
+    hours = float(msg["hours"])
+    lead_min = int(msg.get("preheat_lead_min") or 45)
+    now = _time.time()
+    if hours <= 0:
+        # end holiday: revert every room right now
+        controllers = [
+            d["controller"] for d in (hass.data.get(DOMAIN) or {}).values()
+            if isinstance(d, dict) and "controller" in d
+        ]
+        for c in controllers:
+            cancel = getattr(c, "_holiday_cancel", None)
+            if cancel:
+                cancel()
+                c._holiday_cancel = None
+            for z in getattr(c, "zones", []) or []:
+                if getattr(z, "heater_control", "smart") != "manual":
+                    await z.async_holiday_end()
+            sched = getattr(c, "schedule", None)
+            if sched is not None:
+                try:
+                    sched.apply(force=True)
+                except Exception:  # noqa: BLE001
+                    pass
+            occ = getattr(c, "occupancy", None)
+            if occ is not None:
+                try:
+                    occ.apply(force=True)
+                except Exception:  # noqa: BLE001
+                    pass
+        connection.send_result(msg["id"], {"ok": True, "status": await _async_collect_status(hass)})
+        return
+    until = now + hours * 3600
+    revert_at = max(now + 5, until - lead_min * 60)
+
+    controllers = [
+        d["controller"] for d in (hass.data.get(DOMAIN) or {}).values()
+        if isinstance(d, dict) and "controller" in d
+    ]
+    zones = [z for c in controllers for z in getattr(c, "zones", []) or []
+             if getattr(z, "heater_control", "smart") != "manual"]
+
+    # a new holiday replaces any running one
+    for c in controllers:
+        cancel = getattr(c, "_holiday_cancel", None)
+        if cancel:
+            cancel()
+            c._holiday_cancel = None
+
+    for z in zones:
+        await z.async_holiday_start(until)
+
+    async def _revert(_now=None):
+        for c in controllers:
+            c._holiday_cancel = None
+            for z in getattr(c, "zones", []) or []:
+                if getattr(z, "heater_control", "smart") == "manual":
+                    continue
+                z.hass.async_create_task(z.async_holiday_end())
+            sched = getattr(c, "schedule", None)
+            if sched is not None:
+                try:
+                    sched.apply(force=True)
+                except Exception:  # noqa: BLE001
+                    pass
+            occ = getattr(c, "occupancy", None)
+            if occ is not None:
+                try:
+                    occ.apply(force=True)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    for c in controllers:
+        c._holiday_cancel = _acl(hass, revert_at - now, _revert)
+        c._holiday_preheat_at = revert_at
+
+    connection.send_result(msg["id"], {"ok": True, "status": await _async_collect_status(hass)})
 
 
 def _detect_trv_position_entity(

@@ -51,6 +51,7 @@ from .const import (
     VALVE_WRITE_INTERVAL_S,
     ZONE_PRESETS,
     PRESET_BOOST,
+    PRESET_AWAY,
 )
 from .balancing import BalanceMonitor
 from .co2 import Co2Guard
@@ -309,6 +310,8 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # what the room returns to when the timer runs out.
         self._boost_prev: tuple[str, str] | None = None
         self._boost_cancel = None
+        self._holiday_prev: tuple[str, str] | None = None
+        self.holiday_until_ts: float | None = None
         self._schedule_preheat: bool = False
 
         # ── Per-room optional extras ────────────────────────────────────
@@ -780,11 +783,65 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             await self._push_setpoint_to_trv("boost revert to schedule")
             self._safe_write_ha_state()
 
+    async def async_holiday_start(self, until_ts: float) -> None:
+        """House-wide away hold: the room sits on the away preset with a
+        'holiday' source until the mode ends — schedule and occupancy both
+        wait. Ended by the system-level revert timer (set_holiday)."""
+        import time as _time
+
+        if self.heater_control == "manual":
+            return
+        if self._preset_source == "user":
+            self._holiday_prev = (self._preset, self._target_temp)
+        else:
+            self._holiday_prev = None
+        self._preset = PRESET_AWAY
+        self._preset_source = "holiday"
+        self._preheat_active = False
+        temps = getattr(self.coordinator, "preset_temps", None)
+        if not isinstance(temps, dict):
+            temps = DEFAULT_PRESET_TEMPS
+        try:
+            pt = float(temps["away"])
+            self._target_temp = min(self._attr_max_temp, max(self._attr_min_temp, pt))
+        except (KeyError, TypeError, ValueError):
+            pass
+        self.holiday_until_ts = until_ts
+        await self._push_setpoint_to_trv("holiday away")
+        self._safe_write_ha_state()
+
+    async def async_holiday_end(self) -> None:
+        """Holiday over: restore the user's sticky intent, or hand the room
+        back to schedule/occupancy (they re-apply on their next tick)."""
+        import time as _time
+
+        self.holiday_until_ts = None
+        prev = getattr(self, "_holiday_prev", None)
+        self._holiday_prev = None
+        if prev is not None:
+            preset, temp = prev
+            self._preset = preset
+            self._preset_source = "user"
+            try:
+                self._target_temp = min(
+                    self._attr_max_temp, max(self._attr_min_temp, float(temp))
+                )
+            except (TypeError, ValueError):
+                pass
+        else:
+            self._preset = "none"
+            self._preset_source = "schedule"
+        await self._push_setpoint_to_trv("holiday ended")
+        self._safe_write_ha_state()
+
     def apply_schedule_preset(self, preset_mode: str) -> bool:
         """Apply a timetable preset (sync). Returns True if the room changed."""
         if preset_mode not in ZONE_PRESETS:
             return False
         if self.heater_control == "manual":
+            return False
+        # A holiday holds the room: schedule AND occupancy wait until it ends.
+        if getattr(self, "_preset_source", "") == "holiday":
             return False
         # occupancy's sticky source counts as schedule-applied too —
         # otherwise occupancy-owned rooms re-push at every control tick

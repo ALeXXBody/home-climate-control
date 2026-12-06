@@ -231,6 +231,59 @@ class HomeClimatePanel extends HTMLElement {
         this._adaptRoomForm(pfx);
         return;
       }
+      if (t.closest('[data-action="holiday-open"]')) {
+        this._holidayModal = true;
+        this._render();
+        return;
+      }
+      if (t.closest('[data-action="holiday-cancel"]')
+          || (t.classList && t.classList.contains("modal-back") && this._holidayModal)) {
+        this._holidayModal = false;
+        this._render();
+        return;
+      }
+      if (t.closest('[data-action="holiday-end"]')) {
+        this._hass?.callWS({ type: "home_climate_control/set_holiday", hours: 0 })
+          .then(() => this._refresh()).catch(() => {});
+        return;
+      }
+      const durChip = t.closest && t.closest("[data-holiday-dur]");
+      if (durChip) {
+        // Tonight/Weekend/…: prefill the return datetime
+        const inp = this.shadowRoot.getElementById("hol-until");
+        if (inp) {
+          const d = new Date(Date.now() + parseFloat(durChip.dataset.holidayDur) * 86400000);
+          d.setHours(18, 0, 0, 0);
+          inp.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+            .toISOString().slice(0, 16);
+        }
+        return;
+      }
+      const leadChip = t.closest && t.closest("[data-hol-lead]");
+      if (leadChip) {
+        this._holLead = parseInt(leadChip.dataset.holLead, 10);
+        const hid = this.shadowRoot.getElementById("hol-lead");
+        if (hid) { hid.value = this._holLead; hid.dispatchEvent(new Event("change", { bubbles: true })); }
+        leadChip.parentElement.querySelectorAll(".dur").forEach((b) =>
+          b.classList.toggle("a", b === leadChip));
+        return;
+      }
+      if (t.closest('[data-action="holiday-confirm"]')) {
+        const inp = this.shadowRoot.getElementById("hol-until");
+        const until = inp && inp.value ? new Date(inp.value).getTime() : 0;
+        if (!Number.isFinite(until) || until <= Date.now()) {
+          this._flashNotice("Pick a return time in the future.");
+          return;
+        }
+        const hours = Math.max(0.25, (until - Date.now()) / 3600000);
+        const lead = this._holLead ?? 45;
+        this._holidayModal = false;
+        this._hass.callWS({
+          type: "home_climate_control/set_holiday",
+          hours, preheat_lead_min: lead,
+        }).then(() => this._refresh()).catch(() => {});
+        return;
+      }
       const boostBtn = t.closest && t.closest("[data-boost-min]");
       if (boostBtn) {
         const id = boostBtn.getAttribute("data-entity");
@@ -2321,6 +2374,19 @@ class HomeClimatePanel extends HTMLElement {
         .e-badge.down{color:#3ecf8e;border-color:rgba(62,207,142,.35);background:rgba(62,207,142,.08)}
         .e-badge.up{color:#ffb469;border-color:rgba(255,157,60,.35);background:rgba(255,157,60,.08)}
         .e-badge .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px 2px currentColor}
+        /* holiday (holiday-mock.html transfer) */
+        #hcc-live .hol-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+          padding: 10px 16px; border-radius: 16px; margin: 2px 0 10px;
+          background: rgba(255,157,60,.08); border: 1px solid rgba(255,157,60,.35); color: #ffb469; }
+        #hcc-live .hol-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+          box-shadow: 0 0 10px 2px rgba(255,157,60,.55); animation: zcBoost 1.6s ease-in-out infinite; flex: 0 0 auto; }
+        #hcc-live .hol-banner b { color: #e8ecf1; font-weight: 500; }
+        #hcc-live .hol-stop { margin-left: auto; }
+        .hol-flds { display: flex; gap: 12px; flex-wrap: wrap; }
+        .hol-preview { display: flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 12px;
+          background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); margin-top: 12px;
+          font-size: .823rem; color: #9aa7b5; }
+        .hol-preview b { color: #e8ecf1; font-weight: 500; }
         .e-trow{display:flex;gap:26px;flex-wrap:wrap;padding:6px 0 2px}
         .e-trow .e-hstat{display:flex;flex-direction:column;gap:2px}
         .e-t-sub{font-size:.72rem;color:#6b7784;line-height:1.5;margin:10px 0 0}
@@ -2593,6 +2659,7 @@ class HomeClimatePanel extends HTMLElement {
     this._applyRoomFlash(root);
     this._populateBoilerCatalog();
     this._reapplyFolds(root); // a full render must not close open folds
+    if (this._holidayModal) this._holidayPreview();
     if (this._addingRoom) this._adaptRoomForm("nr");
     if (this._editingZone) this._adaptRoomForm("er");
     this._fitScale();
@@ -3831,17 +3898,74 @@ class HomeClimatePanel extends HTMLElement {
 
   _addRoomHeaderHtml() {
     // "+ Add room" row shown over the room list (and the empty state);
-    // includes the add/edit popup when one is open.
+    // includes the add/edit popup when one is open, and the Holiday
+    // control (house-wide away with return planning).
+    const s = this._systems()[0] || {};
+    const holidayActive = s.holiday_until_ts != null && s.holiday_until_ts > Date.now() / 1000;
+    const suitcase = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="width:15px;height:15px">
+        <rect x="4" y="8" width="16" height="11" rx="2.5"/>
+        <path d="M9.5 8V6.5A2.5 2.5 0 0 1 12 4v0a2.5 2.5 0 0 1 2.5 2.5V8"/>
+        <path d="M4 13h16"/></svg>`;
     let out = "";
-    if (!this._addingRoom) {
+    if (holidayActive) {
+      const until = new Date(s.holiday_until_ts * 1000).toLocaleString([], {
+        weekday: "short", hour: "2-digit", minute: "2-digit" });
+      const preheat = s.holiday_preheat_at
+        ? ` · pre-heating starts <b>${new Date(s.holiday_preheat_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b>`
+        : "";
       out += `
-        <div style="display:flex;justify-content:flex-end;margin:2px 0 10px">
+        <div class="hol-banner">
+          <span class="hol-dot"></span>
+          <span>Holiday — house away until <b>${this._esc(until)}</b>${preheat} · every room on away</span>
+          <button type="button" class="ghost hol-stop" data-action="holiday-end">End holiday</button>
+        </div>`;
+    } else {
+      out += `
+        <div style="display:flex;justify-content:flex-end;margin:2px 0 10px;gap:10px">
+          <button type="button" class="ghost" data-action="holiday-open"
+            style="display:inline-flex;align-items:center;gap:7px">${suitcase}Holiday</button>
           <button type="button" class="e-primary" data-zone-action="add">+ Add room</button>
         </div>`;
-      return out;
     }
-    out += `
+    if (this._holidayModal) {
+      const dflt = new Date(Date.now() + 7 * 86400000);
+      dflt.setMinutes(0, 0, 0);
+      const iso = new Date(dflt.getTime() - dflt.getTimezoneOffset() * 60000)
+        .toISOString().slice(0, 16);
+      out += `
+      <div class="modal-back" data-zone-action="holiday-close"><div class="modal-card">
+        <div class="mhead"><div class="mchip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#9aa7b5" stroke-width="1.6" style="width:20px;height:20px">
+            <rect x="4" y="8" width="16" height="11" rx="2.5"/>
+            <path d="M9.5 8V6.5A2.5 2.5 0 0 1 12 4v0a2.5 2.5 0 0 1 2.5 2.5V8"/>
+            <path d="M4 13h16"/></svg></div>
+          <div class="mtitle">Holiday — house-wide away</div></div>
+        <p class="q">Every controlled room drops to the away preset until you're back. Heating restarts before the return so the house is warm when you walk in — schedule and occupancy wait until then.</p>
+        <div class="hol-flds">
+          <span class="mini"><i>Away for</i>
+            <span style="display:flex;gap:6px;flex-wrap:wrap;padding-top:2px">
+              ${[["Tonight", 1], ["Weekend", 3], ["1 week", 7], ["2 weeks", 14]].map(([l, d]) =>
+                `<button type="button" class="dur" data-holiday-dur="${d}" data-until-input="hol-until">${l}</button>`).join("")}
+            </span></span>
+          <span class="mini"><i>…or until (date &amp; time)</i><input type="datetime-local" id="hol-until" value="${iso}"></span>
+          <span class="mini"><i>Pre-heat lead</i>
+            <span style="display:flex;gap:6px;padding-top:2px">
+              ${[[30, "30 min"], [45, "45 min"], [60, "1 h"], [0, "Off"]].map(([m, l]) =>
+                `<button type="button" class="dur ${m === (this._holLead ?? 45) ? "a" : ""}" data-hol-lead="${m}">${l}</button>`).join("")}
+            </span></span>
+        </div>
+        <div class="hol-preview"><span id="hol-preview-text"></span></div>
+        <input type="hidden" id="hol-lead" value="${this._holLead ?? 45}">
+        <div class="act">
+          <button type="button" class="ghost" data-action="holiday-cancel">Cancel</button>
+          <button type="button" class="go" data-action="holiday-confirm">Away</button>
+        </div>
+      </div></div>`;
+    }
+    if (this._addingRoom) {
+      out += `
       <div class="modal-back" data-zone-action="modal-close"><div class="modal-card">${this._roomFormHtml(null)}</div></div>`;
+    }
     return out;
   }
 
@@ -4074,6 +4198,32 @@ class HomeClimatePanel extends HTMLElement {
     if (manual) return { cls: "manual", text: "✋ manual" };
     if (valveMode) return { cls: "valve", text: "🎛 valve" };
     return { cls: "smart", text: "⚡ smart" };
+  }
+
+  /** Keep the holiday popup's return plan in sync with the chosen time. */
+  _holidayPreview() {
+    const root = this.shadowRoot;
+    const inp = root.getElementById("hol-until");
+    const lead = root.getElementById("hol-lead");
+    const out = root.getElementById("hol-preview-text");
+    if (!inp || !out) return;
+    const update = () => {
+      const until = inp.value ? new Date(inp.value) : null;
+      const leadH = parseFloat(lead && lead.value) || 0;
+      if (!until || Number.isNaN(until.getTime())) { out.textContent = ""; return; }
+      const untilStr = until.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+      const warm = new Date(until.getTime() - leadH * 3600000);
+      const warmStr = leadH > 0 ? ` · house starts warming <b>${warm.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b>` : " · no pre-heat";
+      out.innerHTML = `Return <b>${this._esc(untilStr)}</b>${warmStr} · rooms revert to their own schedules after`;
+    };
+    if (!inp.dataset.bound) {
+      inp.dataset.bound = "1";
+      inp.addEventListener("input", update);
+      inp.addEventListener("change", update);
+      const leadEl = root.getElementById("hol-lead");
+      if (leadEl) leadEl.addEventListener("change", update);
+    }
+    update();
   }
 
   /** Show only the fields that mean something for the chosen heating —
