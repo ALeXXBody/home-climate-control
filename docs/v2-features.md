@@ -16,7 +16,7 @@ and where it stands. Statuses: `planned → mocked → building → shipped`.
 | 8 | The learner's story — coefficient-over-time chart + adjustment log | backend + panel | **shipped** | history persisted in the tuner store; chart + log in the coefficient card |
 | 9 | Data export — CSV of daily statistics rows | panel | **shipped** | verified: 32-row CSV downloaded from the bench |
 | 10 | Assist intents — "set the living room to 22" | config | **shipped (verified)** | the zone climate entities already carry the right traits — voice works natively; verified live end-to-end |
-| — | Sonoff TRV + external temperature sensor | backend | owner-driven | the owner defines the mechanism; builds on the existing external-sensor plumbing |
+| — | Sonoff TRV + external temperature sensor | backend | **shipped** | continuous local-calibration offset: the TRV tracks the room sensor |
 
 ## Rules carried from the ledger
 
