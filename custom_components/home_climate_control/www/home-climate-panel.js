@@ -2102,6 +2102,7 @@ class HomeClimatePanel extends HTMLElement {
         /* ── month heatmap (Energy) ── */
         .hm-card { padding: 12px 16px; }
         #hcc-stats-wrap { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+        #hcc-live { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
         .hm-row { display: flex; gap: 4px; }
         .hm-cell {
           flex: 0 0 30px; width: 30px; height: 34px; border-radius: 7px;
