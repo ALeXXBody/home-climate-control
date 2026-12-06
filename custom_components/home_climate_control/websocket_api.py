@@ -298,6 +298,11 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                     "window_sensors": list(
                         getattr(zone, "window_sensor_entities", []) or []
                     ),
+                    "schedule": [
+                        {"days": list(w.get("days", [])), "start": w.get("start"),
+                         "end": w.get("end"), "temp": w.get("temp")}
+                        for w in (getattr(zone, "schedule", []) or [])
+                    ],
                     "trv": getattr(zone, "trv_entity", None),
                     "trv_climates": list(
                         getattr(zone, "trv_entities", None)

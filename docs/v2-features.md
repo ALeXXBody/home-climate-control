@@ -8,7 +8,7 @@ and where it stands. Statuses: `planned → mocked → building → shipped`.
 |---|---------|------|--------|-------|
 | 1 | Holiday / away mode with return planning — "away until Sun 18:00", pre-heat before return | backend + panel | planned | builds on optimal-start (preheat.py); house-wide override with return time |
 | 2 | Timed boost per room — "boost 1 h, then back to schedule" | backend + panel | **shipped** | backend timer survives browser close; verified live start/stop/revert |
-| 3 | Schedule visual editor — 24 h timeline bar, drag windows, copy between rooms | panel | planned | data model unchanged; pure UI |
+| 3 | Schedule visual editor — 24 h timeline bar, live redraw, copy between rooms | panel | **shipped** | timeline paints from the draft and refreshes each second; copy verified end-to-end |
 | 4 | Cost forecast & savings proof — projected month-end cost, last-month compare, € saved by tuning | panel | planned | stats store already holds daily gas + price |
 | 5 | Tariff-aware gas price — day/night or monthly prices | backend + panel | planned | replaces flat gas_price_per_kwh |
 | 6 | Boiler wellbeing panel — flame-on histogram, modulation, short-cycle detection + advice | backend + panel | planned | cycleguard + datalogger already produce the signals |

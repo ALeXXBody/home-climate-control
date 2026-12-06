@@ -284,6 +284,18 @@ class HomeClimatePanel extends HTMLElement {
         }).then(() => this._refresh()).catch(() => {});
         return;
       }
+      if (t.closest && t.closest('[data-zone-action="sched-copy"]')) {
+        const sel = this.shadowRoot.getElementById("hcc-sched-copy");
+        const name = sel ? sel.value : "";
+        const src = (this._systems()[0]?.zones || []).find((zz) => zz.name === name);
+        if (src && Array.isArray(src.schedule) && src.schedule.length) {
+          this._scheduleDraft = src.schedule.map((w) => ({
+            days: [...(w.days || [])], start: w.start, end: w.end, temp: w.temp,
+          }));
+          this._render();
+        }
+        return;
+      }
       const boostBtn = t.closest && t.closest("[data-boost-min]");
       if (boostBtn) {
         const id = boostBtn.getAttribute("data-entity");
@@ -728,6 +740,8 @@ class HomeClimatePanel extends HTMLElement {
     // re-arm the push watchers from the fresh payload
     if (this._hass) this._collectWatchIds(this._systems()[0]);
     this._boostTick();
+    this._scheduleTimelineTick_();
+    if (this._schedulingZone) this._scheduleTimelinePaint();
   }
 
   /** Re-apply the remembered open state to rebuilt <details> folds. */
@@ -2385,6 +2399,24 @@ class HomeClimatePanel extends HTMLElement {
         .bwb-v.bwb-cy { color: #67e1f7; }
         .bwb-v.bwb-gr { color: #3ecf8e; }
         .bwb-s { display: block; font-size: .68rem; color: #6b7784; margin-top: 3px; }
+        /* schedule timeline (schedtl-mock.html transfer) */
+        .tl-cap { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 4px; }
+        .tl-t { font-size: .58rem; letter-spacing: .24em; text-transform: uppercase; color: #5a6570; }
+        .tl-capv { margin-left: auto; font-size: .8rem; color: #c7d0d9; font-variant-numeric: tabular-nums; }
+        #hcc-sched-tl { position: relative; height: 26px; border-radius: 8px;
+          background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.06);
+          background-color: #10151c; padding: 3px 0; }
+        #hcc-sched-tl .tl-win { position: absolute; top: 3px; bottom: 3px; border-radius: 6px;
+          background: rgba(0,210,245,.18); border: 1px solid rgba(0,210,245,.45);
+          display: flex; align-items: center; justify-content: center;
+          font-size: .68rem; color: #67e1f7; font-variant-numeric: tabular-nums;
+          overflow: hidden; white-space: nowrap; }
+        #hcc-sched-tl .tl-win.night { background: rgba(62,207,142,.14); border-color: rgba(62,207,142,.4); color: #3ecf8e; }
+        .tl-hours { display: flex; margin-top: 4px; }
+        .tl-hours span { flex: 1; font-size: .58rem; color: #5a6570; text-align: left; }
+        .copy { display: flex; align-items: center; gap: 8px; margin-top: 12px;
+          padding-top: 10px; border-top: 1px solid rgba(255,255,255,.05); flex-wrap: wrap; }
+        .copy .l { font-size: .62rem; letter-spacing: .28em; text-transform: uppercase; color: #5a6570; }
         /* holiday (holiday-mock.html transfer) */
         #hcc-live .hol-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
           padding: 10px 16px; border-radius: 16px; margin: 2px 0 10px;
@@ -2674,6 +2706,8 @@ class HomeClimatePanel extends HTMLElement {
     if (this._addingRoom) this._adaptRoomForm("nr");
     if (this._editingZone) this._adaptRoomForm("er");
     this._fitScale();
+    this._scheduleTimelineTick_();
+    if (this._schedulingZone) this._scheduleTimelinePaint();
     // the poll's change keys start in sync with what was just rendered —
     // otherwise the first poll after any render rebuilds identically
     if (sys) {
@@ -4088,11 +4122,68 @@ class HomeClimatePanel extends HTMLElement {
         <div class="mtitle">Schedule — ${this._esc(z.name || "")}</div>
         <span class="meta" style="margin-left:auto">${this._scheduleDraft.length} window${this._scheduleDraft.length === 1 ? "" : "s"}</span></div>
       <p class="q">Windows set the room's target while they run; outside them the room holds its set temperature. A window past midnight (e.g. 22:00 → 06:00) belongs to its start day. Away / Eco / Boost still override the program.</p>
+      <div class="tl-cap"><span class="tl-t">The day, drawn — every window's span</span>
+        <span class="tl-capv">${this._scheduleDraft.some((s) => (s.temp ?? 21) < 20) ? "setback windows in green" : "comfort windows in cyan"}</span></div>
+      <div class="tl-bar" id="hcc-sched-tl"></div>
+      <div class="tl-hours">${["00h", "03h", "06h", "09h", "12h", "15h", "18h", "21h"].map((h) => `<span>${h}</span>`).join("")}</div>
       ${wrows || '<p class="sub" style="margin:4px 0">No windows — the room heats at its set temperature around the clock.</p>'}
       <div class="act lay"><button type="button" class="ghost" data-zone-action="sched-add">+ Add window</button></div>
+      <div class="copy">
+        <span class="l">Copy from</span>
+        <select id="hcc-sched-copy" ${""}>
+          <option value="">— choose a room —</option>
+          ${(this._systems()[0]?.zones || [])
+            .filter((zz) => zz.name !== z.name && (zz.schedule || []).length)
+            .map((zz) => `<option value="${this._esc(zz.name || "")}">${this._esc(zz.name || "")}</option>`).join("")}
+        </select>
+        <button type="button" class="ghost" data-zone-action="sched-copy">Copy its windows here</button>
+      </div>
       <div class="act"><span class="meta" style="margin-right:auto">overlapping windows are rejected before saving</span>
         <button type="button" class="ghost" data-zone-action="sched-cancel">Cancel</button>
         <button type="button" class="a" data-zone-action="sched-save">Save</button></div>`;
+  }
+
+  /** Draw the schedule timeline from the draft: one bar, every window
+      placed where it runs (midnight wraps draw both halves). */
+  _scheduleTimelinePaint() {
+    const root = this.shadowRoot;
+    const bar = root.getElementById("hcc-sched-tl");
+    if (!bar) return;
+    const pct = (hhmm) => {
+      const [h, m] = String(hhmm || "0:0").split(":").map(Number);
+      return ((h || 0) * 60 + (m || 0)) / 1440 * 100;
+    };
+    const wins = this._scheduleDraft
+      .map((s) => ({ start: s.start, end: s.end, temp: s.temp ?? 21 }))
+      .filter((w) => w.start != null && w.end != null);
+    const blocks = [];
+    for (const w of wins) {
+      const a2 = pct(w.start), b = pct(w.end);
+      const cls = w.temp < 20 ? "tl-win night" : "tl-win";
+      const label = `${w.temp}°`;
+      if (b > a2) blocks.push(`<span class="${cls}" style="left:${a2.toFixed(2)}%;width:${(b - a2).toFixed(2)}%">${label}</span>`);
+      else {
+        blocks.push(`<span class="${cls}" style="left:${a2.toFixed(2)}%;width:${(100 - a2).toFixed(2)}%">${label}</span>`);
+        blocks.push(`<span class="${cls}" style="left:0%;width:${b.toFixed(2)}%">${label}</span>`);
+      }
+    }
+    bar.innerHTML = blocks.join("") || '<span style="font-size:.72rem;color:#5a6570">no windows — the room heats around the clock</span>';
+  }
+
+  /** While the schedule popup is open, keep the timeline honest: the draft
+      lives partly in the DOM inputs, so a light tick re-reads them. */
+  _scheduleTimelineTick_() {
+    if (!this._schedulingZone) {
+      if (this._schedTlTimer) { clearInterval(this._schedTlTimer); this._schedTlTimer = null; }
+      return;
+    }
+    if (this._schedTlTimer) return;
+    this._schedTlTimer = setInterval(() => {
+      if (!this._schedulingZone) return;
+      // fold the DOM input values into the draft views without a render
+      this._collectScheduleDraft();
+      this._scheduleTimelinePaint();
+    }, 1000);
   }
 
   async _saveSchedule() {
