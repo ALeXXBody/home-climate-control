@@ -311,6 +311,10 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._boost_prev: tuple[str, str] | None = None
         self._boost_cancel = None
         self._holiday_prev: tuple[str, str] | None = None
+        self._calib_entity: str | None = None
+        self._calib_entity_checked: bool = False
+        self._last_calib_written: float | None = None
+        self._last_calib_ts: float | None = None
         self.holiday_until_ts: float | None = None
         self._schedule_preheat: bool = False
 
@@ -850,6 +854,13 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             "schedule", "occupancy"
         ):
             return False
+        # A manual dial holds through WARM windows: the user set 21 — a
+        # comfort window at 23 must not overwrite it (the 21→23 report).
+        # Setback windows (away/eco) still engage: nights are expected to
+        # fall back, and the learned catch-up can never exceed the dial.
+        if (self._preset_source == "user"
+                and preset_mode in ("comfort", "boost")):
+            return False
         self._preset = preset_mode
         self._preset_source = "schedule"
         if preset_mode not in ("away", "eco"):
@@ -1013,7 +1024,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     fallback=fallback,
                     dead_time_s=self._dead_time_s(),
                 )
-                target = max(preset_t, self.comfort_setpoint() + learned)
+                # The user's dial wins: the learned catch-up may lift a
+                # setback back toward comfort, but never ABOVE what the
+                # user actually asked for (a slow Master bedroom set to
+                # 21 must not warm to 23 overnight).
+                target = min(
+                    self._target_temp,
+                    max(preset_t, self.comfort_setpoint() + learned),
+                )
             # Optimal-start catch-up: drive to the comfort target instead.
             if self._preheat_active:
                 return self.comfort_setpoint()
@@ -1289,7 +1307,18 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             self._window_open = window_open
             if window_open and not was_open:
                 self._invalidate_deadtime()
+        self._maybe_trv_calibration()
         self._safe_write_ha_state()
+
+    def _maybe_trv_calibration(self) -> None:
+        """Sonoff TRV + external sensor: keep the TRV's local reading
+        aligned with the room sensor (see _push_trv_calibration)."""
+        if not self._temp_sensor:
+            return
+        try:
+            self.hass.async_create_task(self._push_trv_calibration("sensor update"))
+        except Exception:  # noqa: BLE001
+            pass
 
     def _invalidate_deadtime(self) -> None:
         """Window just opened: a running dead-time stopwatch now measures
@@ -2401,6 +2430,98 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             self._last_pushed_sp = sp
         except Exception:  # noqa: BLE001
             _LOGGER.debug("TRV setpoint push failed for %s", self._trv_entity)
+
+    def _trv_calibration_entity(self) -> str | None:
+        """The TRV's local-temperature-calibration number entity, found
+        once on the TRV's own device (Sonoff TRVZB exposes one)."""
+        if getattr(self, "_calib_entity_checked", False):
+            return self._calib_entity
+        self._calib_entity_checked = True
+        self._calib_entity = None
+        try:
+            if not self._trv_entity or self.hass is None:
+                return None
+            ent_reg = self.hass.helpers.entity_registry.async_get(self.hass)
+            entry = ent_reg.async_get(self._trv_entity)
+            if entry is None or not entry.device_id:
+                return None
+            for other in ent_reg.entities.values():
+                if (other.device_id == entry.device_id
+                        and other.platform == "number"
+                        and "local_temperature_calibration" in other.entity_id):
+                    self._calib_entity = other.entity_id
+                    _LOGGER.info(
+                        "%s: TRV calibration entity %s — external-sensor "
+                        "offset tracking enabled",
+                        self._zone_name(), self._calib_entity,
+                    )
+                    break
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("calibration entity discovery failed", exc_info=True)
+        return self._calib_entity
+
+    async def _push_trv_calibration(self, reason: str = "") -> None:
+        """Sonoff TRV + external temperature sensor, done properly.
+
+        A TRV's own control loop acts on the temperature AT THE RADIATOR —
+        2–5 °C above the room — so with a wall sensor the room drifts.
+        The proper fix is not pretending: HCC keeps the TRV's internal
+        reading aligned with the room sensor by writing the offset into
+        the TRV's local-temperature-calibration. The TRV then tracks the
+        room, and HCC's setpoint push lands where intended.
+
+        Throttled: at most one zigbee write per 10 minutes, and only when
+        the offset moved ≥ 0.3 °C since the last write."""
+        import time as _time
+
+        calib = self._trv_calibration_entity()
+        if not calib or not self._temp_sensor:
+            return
+        st = self._trv_state()
+        room = self._current_temp
+        if st is None or room is None:
+            return
+        internal = (st.attributes or {}).get("current_temperature")
+        if not isinstance(internal, (int, float)):
+            return
+        offset = round(float(room) - float(internal), 2)
+        cal_st = self.hass.states.get(calib)
+        if cal_st is None:
+            return
+        attrs = cal_st.attributes or {}
+        lo = attrs.get("min")
+        hi = attrs.get("max")
+        try:
+            lo = float(lo) if lo is not None else -10.0
+            hi = float(hi) if hi is not None else 10.0
+        except (TypeError, ValueError):
+            lo, hi = -10.0, 10.0
+        offset = min(hi, max(lo, offset))
+        now = _time.time()
+        last = getattr(self, "_last_calib_written", None)
+        if (self._last_calib_ts is not None
+                and now - self._last_calib_ts < 600
+                and last is not None and abs(offset - last) < 0.3):
+            return
+        if last is not None and abs(offset - last) < 0.05:
+            return
+        try:
+            await self.hass.services.async_call(
+                "number",
+                "set_value",
+                {"entity_id": calib, "value": offset},
+                blocking=False,
+            )
+            self._last_calib_written = offset
+            self._last_calib_ts = now
+            self._debug(
+                "trv",
+                f"{self._zone_name()}: TRV local calibration → {offset:+.2f} °C "
+                f"(room {room:.1f}, internal {internal:.1f})"
+                + (f" ({reason})" if reason else ""),
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("TRV calibration push failed for %s", calib)
 
     async def _push_hvac_to_trv(self, mode: HVACMode, reason: str = "") -> None:
         if not self._trv_entity or self.heater_control == "manual":
