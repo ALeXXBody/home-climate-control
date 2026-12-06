@@ -3924,7 +3924,8 @@ class HomeClimatePanel extends HTMLElement {
         <div style="display:flex;justify-content:flex-end;margin:2px 0 10px;gap:10px">
           <button type="button" class="ghost" data-action="holiday-open"
             style="display:inline-flex;align-items:center;gap:7px">${suitcase}Holiday</button>
-          <button type="button" class="ghost" data-zone-action="add">+ Add room</button>
+          <button type="button" class="a" data-zone-action="add"
+            style="display:inline-flex;align-items:center;font-size:.891rem">+ Add room</button>
         </div>`;
     }
     if (this._holidayModal) {
@@ -3958,7 +3959,7 @@ class HomeClimatePanel extends HTMLElement {
         <input type="hidden" id="hol-lead" value="${this._holLead ?? 45}">
         <div class="act">
           <button type="button" class="ghost" data-action="holiday-cancel">Cancel</button>
-          <button type="button" class="go" data-action="holiday-confirm">Away</button>
+          <button type="button" class="a" data-action="holiday-confirm">Away</button>
         </div>
       </div></div>`;
     }
