@@ -235,6 +235,13 @@ class HomeClimatePanel extends HTMLElement {
         this._adaptRoomForm(pfx);
         return;
       }
+      const boostBtn = t.closest && t.closest("[data-boost-min]");
+      if (boostBtn) {
+        const id = boostBtn.getAttribute("data-entity");
+        const mins = parseInt(boostBtn.getAttribute("data-boost-min"), 10);
+        if (id && Number.isFinite(mins)) this._sendBoost(id, mins);
+        return;
+      }
       if (t.dataset && t.dataset.presetChip) {
         const id = t.dataset.entity;
         if (t.dataset.presetChip === "off") {
@@ -650,6 +657,7 @@ class HomeClimatePanel extends HTMLElement {
     this._applyStatus();
     // re-arm the push watchers from the fresh payload
     if (this._hass) this._collectWatchIds(this._systems()[0]);
+    this._boostTick();
   }
 
   /** Re-apply the remembered open state to rebuilt <details> folds. */
@@ -811,6 +819,37 @@ class HomeClimatePanel extends HTMLElement {
             `<div id="hcc-zones-wrap">${this._zonesHtml(sys)}</div>`;
         break;
       }
+    }
+  }
+
+  async _sendBoost(entityId, minutes) {
+    if (!this._hass || !entityId) return;
+    try {
+      this._status = (
+        await this._hass.callWS({
+          type: "home_climate_control/set_zone",
+          entity_id: entityId,
+          boost_minutes: minutes,
+        })
+      ).status;
+      this._error = null;
+    } catch (err) {
+      this._error = HomeClimatePanel._errText(err);
+    }
+    this._render();
+  }
+
+  /** While any visible room is boosting, re-render each minute so the
+      countdown stays honest between status updates. */
+  _boostTick() {
+    const zones = this._systems()[0]?.zones || [];
+    const active = zones.some((z) =>
+      z.boost_until_ts != null && z.boost_until_ts > Date.now());
+    if (active && !this._boostTimer) {
+      this._boostTimer = setInterval(() => this._render(), 60000);
+    } else if (!active && this._boostTimer) {
+      clearInterval(this._boostTimer);
+      this._boostTimer = null;
     }
   }
 
@@ -2549,6 +2588,12 @@ class HomeClimatePanel extends HTMLElement {
         .onb-after { text-align: center; margin-top: 12px; }
         .onb-after b { color: #c7d0d9; font-weight: 500; }
         .onb-stat.onb-cyan { color: #00d2f5; }
+        /* timed boost row (boost-mock.html transfer) */
+        #hcc-zones-wrap .zc2-boostrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.05); }
+        #hcc-zones-wrap .zc-boostlbl { font-size: .629rem; letter-spacing: .28em; text-transform: uppercase; color: #5a6570; margin-left: auto; }
+        #hcc-zones-wrap .zc-booststate { display: inline-flex; align-items: center; gap: 9px; background: rgba(255,157,60,.1); border: 1px solid rgba(255,157,60,.4); color: #ffb469; border-radius: 999px; padding: 5px 14px; font-size: .891rem; }
+        #hcc-zones-wrap .zc-boostdot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px 2px rgba(255,157,60,.55); animation: zcBoost 1.6s ease-in-out infinite; }
+        @keyframes zcBoost { 0%,100% { opacity: .5; } 50% { opacity: 1; } }
         .onb-stat.onb-cyan .onb-dot { box-shadow: 0 0 10px 2px rgba(0,210,245,.55); }
         .onb-connect { text-align: center; padding: 26px; }
         @media (max-width: 720px) {
@@ -4371,6 +4416,11 @@ class HomeClimatePanel extends HTMLElement {
                   </div>`;
     
     // PROPOSAL F: glasshouse glow card body
+    let boostLeft = null;
+    if (z.boost_until_ts != null) {
+      const mins = Math.max(0, Math.ceil((z.boost_until_ts - Date.now()) / 60000));
+      if (mins > 0 || z.preset_mode === "boost") boostLeft = mins;
+    }
     const stInfo = manual ? { cls: "zc2-manual", label: "Manual", color: "#e0c469" }
       : String(z.hvac_mode) === "off" ? { cls: "zc2-off", label: "Off", color: "#4fc3f7" }
       : z.blocked_by ? { cls: "zc2-off", label: "No data", color: "#4fc3f7" }
@@ -4400,7 +4450,7 @@ class HomeClimatePanel extends HTMLElement {
                   <span class="zc-ico zc2-slim-ico">${this._zcIconHtml(z)}</span>
                   <div class="zc2-idcol">
                     <span class="zc-name">${this._esc(z.name || z.entity_id || "Room")}</span>
-                    <span class="zc2-state"><span class="dot"></span>${stInfo.label}</span>
+                    <span class="zc2-state"${boostLeft != null ? ' style="color:#ffb469"' : ""}><span class="dot"></span>${boostLeft != null ? `Boost · ${Math.max(1, boostLeft)} min` : stInfo.label}</span>
                   </div>
                   <span class="spacer"></span>
                   <div class="zc2-temp">
@@ -4451,6 +4501,20 @@ class HomeClimatePanel extends HTMLElement {
                   ${!manual ? `${this._presetChipsHtml(z, manual)}
                   <select data-zone-mode hidden data-entity="${this._esc(z.entity_id || "")}"></select>` : ""}
                   <span class="spacer"></span>
+                  ${!manual ? `<div class="zc2-boostrow">
+                    ${boostLeft != null
+                      ? `<span class="zc-booststate"><span class="zc-boostdot"></span>Boost until
+                           ${new Date(z.boost_until_ts).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}
+                           — reverts by itself</span>
+                         <button type="button" class="z-tg" data-boost-min="0" data-entity="${this._esc(z.entity_id || "")}"
+                           title="Stop the boost and revert now">Stop boost</button>`
+                      : `<span class="zc-chips" style="gap:6px">
+                           ${[["30 min", 30], ["1 h", 60], ["2 h", 120], ["3 h", 180]].map(([label, m]) =>
+                             `<button type="button" class="zc-chip" data-boost-min="${m}" data-entity="${this._esc(z.entity_id || "")}"
+                               title="Boost this room for ${label}, then it reverts by itself">${label}</button>`).join("")}
+                         </span>
+                         <span class="zc-boostlbl">timed boost</span>`}
+                  </div>` : ""}
                   ${!manual ? `<div class="acts">
                     <button type="button" class="z-tg" data-zone-action="schedule"
                       data-zone-name="${this._esc(z.name || "")}"

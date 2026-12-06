@@ -283,6 +283,9 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                     "hvac_mode": str(getattr(zone, "hvac_mode", "off")),
                     "hvac_action": str(getattr(zone, "hvac_action", "off")),
                     "preset_mode": getattr(zone, "preset_mode", "none"),
+                    "boost_until": getattr(zone, "_boost_cancel", None) is not None,
+                    # epoch ms when the boost ends (None while not boosting)
+                    "boost_until_ts": getattr(zone, "_boost_until_ts", None),
                     # Read the cached demand rather than recomputing it: calling
                     # demand_level() here would run wants_heat()/_update_preheat()
                     # on every panel poll and mutate preheat state between ticks.
@@ -542,6 +545,7 @@ async def ws_get_status(
             ("off", "heat", "heat_cool", "cool", "dry", "fan_only", "auto")
         ),
         vol.Optional("preset_mode"): vol.In(list(ZONE_PRESETS) + ["none"]),
+        vol.Optional("boost_minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=720)),
     }
 )
 @websocket_api.require_admin
@@ -556,17 +560,17 @@ async def ws_set_zone(
         connection.send_error(msg["id"], "invalid_entity", "Not a climate entity")
         return
     # Only allow controlling HCC zone entities, not arbitrary climate.*
-    owned = False
+    zone_obj = None
     for data in (hass.data.get(DOMAIN) or {}).values():
         if not isinstance(data, dict) or "controller" not in data:
             continue
         for z in getattr(data["controller"], "zones", []) or []:
             if getattr(z, "entity_id", None) == entity_id:
-                owned = True
+                zone_obj = z
                 break
-        if owned:
+        if zone_obj:
             break
-    if not owned:
+    if zone_obj is None:
         connection.send_error(
             msg["id"], "invalid_entity", "Not a Home Climate Control zone"
         )
@@ -593,6 +597,9 @@ async def ws_set_zone(
             {"entity_id": entity_id, "preset_mode": msg["preset_mode"]},
             blocking=True,
         )
+    if "boost_minutes" in msg:
+        # timed boost — a backend timer reverts the room when it ends
+        await zone_obj.async_boost_start(msg["boost_minutes"])
 
     connection.send_result(msg["id"], {"ok": True, "status": await _async_collect_status(hass)})
 

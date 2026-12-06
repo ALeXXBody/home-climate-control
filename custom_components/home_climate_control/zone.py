@@ -50,6 +50,7 @@ from .const import (
     VALVE_PIN_INTERVAL_S,
     VALVE_WRITE_INTERVAL_S,
     ZONE_PRESETS,
+    PRESET_BOOST,
 )
 from .balancing import BalanceMonitor
 from .co2 import Co2Guard
@@ -303,6 +304,11 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # an away/eco setback so the room is warm when the recovery window
         # would otherwise already be blown.
         self._preheat_active: bool = False
+        # Timed boost: a preset override with a backend-owned revert timer,
+        # so a boost survives closing the browser. _boost_prev remembers
+        # what the room returns to when the timer runs out.
+        self._boost_prev: tuple[str, str] | None = None
+        self._boost_cancel = None
         self._schedule_preheat: bool = False
 
         # ── Per-room optional extras ────────────────────────────────────
@@ -719,6 +725,60 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 pass
         await self._push_setpoint_to_trv(f"preset {preset_mode}")
         self._safe_write_ha_state()
+
+    async def async_boost_start(self, minutes: int) -> None:
+        """Timed boost: apply the boost preset for `minutes`, then revert
+        to whatever the room ran before — a backend timer, so closing the
+        browser or losing the panel does not leave the room in boost."""
+        try:
+            minutes = max(0, min(720, int(minutes)))
+        except (TypeError, ValueError):
+            return
+        if minutes <= 0:
+            # stop: cancel the timer and revert right now
+            await self._boost_revert()
+            return
+        import time as _time
+
+        if self._boost_cancel:
+            self._boost_cancel()
+            self._boost_cancel = None
+        # remember the current user intent only (schedule/occupancy-applied
+        # presets re-apply themselves; the boost reverts to the user's dial)
+        if self._preset_source == "user":
+            self._boost_prev = (self._preset, self._target_temp)
+        else:
+            self._boost_prev = None
+        await self.async_set_preset_mode(PRESET_BOOST)
+        # async_set_preset_mode marks the source "user" — a boost IS a user
+        # action; the revert below re-stamps it so the schedule can win after
+        self._boost_until_ts = _time.time() + minutes * 60
+        from homeassistant.helpers.event import async_call_later as _acl
+        self._boost_cancel = _acl(self.hass, minutes * 60, self._boost_revert)
+
+    async def _boost_revert(self, _now=None) -> None:
+        self._boost_cancel = None
+        self._boost_until_ts = None
+        prev = self._boost_prev
+        self._boost_prev = None
+        if prev is not None:
+            preset, temp = prev
+            self._preset = preset
+            self._preset_source = "user"
+            try:
+                self._target_temp = min(
+                    self._attr_max_temp, max(self._attr_min_temp, float(temp))
+                )
+            except (TypeError, ValueError):
+                pass
+            await self._push_setpoint_to_trv("boost revert")
+            self._safe_write_ha_state()
+        else:
+            # no sticky user intent — let the schedule/occupancy decide again
+            self._preset = "none"
+            self._preset_source = "schedule"
+            await self._push_setpoint_to_trv("boost revert to schedule")
+            self._safe_write_ha_state()
 
     def apply_schedule_preset(self, preset_mode: str) -> bool:
         """Apply a timetable preset (sync). Returns True if the room changed."""

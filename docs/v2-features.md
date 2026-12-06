@@ -1,0 +1,27 @@
+# v2 feature plan
+
+Redesign is complete (all surfaces in the glasshouse language). This
+document tracks the v2 functional programme: what each feature is, why,
+and where it stands. Statuses: `planned → mocked → building → shipped`.
+
+| # | Feature | Kind | Status | Notes |
+|---|---------|------|--------|-------|
+| 1 | Holiday / away mode with return planning — "away until Sun 18:00", pre-heat before return | backend + panel | planned | builds on optimal-start (preheat.py); house-wide override with return time |
+| 2 | Timed boost per room — "boost 1 h, then back to schedule" | backend + panel | building | backend timer survives browser close; UI shows minutes left |
+| 3 | Schedule visual editor — 24 h timeline bar, drag windows, copy between rooms | panel | planned | data model unchanged; pure UI |
+| 4 | Cost forecast & savings proof — projected month-end cost, last-month compare, € saved by tuning | panel | planned | stats store already holds daily gas + price |
+| 5 | Tariff-aware gas price — day/night or monthly prices | backend + panel | planned | replaces flat gas_price_per_kwh |
+| 6 | Boiler wellbeing panel — flame-on histogram, modulation, short-cycle detection + advice | backend + panel | planned | cycleguard + datalogger already produce the signals |
+| 7 | Proactive warnings — window open, battery low, sensor offline, learning stalled → HA notifications | backend + panel | planned | companion-app push; toggle in Settings |
+| 8 | The learner's story — coefficient-over-time chart + adjustment log | backend + panel | planned | makes auto-tune trustworthy |
+| 9 | Data export — CSV of statistics / training tables | panel | planned | straight from the stats store |
+| 10 | Assist intents — "set the living room to 22" | config | planned | entity traits / intents configuration |
+| — | Sonoff TRV + external temperature sensor | backend | owner-driven | the owner defines the mechanism; builds on the existing external-sensor plumbing |
+
+## Rules carried from the ledger
+
+- Visualise before building: every UI feature lands as a mock first.
+- Rooms-page layout rules apply to any touch there.
+- Never name SAT, Better Thermostat, Versatile Thermostat or OTGW-firmware
+  in any public document, page, release note or code.
+- Releases only when the owner says so.
