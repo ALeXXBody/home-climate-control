@@ -311,6 +311,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     controller.deadtime = deadtime
     controller.insulation = insulation
     controller.datalogger = datalogger
+    from .warnings import HccWarnings
+    controller.warnings = HccWarnings(hass)
+    controller.warnings.enabled = bool(opts.get("notify_warnings", True))
     controller.learner = learner
     controller.gas = gas
     controller.stats = stats

@@ -3917,6 +3917,9 @@ class HomeClimatePanel extends HTMLElement {
       if (HomeClimatePanel.OTA_ACTIVE.has(d.ota_state))
         alerts.push(`⏳ Update running on ${this._esc(d.name || d.node_id)} (${this._esc(d.ota_state)})`);
     }
+    for (const w of sys?.warnings || []) {
+      alerts.push(`⚠ ${this._esc(w.title.replace(/^Home Climate — /, ""))}`);
+    }
     const fs = sys?.boiler?.failsafe;
     if (fs && !["OFF", "connected"].includes(fs))
       alerts.push(`🚨 Failsafe ${this._esc(fs)}`);
@@ -5007,6 +5010,9 @@ class HomeClimatePanel extends HTMLElement {
         <div class="subrow" title="Trims the max flow setpoint 2 °C when the return water stays hot for a whole 90-tick window with condensing pull active (signature of an oversized hardware max). Cooldown 3 h between moves; never below min flow + 10. Each move shows in the HA log; reload restores the configured max so permanent changes stay manual.">
           <label class="sw"><input type="checkbox" class="sopt-live" data-sopt="auto_flowcap" ${o.auto_flowcap ? "checked" : ""}><i></i><span>Auto-cap max flow</span></label>
           <p class="sub">Trims max flow 2 °C during long condensing pulls — logged, reload restores.</p></div>
+        <div class="subrow" title="The house speaks first: window open too long, a dying TRV battery, an offline temperature sensor — each delivered once as a Home Assistant notification, then quiet for six hours unless it persists.">
+          <label class="sw"><input type="checkbox" class="sopt-live" data-sopt="notify_warnings" ${o.notify_warnings ? "checked" : ""}><i></i><span>Proactive warnings</span></label>
+          <p class="sub">Window open too long, dying TRV battery, sensor offline — one HA notification each, quiet for six hours unless it persists.</p></div>
         <div class="act"><span class="meta">changes save as you flip them</span></div>
       </div>
       </div>

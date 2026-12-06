@@ -464,6 +464,7 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                 # Flatten common diag blocks the panel reads as sys.*
                 "gas": diag.get("gas"),
                 "setbacks": diag.get("setbacks"),
+                "warnings": diag.get("warnings"),
                 "autotune": diag.get("autotune"),
                 "schedule": diag.get("schedule"),
                 "occupancy": diag.get("occupancy"),
@@ -957,6 +958,7 @@ _OPTION_BOOLS = (
     "wind_compensation",
     "duty_cycle_enabled",
     "occupancy_enabled",
+    "notify_warnings",
 )
 _OPTION_ENTITY_SINGLE: dict[str, tuple[str, ...]] = {
     "outdoor_sensor": ("sensor.", "weather."),
@@ -1038,6 +1040,7 @@ def _options_view(opts: dict) -> dict:
     view["gas_price_per_kwh"] = opts.get("gas_price_per_kwh")
     view["balance_autocap"] = opts.get("balance_autocap", False)
     view["auto_master"] = opts.get("auto_master", True)
+    view["notify_warnings"] = opts.get("notify_warnings", True)
     view["auto_flowcap"] = opts.get("auto_flowcap", True)
     view["preset_temps"] = {
         **DEFAULT_PRESET_TEMPS,
@@ -1067,6 +1070,9 @@ def _hot_apply_bools(hass: HomeAssistant, entry, options: dict) -> None:
     controller.auto_master = bool(options.get("auto_master", True))
     controller.balance_autocap = bool(options.get("balance_autocap", False))
     controller.auto_flowcap = bool(options.get("auto_flowcap", True))
+    w = getattr(controller, "warnings", None)
+    if w is not None:
+        w.enabled = bool(options.get("notify_warnings", True))
     try:
         do = float(options.get("design_outdoor"))
     except (TypeError, ValueError):

@@ -108,6 +108,7 @@ class CentralController:
         self.deadtime = None
         self.insulation = None
         self.datalogger = None
+        self.warnings = None  # proactive warnings (warnings.HccWarnings)
         self.learner = None
         self.schedule = None
         self.occupancy = None
@@ -882,6 +883,11 @@ class CentralController:
             # The *write* sits behind the Auto-Optimize master gate; with the
             # gate off the learner stays in observe mode and only records the
             # suggestion it would have applied.
+            if self.warnings is not None:
+                try:
+                    await self.warnings.check(self)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("warnings check failed", exc_info=True)
             if self.autotune is not None:
                 errs = []
                 weights = []
@@ -1547,6 +1553,8 @@ class CentralController:
                 pass
         if self.autotune is not None:
             data["autotune"] = self.autotune.as_dict()
+        if self.warnings is not None:
+            data["warnings"] = self.warnings.as_list()
         if self._flowcap_suggestion:
             data["flow_cap"] = {
                 "suggestion": True,
