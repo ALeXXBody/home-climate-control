@@ -1257,19 +1257,32 @@ class HomeClimatePanel extends HTMLElement {
         /* week forecast — tall boiler card (forecast-devices-mock transfer) */
         .hcc-boiler-strip.tall {
           display: flex; align-items: stretch; gap: 18px; flex-wrap: nowrap;
-          padding: 14px 18px;
+          padding: 14px 18px; position: relative;
         }
         .hcc-boiler-strip .bl-img.tall {
-          width: 150px; aspect-ratio: 2/3; height: auto; flex: 0 0 auto;
+          width: 110px; aspect-ratio: 2/3; height: auto; flex: 0 0 auto;
           border-radius: 14px; padding: 6px;
           background: linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.02) 55%,rgba(0,0,0,.12));
         }
         .hcc-boiler-strip .bl-img.tall img { width: 52%; max-width: 64px; height: auto; }
         .hcc-boiler-strip .bl-col { flex: 1; min-width: 0; }
         .hcc-boiler-strip .bl-col .bl-name { white-space: normal; max-width: none; }
+        /* state + flow/return/outdoor/mod sit under the name */
+        .hcc-boiler-strip .bl-subrow {
+          display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+          margin-top: 6px;
+        }
+        .hcc-boiler-strip .bl-subrow .bl-stat { display: inline-flex; }
+        /* today's gas: the pill language, in the card's top-right corner */
+        .hcc-boiler-strip .bl-gas-pill {
+          position: absolute; top: 12px; right: 14px;
+          font-size: .72rem; color: #67e1f7; font-variant-numeric: tabular-nums;
+          padding: 6px 14px; border-radius: 999px;
+          background: rgba(103,225,247,.08);
+          border: 1px solid rgba(103,225,247,.30);
+        }
         .tl-cap { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 3px; }
         .tl-cap .t { font-size: .58rem; letter-spacing: .24em; text-transform: uppercase; color: #5a6570; }
-        .tl-cap .v { margin-left: auto; font-size: .8rem; color: #c7d0d9; font-variant-numeric: tabular-nums; }
         .fcurve { padding: 4px 2px 0; }
         .fcurve svg { width: 100%; height: 44px; display: block; }
         .fhours { display: flex; margin-top: 1px; }
@@ -1285,6 +1298,7 @@ class HomeClimatePanel extends HTMLElement {
         .fday svg { width: 20px; height: 20px; display: block; }
         @media (max-width: 640px) {
           .hcc-boiler-strip.tall { flex-wrap: wrap; }
+          .hcc-boiler-strip .bl-gas-pill { position: static; display: inline-block; order: -1; margin-bottom: 6px; }
         }
         .fp-details { margin: 6px 0 4px; }
         .fp-details summary {
@@ -3910,12 +3924,11 @@ class HomeClimatePanel extends HTMLElement {
         .join("");
       return `<div class="hcc-boiler-strip tall">
       <span class="bl-img tall" title="${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}">${bi.image ? `<img src="${this._esc(bi.image)}" alt="${this._esc(bMake)} ${this._esc(bModel)}">` : HomeClimatePanel.BOILER_VEC_SVG}</span>
+      ${gas ? `<span class="bl-gas-pill">${this._esc(gas.today_kwh)} kWh today</span>` : ""}
       <div class="bl-col">
         <span class="bl-name">${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}</span>
-        ${state}
-        <span class="bl-stat">${statsHtml}</span>
-        ${gas ? `<span class="bl-gas" style="display:block;margin:6px 0 0">${this._esc(gas.today_kwh)} kWh today</span>` : ""}
-        <div class="tl-cap"><span class="t">The week ahead · outdoor forecast</span><span class="v">what the curve will do</span></div>
+        <span class="bl-subrow">${state}<span class="bl-stat">${statsHtml}</span></span>
+        <div class="tl-cap"><span class="t">The week ahead · outdoor forecast</span></div>
         <div class="fcurve">${this._forecastCurveSvg(fc)}</div>
         <div class="fhours">${this._forecastHours(fc)}</div>
         <div class="fdays">${(fc.daily || []).slice(0, 8).map((d, i) => this._forecastDayHtml(d, i)).join("")}</div>
