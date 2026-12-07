@@ -4946,16 +4946,20 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _zcIconHtml(z) {
-    const manual = z.heat_control === "manual";
-    if (manual || z.heat_control === "valve")
-      return '<img class="zc-img" src="/home_climate_control_static/mode-valve-manual.png" alt="" data-zcfb="zap" onerror="hccZcIconError(this)">';
-    if (z.heat_control === "floor")
-      return '<span class="zc-vec">' + HomeClimatePanel.FLOOR_SVG + '</span>';
+    // The device defines the picture: a room with a smart TRV shows its
+    // real TRV photo — also in valve-direct mode (driving the valve
+    // degrees does not turn a Sonoff TRVZB into a dumb manual valve).
+    // The manual-valve glyph is only for rooms that have NO TRV.
+    const manual = z.heat_control === "manual" && !z.trv_model;
     const model = z.trv_model;
     if (model)
       return '<img class="zc-img" src="https://www.zigbee2mqtt.io/images/devices/'
         + encodeURIComponent(model) + '.png" alt="" data-zcfb="zap" title="'
         + this._esc(model) + '" onerror="hccZcIconError(this)">';
+    if (manual)
+      return '<img class="zc-img" src="/home_climate_control_static/mode-valve-manual.png" alt="" data-zcfb="zap" onerror="hccZcIconError(this)">';
+    if (z.heat_control === "floor")
+      return '<span class="zc-vec">' + HomeClimatePanel.FLOOR_SVG + '</span>';
     return '<span class="zc-vec">' + HomeClimatePanel.ZAP_SVG + '</span>';
   }
 
