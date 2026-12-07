@@ -2914,6 +2914,13 @@ class HomeClimatePanel extends HTMLElement {
           font-size: 0.86em; padding: 6px 14px; border-radius: 999px; cursor: pointer;
         }
         .strip-row .upd:hover { background: rgba(62,207,142,.18); border-color: #3ecf8e; }
+        .ha-log { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+          font-size: .72rem; line-height: 1.6; max-height: 280px; overflow-y: auto;
+          background: rgba(0,0,0,.30); border: 1px solid rgba(255,255,255,.07);
+          border-radius: 10px; padding: 10px 12px; }
+        .ha-lrow { display: flex; gap: 10px; align-items: baseline; }
+        .ha-ts { color: #5a6570; flex: 0 0 auto; }
+        .ha-room { color: #67e1f7; flex: 0 0 auto; min-width: 110px; }
         .upd-banner { display: flex; align-items: center; gap: 12px;
           font-size: 0.823rem;
           padding: 10px 14px; margin-bottom: 12px;
@@ -5454,6 +5461,20 @@ class HomeClimatePanel extends HTMLElement {
           <div>${this._esc(n)}${excl.has(n) ? ` <span class="sub" style="margin:0">— excluded, plain control</span>` : ""}</div>
         </div>`).join("")
       : `<div class="sub" style="margin:0">No rooms configured yet</div>`}
+
+      <div style="height:10px"></div>
+      <div class="sub" style="margin:0 0 6px"><b>The log</b> — every decision, gate and action, newest first</div>
+      <div class="ha-log" id="ha-log">
+        ${(sys?.heatangel_log || []).length
+          ? [...(sys.heatangel_log)].reverse().map((r) => {
+              const d = new Date((r.ts || 0) * 1000);
+              const hh = String(d.getHours()).padStart(2, "0") + ":" +
+                         String(d.getMinutes()).padStart(2, "0") + ":" +
+                         String(d.getSeconds()).padStart(2, "0");
+              return `<div class="ha-lrow"><span class="ha-ts">${hh}</span><span class="ha-room">${this._esc(r.room || "")}</span><span>${this._esc(r.msg || "")}</span></div>`;
+            }).join("")
+          : `<div class="sub" style="margin:0">Nothing yet — HeatAngel logs its first decision when a room leaves its route.</div>`}
+      </div>
     </div>`;
   }
 

@@ -334,6 +334,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._route_guidance: list[dict] = []
         self._opening_entity: str | None = None
         self._opening_checked: bool = False
+        self._ha_logged: set = set()   # once-per-fire log keys
         self._calib_entity_checked: bool = False
         self._last_calib_written: float | None = None
         self._last_calib_ts: float | None = None
@@ -1839,16 +1840,43 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             early_stop_sp=self._coast_pushed_sp,
         )
         if cards:
+            ha = getattr(coord, "ha_log_add", None)
             if not self._ai_master_ok() or not self._ai_room_ok():
                 cards = []  # the AI is silent here: no cards, no acting
+                if ha and "silent" not in self._ha_logged:
+                    self._ha_logged.add("silent")
+                    ha(self._zone_name(),
+                       "HeatAngel is silent in this room "
+                       "(master off or room excluded)")
             elif not getattr(coord, "route_guide", True):
                 cards = []  # guide capability off — cards suppressed
             elif not self._ai_boiler_ok():
-                # boiler-side diagnosis suppressed: the user has not
-                # given the AI a voice about the boiler
                 cards = [c for c in cards if c.get("id") != "plateau_ceiling"]
+            else:
+                for g in cards:
+                    key = f'{g["id"]}:{int(g.get("since", 0) or 0)}'
+                    if key in self._ha_logged or ha is None:
+                        continue
+                    self._ha_logged.add(key)
+                    if g.get("auto_ok") and not self._ai_room_actions_ok():
+                        why = (
+                            "adjust-rooms is OFF — suggestion only"
+                            if getattr(coord, "auto_master", True)
+                            else "Auto-Optimize master is OFF"
+                        )
+                        ha(self._zone_name(),
+                           f'{g["id"]} detected — auto-fix ready but '
+                           f"BLOCKED: {why}")
+                    else:
+                        ha(self._zone_name(), f'{g["id"]} fired')
         if cards and self._ai_room_actions_ok():
             self._route_auto_apply(cards, now)
+        if self._route_guidance and not cards:
+            ha = getattr(coord, "ha_log_add", None)
+            for g in self._route_guidance:
+                if ha:
+                    ha(self._zone_name(), f'{g["id"]} cleared — route resumed')
+            self._ha_logged.clear()
         self._route_guidance = cards
         self._safe_write_ha_state()
 
@@ -1873,6 +1901,11 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             self.hass.async_create_task(self._raise_opening(ent, new))
             self._route.mark_auto("plateau_roomcap", now)
             g["applied_auto"] = True
+            _ha = getattr(self.coordinator, "ha_log_add", None)
+            if _ha:
+                _ha(self._zone_name(),
+                    f"AUTO: raised the valve opening limit "
+                    f"{cur:.0f}% → {new:.0f}% (plateau below target)")
             _LOGGER.info(
                 "%s: route monitor raised the valve opening limit "
                 "%.0f%% → %.0f%% (plateau below target)",

@@ -548,6 +548,8 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                 ),
                 "setup": _setup_health(hass, entry_id, controller, zones_out),
                 "update_info": update_info,
+                "heatangel_log": list(
+                    getattr(controller, "ha_log", []) or [])[-200:],
                 "zones": zones_out,
                 "holiday_preheat_at": getattr(controller, "_holiday_preheat_at", None),
                 "holiday_until_ts": max(

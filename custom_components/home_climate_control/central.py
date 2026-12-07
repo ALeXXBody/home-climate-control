@@ -153,6 +153,10 @@ class CentralController:
             **(preset_temps or {}),
         }
         self.balance_autocap = bool(balance_autocap)
+        # HeatAngel's own log: every decision it makes — cards fired,
+        # gates that blocked an action, actions taken — lands here so
+        # the HeatAngel page can show WHY it did (or didn't) act.
+        self.ha_log: list = []
         self.route_guide = bool(route_guide)
         self.route_autoapply = bool(route_autoapply)
         # HeatAngel authority model: the master switch, the boiler
@@ -541,6 +545,20 @@ class CentralController:
             await self._async_control_step_locked()
         finally:
             self._tick_running = False
+
+    def ha_log_add(self, room: str, msg: str) -> None:
+        """One HeatAngel decision, timestamped — capped ring, UI-facing."""
+        import time as _t
+
+        self.ha_log.append(
+            {"ts": _t.time(), "room": room, "msg": str(msg)[:300]}
+        )
+        if len(self.ha_log) > 200:
+            del self.ha_log[: len(self.ha_log) - 200]
+
+    def ha_log_clear(self) -> None:
+        self.ha_log = []
+
 
     async def _async_control_step_locked(self) -> None:
         import time as _time
