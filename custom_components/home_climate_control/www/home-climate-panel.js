@@ -5199,13 +5199,15 @@ class HomeClimatePanel extends HTMLElement {
         fPill("Valve position", `${Math.round(z.valve_pct)}%`);
       else {
         fPill("Valve", z.valve_state ?? "—");
-        // valve-direct rooms: the number entity IS the live position —
-        // HCC drives it every cycle. Labelling it "Opening limit" made
-        // the loop's own modulation read like a commissioning cap.
+        // valve-direct rooms: the Sonoff TRVZB remains the smart device
+        // with its own motor — HCC SETS its valve position through the
+        // device's opening/closing degrees every cycle. The label says
+        // exactly that: a smart TRV whose valve HCC commands.
         const driving = z.heat_control === "valve";
-        if (driving && z.valve_pct != null)
-          fPill("Valve position", `${Math.round(z.valve_pct)}% · HCC driving`);
-        else if (z.valve_pct > 0 && z.valve_pct < 100)
+        if (driving && z.valve_pct != null) {
+          const model = z.trv_model ? ` (${z.trv_model})` : "";
+          fPill(`TRV valve${model}`, `HCC sets ${Math.round(z.valve_pct)}%`);
+        } else if (z.valve_pct > 0 && z.valve_pct < 100)
           fPill("Opening limit", `${Math.round(z.valve_pct)}%`, { cls: "dim" });
       }
     }
