@@ -87,6 +87,8 @@ class CentralController:
         wind_max_delta: float = 3.0,
         preset_temps: dict | None = None,
         balance_autocap: bool = False,
+        route_guide: bool = True,
+        route_autoapply: bool = False,
         auto_master: bool = True,
         auto_flowcap: bool = True,
         rated_power_kw: float = 24.0,
@@ -148,6 +150,8 @@ class CentralController:
             **(preset_temps or {}),
         }
         self.balance_autocap = bool(balance_autocap)
+        self.route_guide = bool(route_guide)
+        self.route_autoapply = bool(route_autoapply)
         # Auto-Optimize master gate: verified healthy-writes-first-off.
         # Everything analysis-only runs regardless; the *writers* (currently
         # the balance auto-cap and the flow-cap trim) also require this flag.
@@ -641,6 +645,20 @@ class CentralController:
                     hist.maybe_persist()
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("room history observe failed", exc_info=True)
+
+        # Route monitor: every room's trajectory watch, on the same tick.
+        # flow_pinned lags one tick (the flow computation happens later in
+        # this same tick) — a 1-cycle-old pin is fine for a 45-min signal.
+        if self.route_guide:
+            route_outdoor = getattr(self, "outdoor_temp", None)
+            route_pinned = (self.flow_setpoint or 0.0) >= self.max_flow - 1.0
+            for z in self.zones:
+                try:
+                    z.route_tick(_hist_now, outdoor=route_outdoor,
+                                 flow_pinned=route_pinned,
+                                 flow_cap=self.max_flow)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("route tick failed", exc_info=True)
         demanding = [z for z in self.zones if snap[z][0]]
         raw_demand = sum(snap[z][1] for z in demanding) if demanding else 0.0
 

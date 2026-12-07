@@ -2206,6 +2206,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .temp-row button { padding: 4px 10px; }
         #hcc-zones-wrap .controls select { padding: 4px 8px; }
         .z-insights { margin-top: 2px; font-size: .78rem; color: var(--secondary-text-color,#aaa); }
+        .z-guidance { font-size: .78rem; }
         .z-insights summary {
           cursor: pointer; user-select: none;
           list-style: none;
@@ -4917,6 +4918,16 @@ class HomeClimatePanel extends HTMLElement {
                           ${!manual && ins?.label ? `insulation ${this._esc(ins.label)} (k=${ins.k}) · ` : ""}
                           temp source: ${z.temp_sensor ? this._esc(z.temp_sensor) : (!manual && z.temp_source === "trv" ? "TRV internal" : "—")}<br>
                           ${z.coast_deg ? `coast +${this._esc(z.coast_deg)}° after close${z.coast_pushed_sp ? ` · <b style="color:#4fc3f7">early-stop: valve closes at ${this._esc(z.coast_pushed_sp)}°</b>` : ""}<br>` : ""}
+                          ${(z.guidance || []).map(g => `
+                            <div class="z-guidance" data-gid="${this._esc(g.id || "")}">
+                              <div style="display:flex;align-items:center;gap:6px;margin-top:4px">
+                                <span style="color:${g.id === "coast" ? "#4fc3f7" : "#ffb74d"};flex:0 0 auto">◈</span>
+                                <b style="color:#ffb74d">${this._esc(g.title || "")}</b>
+                              </div>
+                              <div style="color:var(--secondary-text-color,#aaa);margin:2px 0 4px 18px">${this._esc(g.detail || "")}</div>
+                              ${g.action === "retest_ceiling" ? `<div style="margin:0 0 4px 18px"><button type="button" class="ghost" data-zone-action="goto-device" data-zone-name="${this._esc(z.name || "")}" title="Open the Device tab — Re-test boiler ceiling">Raise the ceiling → Device tab</button></div>` : ""}
+                              ${g.applied_auto ? `<div style="margin:0 0 4px 18px;color:#81c784">✓ auto-applied this fix</div>` : ""}
+                            </div>`).join("")}
                           ${!manual && z.trv ? `TRV: ${this._esc(z.trv)}<br>` : ""}
                           ${(z.window_sensors || []).length ? `window sensors: ${this._esc((z.window_sensors || []).join(", "))}<br>` : "no window sensors<br>"}
                           ${z.solar_gain ? `<span style="color:#ffd54f">☀️ solar gain</span> · ` : ""}${z.co2_ppm != null ? `CO₂ ${this._esc(z.co2_ppm)} ppm${z.needs_ventilation ? " ⚠ ventilate" : ""} · ` : ""}${this._valveStateText(z) ? `valve ${this._valveStateText(z)} · ` : ""}${z.radiator_kw_est != null ? `radiator ~${this._esc(z.radiator_kw_est)} kW · ` : ""}${z.balance && z.balance.state !== "learning" && z.balance.state !== "ok" ? `<span style="color:#ef9a9a">balance: ${this._esc(z.balance.state)}${z.balance.suggested_cap_pct ? ` — cap ≈ ${z.balance.suggested_cap_pct}%` : ""}</span>` : ""}
@@ -6323,6 +6334,13 @@ class HomeClimatePanel extends HTMLElement {
     }
     if (action === "edit") {
       this._editingZone = el.getAttribute("data-zone-name");
+      this._render();
+      return;
+    }
+    if (action === "goto-device") {
+      // Route guidance: the boiler-ceiling fix lives on the Device tab
+      // (Re-test boiler ceiling). Jump there instead of dead text.
+      this._tab = "device";
       this._render();
       return;
     }

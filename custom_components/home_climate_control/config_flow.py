@@ -22,6 +22,8 @@ from .const import (
     CONF_AUTO_OPTIMIZE,
     CONF_AUTO_FLOWCAP,
     CONF_BALANCE_AUTOCAP,
+    CONF_ROUTE_AUTOAPPLY,
+    CONF_ROUTE_GUIDE,
     CONF_WIND_ENABLED,
     CONF_WIND_ENTITY,
     CONF_WIND_MAX_DELTA,
@@ -425,6 +427,16 @@ class HomeClimateControlOptionsFlow(config_entries.OptionsFlow):
                     CONF_BALANCE_AUTOCAP,
                     default=opts.get(CONF_BALANCE_AUTOCAP, False),
                     description="balance_autocap",
+                ): bool,
+                vol.Required(
+                    CONF_ROUTE_GUIDE,
+                    default=opts.get(CONF_ROUTE_GUIDE, True),
+                    description="route_guide",
+                ): bool,
+                vol.Required(
+                    CONF_ROUTE_AUTOAPPLY,
+                    default=opts.get(CONF_ROUTE_AUTOAPPLY, False),
+                    description="route_autoapply",
                 ): bool,
                 vol.Optional(
                     CONF_OUTDOOR_SENSOR,

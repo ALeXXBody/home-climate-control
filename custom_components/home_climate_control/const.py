@@ -65,6 +65,13 @@ CURVE_RING_POINTS = 288
 # Optionally let HCC write the TRV max-opening cap (number entity)
 # when a room stays oversupplied (2 h verdict). Off by default.
 CONF_BALANCE_AUTOCAP = "balance_autocap"
+# Route monitor (per-room trajectory watch): guidance cards when a room
+# leaves its expected route, and the auto-apply feature flag for the
+# fixes the monitor marks safe to automate (bounded, reversible). The
+# feature flag is additionally gated by the auto_master master gate,
+# exactly like balance_autocap.
+CONF_ROUTE_GUIDE = "route_guide"
+CONF_ROUTE_AUTOAPPLY = "route_autoapply"
 BALANCE_AUTOCAP_MIN_PCT = 15   # never cap a valve below this
 BALANCE_AUTOCAP_INTERVAL_S = 3600  # at most one adjustment per hour
 BALANCE_CAP_RELEASE_BELOW_PCT = 96  # a number entity below this holds an active cap

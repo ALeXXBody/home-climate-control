@@ -55,9 +55,11 @@ from .const import (
     PRESET_AWAY,
 )
 from .balancing import BalanceMonitor
+from .coast import CoastTracker, early_stop_push, restore_push
 from .co2 import Co2Guard
 from .pid import PID
 from .preheat import lead_seconds
+from .route_monitor import RouteMonitor, CAP_STEP_PCT
 from .solar import SolarGain
 from .window_detect import SlopeWindowDetector
 
@@ -325,6 +327,13 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._coast_pushed_sp: float | None = None
         self._coast_rise_ring: list[tuple[float, float]] = []
         self._coast_rise_stopped_at: float | None = None
+        # Route monitor (v2): the per-room trajectory watch — feed() on
+        # every central tick, guidance cards exposed to the panel, and
+        # the auto-apply path for the fixes the monitor marks safe.
+        self._route = RouteMonitor(str(name))
+        self._route_guidance: list[dict] = []
+        self._opening_entity: str | None = None
+        self._opening_checked: bool = False
         self._calib_entity_checked: bool = False
         self._last_calib_written: float | None = None
         self._last_calib_ts: float | None = None
@@ -445,6 +454,10 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 self._coast_deg = 0.0
             if self._coast_tracker is not None:
                 self._coast_tracker.coast_deg = self._coast_deg
+            try:
+                self._route.from_state(bal.get("route"))
+            except Exception:  # noqa: BLE001
+                pass
 
         # Seed temperature now that hass + entity_id exist.
         if self._temp_sensor:
@@ -508,6 +521,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 # the learned coast survives reloads — a wiped estimate
                 # re-opens the overshoot window (v2)
                 "coast_deg": self._coast_deg,
+                # the route monitor's day-ring + auto-fix timers too — a
+                # reload must not wipe what the room's day taught it
+                "route": self._route.to_state(),
             })
         except Exception:  # noqa: BLE001
             logging.getLogger(__name__).debug(
@@ -624,6 +640,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             "needs_ventilation": self.co2.needs_ventilation,
             "valve_pct": self._valve_pct,
             "coast_deg": round(self._coast_deg, 2),
+            "guidance": list(self._route_guidance),
             "valve_failover": bool(getattr(self, "_valve_failover", False)),
             "trv_drift": bool(getattr(self, "_trv_drift", False)),
             "trv_action": (getattr(self._trv_state(), "attributes", {})
@@ -1712,6 +1729,117 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     self._push_setpoint_to_trv("coast restored"))
             elif rise_cph >= 0.05:
                 self._coast_rise_stopped_at = None
+
+    # ------------------------------------------------------------ route monitor
+    def _trv_opening_entity(self) -> str | None:
+        """The TRV's valve opening-degree LIMIT number entity (TRVZB
+        exposes one on the device). This is the room's own throttle —
+        the 53 % that starved the Master Bedroom."""
+        if getattr(self, "_opening_checked", False):
+            return self._opening_entity
+        self._opening_checked = True
+        self._opening_entity = None
+        try:
+            if not self._trv_entity or self.hass is None:
+                return None
+            from homeassistant.helpers import entity_registry as _er
+
+            ent_reg = _er.async_get(self.hass)
+            entry = ent_reg.async_get(self._trv_entity)
+            if entry is None or not entry.device_id:
+                return None
+            for other in ent_reg.entities.values():
+                if (other.device_id == entry.device_id
+                        and other.platform == "number"
+                        and "valve_opening_degree" in other.entity_id):
+                    self._opening_entity = other.entity_id
+                    break
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("opening entity discovery failed", exc_info=True)
+        return self._opening_entity
+
+    def _trv_opening_limit(self) -> float | None:
+        """Current opening-degree limit 0-100, or None when unbound."""
+        ent = self._trv_opening_entity()
+        if not ent or self.hass is None:
+            return None
+        st = self.hass.states.get(ent)
+        if st is None:
+            return None
+        try:
+            v = float(st.state)
+        except (TypeError, ValueError):
+            return None
+        return max(0.0, min(100.0, v))
+
+    def _trv_heating(self) -> bool:
+        """The TRV's own heating action, when it reports one."""
+        st = self._trv_state()
+        return st is not None and str(
+            (st.attributes or {}).get("hvac_action", "")
+        ).lower() in ("heat", "heating")
+
+    def route_tick(self, now: float, outdoor: float | None = None,
+                   flow_pinned: bool = False,
+                   flow_cap: float | None = None) -> None:
+        """Central tick: advance the room's trajectory watch."""
+        coord = self.coordinator
+        if coord is not None and not getattr(coord, "route_guide", True):
+            return
+        temp = self._current_temp
+        target = self.effective_setpoint()
+        if temp is None or target is None:
+            return
+        cards = self._route.feed(
+            now, temp=temp, target=target, valve=self._valve_pct,
+            heating=self._trv_heating(), outdoor=outdoor,
+            flow_pinned=flow_pinned, flow_cap=flow_cap,
+            valve_cap=self._trv_opening_limit(),
+            coast_deg=self._coast_deg,
+            early_stop_sp=self._coast_pushed_sp,
+        )
+        if cards and coord is not None and getattr(coord, "route_autoapply", False):
+            self._route_auto_apply(cards, now)
+        self._route_guidance = cards
+        self._safe_write_ha_state()
+
+    def _route_auto_apply(self, cards: list[dict], now: float) -> None:
+        """Apply the fixes the monitor marks safe — bounded, reversible,
+        gated by the route monitor's own 24 h per-fix timer AND the
+        auto_master master gate honoured by every other auto-writer."""
+        coord = self.coordinator
+        if coord is not None and not getattr(coord, "auto_master", True):
+            return
+        for g in cards:
+            if not g.get("auto_ok") or g.get("applied_auto"):
+                continue
+            if g["id"] != "plateau_roomcap":
+                continue
+            if not self._route.auto_due("plateau_roomcap", now):
+                continue
+            ent = self._trv_opening_entity()
+            cur = self._trv_opening_limit()
+            if not ent or cur is None or cur >= 100.0 - CAP_STEP_PCT:
+                continue
+            new = min(100.0, cur + CAP_STEP_PCT)
+            self.hass.async_create_task(self._raise_opening(ent, new))
+            self._route.mark_auto("plateau_roomcap", now)
+            g["applied_auto"] = True
+            _LOGGER.info(
+                "%s: route monitor raised the valve opening limit "
+                "%.0f%% → %.0f%% (plateau below target)",
+                self._zone_name(), cur, new,
+            )
+
+    async def _raise_opening(self, ent: str, value: float) -> None:
+        try:
+            await self.hass.services.async_call(
+                "number", "set_value",
+                {"entity_id": ent, "value": value},
+                blocking=False,
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("opening limit write failed", exc_info=True)
 
     def _async_persist_coast(self) -> None:
         """Persist the learned coast with the balance data."""
