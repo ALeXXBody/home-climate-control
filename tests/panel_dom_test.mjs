@@ -43,6 +43,42 @@ el._render = (...a) => {
   return __origRender(...a);
 };
 
+// Gate 0 (regression): the panel must MOUNT even where storage is
+// blocked (sandboxed panel iframe → localStorage throws SecurityError).
+// A constructor throw here left HA stuck on a loading spinner with
+// fallback styling — the "app stuck on loading" incident.
+{
+  const src2 = readFileSync(join(here, "..", "custom_components", "home_climate_control", "www", "home-climate-panel.js"), "utf8");
+  const dom2 = new JSDOM("<!DOCTYPE html><html><body></body></html>", {
+    url: "https://ha.local/",
+    pretendToBeVisual: true,
+    runScripts: "outside-only",
+  });
+  const w2 = dom2.window;
+  // storage present but BROKEN — throws like a sandboxed iframe does
+  w2.eval(`
+    Object.defineProperty(globalThis, "localStorage", {
+      get() { throw new DOMException("denied", "SecurityError"); },
+    });
+  `);
+  w2.hassConnection = Promise.resolve({});
+  w2.eval(src2);
+  const el2 = w2.document.createElement("home-climate-panel");
+  w2.document.body.appendChild(el2);
+  if (typeof el2._sysSel !== "function") {
+    console.error("panel did not mount with storage blocked");
+    process.exit(1);
+  }
+  el2._status = { systems: [{ entry_id: "a", zones: [] }, { entry_id: "b", zones: [] }] };
+  el2._render();
+  const hubbar = el2.shadowRoot?.querySelector(".hubbar");
+  if (!hubbar || !hubbar.textContent.includes("Hub:")) {
+    console.error("hub switcher did not render with storage blocked");
+    process.exit(1);
+  }
+  console.log("gate 0: panel mounts with storage blocked — passed");
+}
+
 const STATUS = {
   domain: "home_climate_control",
   version: "9.9.9",

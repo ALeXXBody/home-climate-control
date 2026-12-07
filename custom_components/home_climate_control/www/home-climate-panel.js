@@ -2,6 +2,22 @@
  * Home Climate — sidebar panel (custom element).
  * Properties set by HA: hass, narrow, panel
  */
+// Storage can be BLOCKED where the panel runs (sandboxed panel iframe):
+// a localStorage throw must never stop the panel from mounting.
+function _lsGet(key) {
+  try {
+    return globalThis.localStorage?.getItem(key) ?? "";
+  } catch (_e) {
+    return "";
+  }
+}
+
+function _lsSet(key, val) {
+  try {
+    globalThis.localStorage?.setItem(key, String(val));
+  } catch (_e) { /* unavailable — the hub choice just won't persist */ }
+}
+
 class HomeClimatePanel extends HTMLElement {
   constructor() {
     super();
@@ -12,7 +28,7 @@ class HomeClimatePanel extends HTMLElement {
     this._tab = "rooms";
     // The hub the panel is viewing (multi-hub houses: demo + real).
     // Every command carries it so acting lands on the displayed hub.
-    this._hub = String(localStorage.getItem("hcc_hub") || "");
+    this._hub = String(_lsGet("hcc_hub") || "");
     this._expandedZones = new Set(); // slim-by-default room cards
     this._loading = true;
     this._error = null;
@@ -462,7 +478,7 @@ class HomeClimatePanel extends HTMLElement {
         const hub = hubBtn.getAttribute("data-hub") || "";
         if (hub && hub !== this._hub) {
           this._hub = hub;
-          localStorage.setItem("hcc_hub", hub);
+          _lsSet("hcc_hub", hub);
           // per-hub caches must not bleed across the switch
           this._curve = null;
           this._loading = true;
@@ -956,7 +972,7 @@ class HomeClimatePanel extends HTMLElement {
     const systems = this._systems();
     if (!systems.some((s) => s.entry_id === this._hub)) {
       this._hub = systems[0]?.entry_id || "";
-      if (this._hub) localStorage.setItem("hcc_hub", this._hub);
+      if (this._hub) _lsSet("hcc_hub", this._hub);
     }
     const sys = this._sysSel();
     this._computeVersionStale();
