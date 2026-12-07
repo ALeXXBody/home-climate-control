@@ -1025,7 +1025,7 @@ class HomeClimatePanel extends HTMLElement {
           // boiler strip (flow/return/outdoor/mod, today kWh, the week
           // forecast) + the alerts row live-update with the zones — they
           // used to freeze until an unrelated full render (audit M3)
-          bw.innerHTML = this._updateBannerHtml(sys) + this._boilerStripHtml(sys) + this._alertsRow(sys);
+          bw.innerHTML = this._boilerStripHtml(sys) + this._alertsRow(sys);
         }
         const w = root.getElementById("hcc-zones-wrap");
         if (w && !this._focusBlocked(w)) {
@@ -2919,8 +2919,8 @@ class HomeClimatePanel extends HTMLElement {
         }
         .strip-row .upd:hover { background: rgba(62,207,142,.18); border-color: #3ecf8e; }
         .upd-banner { display: flex; align-items: center; gap: 12px;
-          font-size: 0.92rem;
-          padding: 12px 16px; margin-bottom: 12px;
+          font-size: 0.823rem;
+          padding: 10px 14px; margin-bottom: 12px;
           border: 1px solid rgba(0,210,245,.30);
           background: linear-gradient(160deg, rgba(0,210,245,.07), rgba(0,210,245,.02) 60%, rgba(0,0,0,.08));
           box-shadow: 0 0 22px rgba(0,210,245,.07); }
@@ -4335,6 +4335,7 @@ class HomeClimatePanel extends HTMLElement {
     if (!sys?.update_info?.available) return "";
     const ver = this._esc(sys.update_info.latest_version || "");
     const outdated = (sys.update_info.outdated_devices || [])
+      .filter((d) => d.node_id && d.node_id !== "demo")
       .map((d) => this._esc(d.name || d.node_id)).join(", ");
     return `
       <div class="card wide upd-banner">
