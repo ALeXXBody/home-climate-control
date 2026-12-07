@@ -1460,7 +1460,7 @@ async def ws_set_options(
         connection.send_error(msg["id"], code, text)
 
     for key, raw in msg.items():
-        if key in ("id", "type"):
+        if key in ("id", "type", "entry_id"):
             continue
         if key not in (
             set(_OPTION_RANGES) | set(_OPTION_BOOLS)

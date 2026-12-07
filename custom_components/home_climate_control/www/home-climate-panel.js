@@ -398,7 +398,7 @@ class HomeClimatePanel extends HTMLElement {
         row.className = "mini";
         row.innerHTML = `<i>Band ${idx + 1} · from (h)</i><input type="number" class="gas-band" data-bi="${idx}" data-bf="from_hour" step="0.5" min="0" max="23.5" value="22">
           <i>Band ${idx + 1} · to (h)</i><input type="number" class="gas-band" data-bi="${idx}" data-bf="to_hour" step="0.5" min="0" max="24" value="6">
-          <i>Band ${idx + 1} · €/kWh</i><input type="number" class="gas-band" data-bi="${idx}" data-bf="price" step="0.01" min="0" max="100" value="">`;
+          <i>Band ${idx + 1} · ${this._cur().sym}/kWh</i><input type="number" class="gas-band" data-bi="${idx}" data-bf="price" step="0.01" min="0" max="100" value="">`;
         const flds = card.querySelector("#gas-bands");
         flds.appendChild(row);
         card.querySelectorAll(".apply").forEach((b) => b.classList.add("pending"));
@@ -1188,6 +1188,20 @@ class HomeClimatePanel extends HTMLElement {
       </div>`;
   }
 
+  /** The money unit follows HA's configured currency — the tiles and
+      charts must not hardcode a euro that the user's HA never set. */
+  _cur() {
+    const code = String(
+      this._hass?.config?.currency || "EUR").toUpperCase().trim() || "EUR";
+    const map = { EUR: "\u20ac", USD: "$", GBP: "\u00a3", PLN: "z\u0142",
+      SEK: "kr", NOK: "kr", DKK: "kr", CHF: "CHF", CZK: "K\u010d",
+      HUF: "Ft", RON: "lei", TRY: "\u20ba", UAH: "\u20b4", RUB: "\u20bd",
+      JPY: "\u00a5", CNY: "\u00a5", INR: "\u20b9", AUD: "A$",
+      CAD: "C$", NZD: "NZ$", BRL: "R$", ZAR: "R", KRW: "\u20a9",
+      ILS: "\u20aa", SGD: "S$", HKD: "HK$", THB: "\u0e3f" };
+    return { code, sym: map[code] || code };
+  }
+
   /** Deduped human labels for the hub switcher (two entries can share
       a title; the demo one gets marked, repeats get numbered). */
   _hubLabels() {
@@ -1527,9 +1541,8 @@ class HomeClimatePanel extends HTMLElement {
           padding: 8px 18px;
           border-radius: 999px;
           cursor: pointer;
-          font-size: 0.8000em;
-          letter-spacing: .06em;
-          text-transform: uppercase;
+          font-size: 0.8600em;
+          letter-spacing: .03em;
           white-space: nowrap;
           flex-shrink: 0;
         }
@@ -2533,6 +2546,8 @@ class HomeClimatePanel extends HTMLElement {
           padding: 0; border: 0; background: transparent;
         }
         .sys-strip .sys-meta { font-size: 0.823rem; color: #6b7784; letter-spacing: .04em; }
+        .sys-strip .zc-red { border-color: rgba(239,83,80,.45); color: #ef5350; }
+        .sys-strip .zc-red:hover { background: rgba(239,83,80,.12); border-color: #ef5350; color: #ff8a80; }
         .sys-strip .sp { margin-left: auto; }
         .sys-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; align-items: stretch; }
         .sys-cols .card.deck {
@@ -3360,8 +3375,9 @@ class HomeClimatePanel extends HTMLElement {
       const costSeries = rows.filter((r) => r.cost != null).map((r) => ({
         day: r.day, cost: r.cost,
       }));
+      const cur = this._cur();
       const costChart = this._glowSeries(costSeries, "cost", "#67e1f7", {
-        unit: "€", days: 30, h: 110,
+        unit: cur.sym, days: 30, h: 110,
       });
       const badge = delta == null ? "" : delta <= 0
         ? `<span class="e-badge down"><span class="dot"></span>7 days ${delta}% vs the 30-day trend</span>`
@@ -3374,21 +3390,21 @@ class HomeClimatePanel extends HTMLElement {
             <div class="e-trow">
               <div class="e-hstat">
                 <span class="e-tile-k">Spent so far</span>
-                <span class="e-tile-v">${spent}<i>€</i></span>
+                <span class="e-tile-v">${spent}<i>${cur.sym}</i></span>
                 <span class="e-tile-s">${ym}-01 – today</span>
               </div>
               <div class="e-hstat">
                 <span class="e-tile-k">Projected month end</span>
-                <span class="e-tile-v">${projected}<i>€</i></span>
+                <span class="e-tile-v">${projected}<i>${cur.sym}</i></span>
                 <span class="e-tile-s">trend-based, updated daily</span>
               </div>
               <div class="e-hstat">
                 <span class="e-tile-k">Last 7 days</span>
-                <span class="e-tile-v">${avg7.toFixed(2)}<i>€/day</i></span>
+                <span class="e-tile-v">${avg7.toFixed(2)}<i>${cur.sym}/day</i></span>
               </div>
             </div>
             <div class="e-card" style="margin:10px 0 0;padding:10px 14px">
-              ${costChart || `<div class="e-cap"><span class="e-cap-t">Daily cost · €</span></div>`}
+              ${costChart || `<div class="e-cap"><span class="e-cap-t">Daily cost · ${cur.sym}</span></div>`}
             </div>
           </div>
           <div class="e-tile e-t-green">
@@ -5432,7 +5448,7 @@ class HomeClimatePanel extends HTMLElement {
         <span class="badge ${o.autotune_curve ? "on" : ""}">learning ${o.autotune_curve ? "on" : "off"}</span>
         <span class="badge ${o.auto_master ? "on" : ""}">master ${o.auto_master ? "on" : "off"}</span>
         <span class="badge ${o.balance_autocap ? "on" : ""}">auto-balance ${o.balance_autocap ? "on" : "off"}</span>
-        <span class="meta">outdoor: ${o.outdoor_sensor ? "HA entity" : "boiler"} · ${Array.isArray(o.gas_price_bands) && o.gas_price_bands.length ? `tariff bands (${o.gas_price_bands.length})` : `price ${o.gas_price_per_kwh != null ? this._esc(String(o.gas_price_per_kwh)) : "—"} €/kWh`}</span>
+        <span class="meta">outdoor: ${o.outdoor_sensor ? "HA entity" : "boiler"} · ${Array.isArray(o.gas_price_bands) && o.gas_price_bands.length ? `tariff bands (${o.gas_price_bands.length})` : `price ${o.gas_price_per_kwh != null ? this._esc(String(o.gas_price_per_kwh)) : "—"} ${this._cur().sym}/kWh`}</span>
       </div>
 
       <div class="floor-head" style="margin-top:14px">How hard the boiler works</div>
@@ -5571,7 +5587,7 @@ class HomeClimatePanel extends HTMLElement {
           ${(o.gas_price_bands || []).map((b, i) => `
           <span class="mini"><i>Band ${i + 1} · from (h)</i><input type="number" class="gas-band" data-bi="${i}" data-bf="from_hour" step="0.5" min="0" max="23.5" value="${b.from_hour ?? 22}"></span>
           <span class="mini"><i>Band ${i + 1} · to (h)</i><input type="number" class="gas-band" data-bi="${i}" data-bf="to_hour" step="0.5" min="0" max="24" value="${b.to_hour ?? 6}"></span>
-          <span class="mini"><i>Band ${i + 1} · €/kWh</i><input type="number" class="gas-band" data-bi="${i}" data-bf="price" step="0.01" min="0" max="100" value="${b.price ?? ""}"></span>`).join("")}
+          <span class="mini"><i>Band ${i + 1} · ${this._cur().sym}/kWh</i><input type="number" class="gas-band" data-bi="${i}" data-bf="price" step="0.01" min="0" max="100" value="${b.price ?? ""}"></span>`).join("")}
         </div>
         <div class="row"><button type="button" class="ghost" data-action="band-add" style="padding:5px 12px">Add band</button>
           ${(o.gas_price_bands || []).length ? `<button type="button" class="ghost" data-action="band-clear" style="padding:5px 12px">Clear bands (flat price)</button>` : ""}</div>
@@ -6044,14 +6060,15 @@ class HomeClimatePanel extends HTMLElement {
           <span class="badge on">linked</span>
           <span class="badge ${online ? "on" : "off"}">${online ? "online" : "offline"}</span>
           ${updatePill}
-          <span class="sys-meta">${this._esc(linked)} · ${this._esc(d?.board || "board unknown")} · v${this._esc(d?.version || "?")} · ${this._esc(d?.ip || "no IP")}${d?.last_seen ? ` · seen ${this._ago(d.last_seen)}` : ""}</span>
           <span class="sp"></span>
-          <button type="button" class="ghost" data-board-action="unlink" data-entry="${this._esc(entryId)}">Unlink</button>
+          <span class="sys-meta">v${this._esc(d?.version || "?")} · ${this._esc(d?.ip || "no IP")}</span>
         </div>
         <div class="strip-row actions">
+          <span class="sp"></span>
           <button type="button" class="ghost" data-fw-action="check-updates">Check updates</button>
           <button type="button" class="ghost" data-fw-action="reboot" data-node="${this._esc(linked)}" ${online && !this._busy[linked] ? "" : "disabled"}>Reboot</button>
           <button type="button" class="ghost" data-fw-action="open" data-node="${this._esc(linked)}" ${online && d?.ota_http ? "" : "disabled"}>OTA</button>
+          <button type="button" class="ghost zc-red" data-board-action="unlink" data-entry="${this._esc(entryId)}">Unlink</button>
         </div>
       </div>
       ${online && updateAvailable ? `
