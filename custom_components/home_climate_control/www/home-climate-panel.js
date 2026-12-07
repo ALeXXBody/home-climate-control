@@ -110,7 +110,8 @@ class HomeClimatePanel extends HTMLElement {
       }
       return;
     }
-    this._setError(err);
+    this._error = HomeClimatePanel._errText(err);
+    this._showError(this._error);
   }
 
   /** Normalise anything a websocket rejection can throw into a string —
@@ -3163,7 +3164,7 @@ class HomeClimatePanel extends HTMLElement {
     }
     switch (this._tab) {
       case "heatangel":
-        return `${this._soptMsg ? `<div class="so-root"><div class="card sopt-banner">${this._esc(this._soptMsg)}</div></div>` : ""}${this._heatAngelHtml(sys)}`;
+        return `<div class="so-root">${this._soptMsg ? `<div class="card sopt-banner">${this._esc(this._soptMsg)}</div>` : ""}${this._heatAngelHtml(sys)}</div>`;
       case "stats":
         return `<div id="hcc-stats-wrap">${this._statsHtml(this._statsData)}</div>`;
       case "system":
@@ -4255,6 +4256,7 @@ class HomeClimatePanel extends HTMLElement {
   // One plain line under the nav: what each tab is for.
   static TAB_HINTS = {
     rooms: "Every room at a glance — the floor plan folds out above the list.",
+    heatangel: "The AI keeper — what it may do, and where it may do it.",
     stats: "What the house burns and pays — gas use, efficiency, meter comparison.",
     system: "The board, firmware and engineering telemetry in one place.",
     settings: "The brain of the system — policies, learning and safety.",

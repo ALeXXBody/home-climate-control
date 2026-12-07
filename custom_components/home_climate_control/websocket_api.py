@@ -745,7 +745,7 @@ def _demo_forecast(
     return round(base, 1), hourly, daily
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_status"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_status", vol.Optional("entry_id"): str,})
 @websocket_api.async_response
 async def ws_get_status(
     hass: HomeAssistant,
@@ -2478,7 +2478,7 @@ async def ws_set_failsafe(
     connection.send_result(msg["id"], {"ok": True})
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/list_devices"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/list_devices", vol.Optional("entry_id"): str,})
 @websocket_api.async_response
 async def ws_list_devices(
     hass: HomeAssistant,
@@ -2497,6 +2497,7 @@ async def ws_list_devices(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/forget_device",
+        vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
     }
 )
@@ -2531,6 +2532,7 @@ def _selected_hcs_entry(hass, entry_id: str | None):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/link_board",
+        vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
         vol.Optional("entry_id"): str,
     }
@@ -2591,7 +2593,7 @@ async def ws_unlink_board(
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ping_devices"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ping_devices", vol.Optional("entry_id"): str,})
 @websocket_api.async_response
 async def ws_ping_devices(
     hass: HomeAssistant,
@@ -2607,6 +2609,7 @@ async def ws_ping_devices(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/device_control",
+        vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
         vol.Required("key"): str,
         vol.Optional("value"): vol.Any(bool, int, float, str, None),
@@ -2636,6 +2639,7 @@ async def ws_device_control(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_device_settings",
+        vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
         vol.Required("settings"): dict,
     }
@@ -2660,6 +2664,7 @@ async def ws_set_device_settings(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/flash_device",
+        vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
         vol.Optional("url"): str,
         vol.Optional("catalog_id"): str,
@@ -2734,6 +2739,7 @@ async def ws_flash_device(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/reboot_device",
+        vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
     }
 )
@@ -2836,7 +2842,7 @@ async def ws_set_max_tset(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/board_check_update"}
+    {vol.Required("type"): f"{DOMAIN}/board_check_update", vol.Optional("entry_id"): str,}
 )
 @websocket_api.async_response
 async def ws_board_check_update(
@@ -2866,7 +2872,7 @@ async def ws_board_check_update(
     connection.send_result(msg["id"], {"ok": True})
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/firmware_catalog"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/firmware_catalog", vol.Optional("entry_id"): str,})
 @websocket_api.async_response
 async def ws_firmware_catalog(
     hass: HomeAssistant,
@@ -2878,7 +2884,7 @@ async def ws_firmware_catalog(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/get_boiler_catalog"}
+    {vol.Required("type"): f"{DOMAIN}/get_boiler_catalog", vol.Optional("entry_id"): str,}
 )
 @websocket_api.async_response
 async def ws_get_boiler_catalog(
@@ -2896,6 +2902,7 @@ async def ws_get_boiler_catalog(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_boiler_info",
+        vol.Optional("entry_id"): str,
         vol.Optional("make"): str,
         vol.Optional("model"): str,
     }
@@ -2919,7 +2926,7 @@ async def ws_set_boiler_info(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/check_updates"}
+    {vol.Required("type"): f"{DOMAIN}/check_updates", vol.Optional("entry_id"): str,}
 )
 @websocket_api.async_response
 async def ws_check_updates(
@@ -2948,6 +2955,7 @@ async def ws_check_updates(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_github_token",
+        vol.Optional("entry_id"): str,
         vol.Optional("token"): str,
     }
 )
@@ -2972,6 +2980,7 @@ async def ws_set_github_token(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/get_ot_log",
+        vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
         vol.Optional("clear", default=False): bool,
     }
@@ -3114,6 +3123,7 @@ async def ws_exercise_valve(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/get_debug_log",
+        vol.Optional("entry_id"): str,
     }
 )
 @websocket_api.async_response
