@@ -1465,7 +1465,10 @@ class HomeClimatePanel extends HTMLElement {
           border-radius: 14px; padding: 6px;
           background: linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.02) 55%,rgba(0,0,0,.12));
         }
-        .hcc-boiler-strip .bl-img.tall img { width: 52%; max-width: 64px; height: auto; }
+        .hcc-boiler-strip .bl-img.tall img {
+          width: 100%; max-width: none; height: 100%;
+          object-fit: contain;
+        }
         .hcc-boiler-strip .bl-col { flex: 1; min-width: 0; }
         .hcc-boiler-strip .bl-col .bl-name { white-space: normal; max-width: none; }
         /* state + flow/return/outdoor/mod sit under the name */
@@ -4365,7 +4368,7 @@ class HomeClimatePanel extends HTMLElement {
 
   // One plain line under the nav: what each tab is for.
   static TAB_HINTS = {
-    rooms: "Every room at a glance — the floor plan folds out above the list.",
+    rooms: "Every room at a glance — the house, one card per room.",
     heatangel: "The AI keeper — what it may do, and where it may do it.",
     stats: "What the house burns and pays — gas use, efficiency, meter comparison.",
     system: "The board, firmware and engineering telemetry in one place.",
