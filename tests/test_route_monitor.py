@@ -238,24 +238,27 @@ def test_valve_direct_starvation_chain_end_to_end():
 
 
 # ---------------------------------------------------------------- travel
-def test_travel_guard_fires_on_the_factory_defaults():
-    """The factory TRVZB state (opening 100, closing 100): per Sonoff,
-    closing 100 = the valve is FULLY CLOSED when closed — i.e. it never
-    shuts. The guard must flag it."""
-    m = rm.RouteMonitor("Office")
-    _ring(m, 0.5, start=21.0, rise_cph=0.0, valve=100.0)
-    cards = _ticks(m, 0.5 * H, 0.7 * H, 21.0, 21.0, 100.0,
-                   heating=False, travel_open=100.0, travel_close=100.0)
-    card = [c for c in cards if c["id"] == "travel"][0]
-    assert card["auto_ok"] is True
-    assert "never shuts" in card["detail"] or "shut" in card["detail"]
-
-
-def test_travel_guard_silent_at_full_travel():
+def test_travel_guard_fires_on_a_stuck_closing_degree():
+    """The live incident: closing degree stuck at 0. Per the OFFICIAL
+    Sonoff doc, closing 0 = 'fully opened when it is closed' — the
+    radiator keeps passing water forever. The guard must flag it."""
     m = rm.RouteMonitor("Office")
     _ring(m, 0.5, start=21.0, rise_cph=0.0, valve=100.0)
     cards = _ticks(m, 0.5 * H, 0.7 * H, 21.0, 21.0, 100.0,
                    heating=False, travel_open=100.0, travel_close=0.0)
+    card = [c for c in cards if c["id"] == "travel"][0]
+    assert card["auto_ok"] is True
+    assert "passing water" in card["detail"]
+
+
+def test_travel_guard_silent_at_the_factory_full_travel():
+    """Factory default 100/100 IS the correct full travel per the
+    official doc: opens fully when it opens, closes fully when it
+    closes. The guard must stay silent."""
+    m = rm.RouteMonitor("Office")
+    _ring(m, 0.5, start=21.0, rise_cph=0.0, valve=100.0)
+    cards = _ticks(m, 0.5 * H, 0.7 * H, 21.0, 21.0, 100.0,
+                   heating=False, travel_open=100.0, travel_close=100.0)
     assert [c for c in cards if c["id"] == "travel"] == []
 
 
@@ -266,6 +269,7 @@ def test_travel_guard_flags_a_low_opening_limit():
                    heating=False, travel_open=15.0, travel_close=85.0)
     card = [c for c in cards if c["id"] == "travel"][0]
     assert card["evidence"]["opening_limit"] == 15.0
+    assert card["evidence"]["closing_limit"] == 85.0
 
 
 def test_travel_guard_needs_a_device():

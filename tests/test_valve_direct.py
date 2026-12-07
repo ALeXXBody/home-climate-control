@@ -339,7 +339,9 @@ async def test_heatangel_auto_fix_restores_full_travel():
     data = args[2]
     assert data["entity_id"] == ["number.office_trv_valve_opening_degree",
                                  "number.office_trv_valve_closing_degree"]
-    assert data["value"] == [100, 0]
+    # full travel per the OFFICIAL Sonoff doc: BOTH endpoints 100 —
+    # opens fully when it opens, closes FULLY when it closes
+    assert data["value"] == [100, 100]
     assert "full valve travel" in coord.ha_log_add.call_args.args[1]
 
 

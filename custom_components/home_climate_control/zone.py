@@ -1770,7 +1770,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 return None
             for other in ent_reg.entities.values():
                 if (other.device_id == entry.device_id
-                        and other.platform == "number"
+                        and other.entity_id.startswith("number.")
                         and "valve_closing_degree" in other.entity_id):
                     self._closing_entity = other.entity_id
                     break
@@ -1862,7 +1862,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 return None
             for other in ent_reg.entities.values():
                 if (other.device_id == entry.device_id
-                        and other.platform == "number"
+                        and other.entity_id.startswith("number.")
                         and "valve_opening_degree" in other.entity_id):
                     self._opening_entity = other.entity_id
                     break
@@ -2017,7 +2017,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 self.hass.async_create_task(
                     self.hass.services.async_call(
                         "number", "set_value",
-                        {"entity_id": [ent, cl], "value": [100, 0]},
+                        # full travel per the official Sonoff doc: BOTH
+                        # endpoints 100 — opens fully, SHUTS fully
+                        {"entity_id": [ent, cl], "value": [100, 100]},
                         blocking=False,
                     )
                 )
@@ -2026,7 +2028,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 if _ha:
                     _ha(self._zone_name(),
                         "AUTO: restored full valve travel "
-                        "(opening 100%, closing 0%)")
+                        "(opening 100%, closing 100% — the valve shuts fully)")
                 _LOGGER.info(
                     "%s: auto-restored full valve travel", self._zone_name())
                 continue
@@ -3165,7 +3167,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 return None
             for other in ent_reg.entities.values():
                 if (other.device_id == entry.device_id
-                        and other.platform == "number"
+                        and other.entity_id.startswith("number.")
                         and "local_temperature_calibration" in other.entity_id):
                     self._calib_entity = other.entity_id
                     _LOGGER.info(
