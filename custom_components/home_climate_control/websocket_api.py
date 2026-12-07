@@ -489,9 +489,11 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("diagnostics failed", exc_info=True)
 
+        _centry = hass.config_entries.async_get_entry(entry_id)
         systems.append(
             {
                 "entry_id": entry_id,
+                "hub_name": (getattr(_centry, "title", "") or ""),
                 "linked_node": str(
                     (
                         hass.config_entries.async_get_entry(entry_id).data.get(CONF_NODE_ID)
@@ -564,7 +566,7 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
     }
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_curve"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_curve", vol.Optional("entry_id"): str,})
 @websocket_api.async_response
 async def ws_get_curve(
     hass: HomeAssistant,
@@ -579,17 +581,16 @@ async def ws_get_curve(
                    "min_flow": None, "max_flow": None,
                    "ref_setpoint": None},
     }
-    for entry_id, dd in (hass.data.get(DOMAIN) or {}).items():
-        if isinstance(dd, dict) and "controller" in dd:
-            try:
-                data = dd["controller"].curve_data()
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("curve_data failed", exc_info=True)
-            break
+    _want_id, _want_dd = _pick_data(hass, msg)
+    if _want_dd is not None:
+        try:
+            data = _want_dd["controller"].curve_data()
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("curve_data failed", exc_info=True)
     connection.send_result(msg["id"], data)
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_forecast"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_forecast", vol.Optional("entry_id"): str,})
 @websocket_api.async_response
 async def ws_get_forecast(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -613,12 +614,19 @@ async def ws_get_forecast(
     # the entity picked at first setup wins; auto-discovery is the
     # fallback for systems configured before this option existed
     configured: str | None = None
-    for entry_id in (hass.data.get(DOMAIN) or {}):
-        ent = hass.config_entries.async_get_entry(entry_id)
-        val = (getattr(ent, "options", None) or {}).get(CONF_WEATHER_ENTITY)
-        if val:
-            configured = str(val)
-            break
+    _want_id, _want_dd = _pick_data(hass, msg)
+    if _want_id:
+        _ent = hass.config_entries.async_get_entry(_want_id)
+        _val = (getattr(_ent, "options", None) or {}).get(CONF_WEATHER_ENTITY)
+        if _val:
+            configured = str(_val)
+    if configured is None:
+        for entry_id in (hass.data.get(DOMAIN) or {}):
+            ent = hass.config_entries.async_get_entry(entry_id)
+            val = (getattr(ent, "options", None) or {}).get(CONF_WEATHER_ENTITY)
+            if val:
+                configured = str(val)
+                break
     if configured:
         best = hass.states.get(configured)
         if best is not None and best.state in ("unavailable", "unknown"):
@@ -754,6 +762,7 @@ async def ws_get_status(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_zone",
+        vol.Optional("entry_id"): str,
         vol.Required("entity_id"): str,
         vol.Optional("temperature"): vol.All(
             vol.Coerce(float), vol.Range(min=5, max=35)
@@ -778,7 +787,15 @@ async def ws_set_zone(
         return
     # Only allow controlling HCC zone entities, not arbitrary climate.*
     zone_obj = None
-    for data in (hass.data.get(DOMAIN) or {}).values():
+    _want = str(msg.get("entry_id") or "").strip()
+    _store = hass.data.get(DOMAIN) or {}
+    if _want and isinstance(_store.get(_want), dict) \
+            and "controller" in _store[_want]:
+        _search = [_store[_want]]
+    else:
+        _search = [d for d in _store.values()
+                   if isinstance(d, dict) and "controller" in d]
+    for data in _search:
         if not isinstance(data, dict) or "controller" not in data:
             continue
         for z in getattr(data["controller"], "zones", []) or []:
@@ -825,6 +842,7 @@ async def ws_set_zone(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/calibrate_zone",
+        vol.Optional("entry_id"): str,
         vol.Required("action"): vol.In(["start", "cancel"]),
         vol.Optional("zone"): str,
         vol.Optional("entity_id"): str,
@@ -843,7 +861,15 @@ async def ws_calibrate_zone(
         if not zone:
             connection.send_error(msg["id"], "invalid", "zone required to start")
             return
-        for data in (hass.data.get(DOMAIN) or {}).values():
+        _want = str(msg.get("entry_id") or "").strip()
+        _store = hass.data.get(DOMAIN) or {}
+        if _want and isinstance(_store.get(_want), dict) \
+                and "controller" in _store[_want]:
+            _cands = [_store[_want]]
+        else:
+            _cands = [d for d in _store.values()
+                      if isinstance(d, dict) and "controller" in d]
+        for data in _cands:
             if isinstance(data, dict) and "controller" in data:
                 candidate = data["controller"]
                 names = [
@@ -889,6 +915,7 @@ async def ws_calibrate_zone(
 
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/set_holiday",
+        vol.Optional("entry_id"): str,
     vol.Required("hours"): vol.All(vol.Coerce(float), vol.Range(min=0, max=720)),
     vol.Optional("preheat_lead_min"): vol.All(vol.Coerce(int), vol.Range(min=0, max=360)),
 })
@@ -939,10 +966,16 @@ async def ws_set_holiday(
     until = now + hours * 3600
     revert_at = max(now + 5, until - lead_min * 60)
 
-    controllers = [
-        d["controller"] for d in (hass.data.get(DOMAIN) or {}).values()
-        if isinstance(d, dict) and "controller" in d
-    ]
+    _want = str(msg.get("entry_id") or "").strip()
+    if _want:
+        _dd = (hass.data.get(DOMAIN) or {}).get(_want) or {}
+        controllers = [d["controller"] for d in [_dd]
+                       if isinstance(d, dict) and "controller" in d]
+    else:
+        controllers = [
+            d["controller"] for d in (hass.data.get(DOMAIN) or {}).values()
+            if isinstance(d, dict) and "controller" in d
+        ]
     zones = [z for c in controllers for z in getattr(c, "zones", []) or []
              if getattr(z, "heater_control", "smart") != "manual"]
 
@@ -992,6 +1025,7 @@ async def ws_set_holiday(
 
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/get_boiler_wellbeing",
+        vol.Optional("entry_id"): str,
 })
 @websocket_api.async_response
 async def ws_get_boiler_wellbeing(
@@ -1002,7 +1036,10 @@ async def ws_get_boiler_wellbeing(
     """Boiler wellbeing from the training rows: flame share, modulation
     histogram, cycling behaviour, condensing share."""
     logger_ = None
-    for data in (hass.data.get(DOMAIN) or {}).values():
+    _want_id, _want_dd = _pick_data(hass, msg)
+    _cands = [_want_dd] if _want_dd is not None else list(
+        (hass.data.get(DOMAIN) or {}).values())
+    for data in _cands:
         if isinstance(data, dict) and data.get("controller") is not None:
             logger_ = getattr(data["controller"], "datalogger", None)
             if logger_ is not None:
@@ -1083,15 +1120,21 @@ def _detect_trv_position_entity(
     return best[1] if best else None
 
 
-def _zone_entry_and_names(hass: HomeAssistant, zone_name: str):
+def _zone_entry_and_names(hass: HomeAssistant, zone_name: str,
+                          want: str | None = None):
     """Find the config entry owning *zone_name*; returns (entry, names) or (None, []).
 
     Looks in OPTIONS first (the source of truth — survives crashes), then
     in the controller's in-memory list as a fallback for rooms that exist
     as entities but not yet in options (edge case during setup).
     """
-    # Primary: OPTIONS — always current, never stale
-    for entry in hass.config_entries.async_entries(DOMAIN):
+    # Primary: OPTIONS — always current, never stale. A panel-selected
+    # hub is checked first so two hubs may both own a room of the same
+    # name and the command still lands on the one being viewed.
+    entries = list(hass.config_entries.async_entries(DOMAIN))
+    if want:
+        entries.sort(key=lambda e: 0 if e.entry_id == want else 1)
+    for entry in entries:
         zone_names = [
             z.get(CONF_ZONE_NAME)
             for z in _dedupe_zones(entry.options.get(CONF_ZONES, []))
@@ -1261,8 +1304,32 @@ def _options_view(opts: dict) -> dict:
     return view
 
 
-def _primary_entry(hass: HomeAssistant):
-    """The config entry whose controller is loaded (else first of domain)."""
+def _pick_data(hass: HomeAssistant, msg: dict | None):
+    """The hub a panel command targets: an explicit entry_id wins; else
+    the first loaded hub — single-hub houses see no change. With two or
+    more hubs (demo + real, two boilers) this is what makes a command
+    land on the hub the panel is actually showing."""
+    want = str((msg or {}).get("entry_id") or "").strip()
+    store = hass.data.get(DOMAIN) or {}
+    if want:
+        dd = store.get(want)
+        if isinstance(dd, dict) and "controller" in dd:
+            return want, dd
+    for eid, dd in store.items():
+        if isinstance(dd, dict) and "controller" in dd:
+            return eid, dd
+    return None, None
+
+
+def _primary_entry(hass: HomeAssistant, want: str | None = None):
+    """The config entry whose controller is loaded (else first of domain).
+    `want` — a panel-selected hub — wins when that hub is loaded."""
+    if want:
+        data = (hass.data.get(DOMAIN) or {}).get(want) or {}
+        if isinstance(data, dict) and "controller" in data:
+            entry = hass.config_entries.async_get_entry(want)
+            if entry is not None:
+                return entry
     for entry_id, data in (hass.data.get(DOMAIN) or {}).items():
         if isinstance(data, dict) and "controller" in data:
             entry = hass.config_entries.async_get_entry(entry_id)
@@ -1326,6 +1393,7 @@ def _hot_apply_bools(hass: HomeAssistant, entry, options: dict) -> None:
 # this in vol.Schema here; HA performs that wrapping internally.
 _SET_OPTIONS_SCHEMA = {
     vol.Required("type"): f"{DOMAIN}/set_options",
+        vol.Optional("entry_id"): str,
     vol.Optional("id"): int,
     **{
         vol.Optional(key): vol.Any(
@@ -1699,6 +1767,7 @@ def validate_zone_update(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/rename_zone",
+        vol.Optional("entry_id"): str,
         vol.Required("zone"): str,
         vol.Optional("new_name"): str,
         vol.Optional("setpoint"): vol.All(
@@ -1734,7 +1803,8 @@ async def ws_rename_zone(
     Any rename migrates learned history to the new key first; the options
     update reloads platforms so changes apply live.
     """
-    entry, names = _zone_entry_and_names(hass, msg["zone"])
+    entry, names = _zone_entry_and_names(
+        hass, msg["zone"], msg.get("entry_id"))
     if entry is None:
         connection.send_error(msg["id"], "not_found", "Unknown zone")
         return
@@ -2030,6 +2100,7 @@ async def ws_rename_zone(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/add_zone",
+        vol.Optional("entry_id"): str,
         vol.Required("name"): str,
         vol.Optional("heat_control", default=HEAT_CONTROL_SMART): vol.In(HEAT_CONTROLS),
         vol.Optional("floor", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=FLOOR_MAX)),
@@ -2058,12 +2129,9 @@ async def ws_add_zone(
 ) -> None:
     """Create a room from the panel; the options reload adds its entity."""
     # Any configured entry owns the room list (single-install typical).
-    entry = None
-    for entry_id, data in (hass.data.get(DOMAIN) or {}).items():
-        if isinstance(data, dict) and "controller" in data:
-            entry = hass.config_entries.async_get_entry(entry_id)
-            if entry is not None:
-                break
+    _want_id, _want_dd = _pick_data(hass, msg)
+    entry = (hass.config_entries.async_get_entry(_want_id)
+             if _want_id else None)
     if entry is None:
         connection.send_error(msg["id"], "not_found", "No configured system found")
         return
@@ -2123,6 +2191,7 @@ async def ws_add_zone(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/remove_zone",
+        vol.Optional("entry_id"): str,
         vol.Required("zone"): str,
     }
 )
@@ -2133,7 +2202,8 @@ async def ws_remove_zone(
     msg: dict[str, Any],
 ) -> None:
     """Remove a room card: drops it from options; the entry reload cleans up."""
-    entry, _names = _zone_entry_and_names(hass, msg["zone"])
+    entry, _names = _zone_entry_and_names(
+        hass, msg["zone"], msg.get("entry_id"))
     if entry is None:
         connection.send_error(msg["id"], "not_found", "Unknown zone")
         return
@@ -2179,14 +2249,22 @@ async def _remove_balance_store(
         _LOGGER.debug("balance-store removal failed", exc_info=True)
 
 
-def _stats_controller(hass: HomeAssistant):
+def _stats_controller(hass: HomeAssistant, want: str | None = None):
+    if want:
+        dd = (hass.data.get(DOMAIN) or {}).get(want) or {}
+        if isinstance(dd, dict) and getattr(dd.get("controller"), "stats", None):
+            return dd["controller"].stats
     for data in (hass.data.get(DOMAIN) or {}).values():
         if isinstance(data, dict) and getattr(data.get("controller"), "stats", None):
             return data["controller"].stats
     return None
 
 
-def _room_history(hass: HomeAssistant):
+def _room_history(hass: HomeAssistant, want: str | None = None):
+    if want:
+        dd = (hass.data.get(DOMAIN) or {}).get(want) or {}
+        if isinstance(dd, dict) and dd.get("room_history") is not None:
+            return dd["room_history"]
     for data in (hass.data.get(DOMAIN) or {}).values():
         if isinstance(data, dict) and data.get("room_history") is not None:
             return data["room_history"]
@@ -2196,6 +2274,7 @@ def _room_history(hass: HomeAssistant):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/get_room_history",
+        vol.Optional("entry_id"): str,
     }
 )
 @websocket_api.async_response
@@ -2205,7 +2284,7 @@ async def ws_get_room_history(
     msg: dict[str, Any],
 ) -> None:
     """Per-room temperature history for the card sparkline and charts."""
-    hist = _room_history(hass)
+    hist = _room_history(hass, msg.get("entry_id"))
     if hist is None:
         connection.send_result(msg["id"], {"available": False})
         return
@@ -2223,8 +2302,12 @@ async def ws_get_room_history(
     )
 
 
-def _meter_comparator(hass: HomeAssistant):
+def _meter_comparator(hass: HomeAssistant, want: str | None = None):
     """The entry's meter comparator, when a meter sensor is configured."""
+    if want:
+        dd = (hass.data.get(DOMAIN) or {}).get(want) or {}
+        if isinstance(dd, dict) and dd.get("meter_comparator") is not None:
+            return dd["meter_comparator"]
     for data in (hass.data.get(DOMAIN) or {}).values():
         if isinstance(data, dict) and data.get("meter_comparator") is not None:
             return data["meter_comparator"]
@@ -2234,6 +2317,7 @@ def _meter_comparator(hass: HomeAssistant):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/get_meter_comparison",
+        vol.Optional("entry_id"): str,
     }
 )
 @websocket_api.async_response
@@ -2249,7 +2333,7 @@ async def ws_get_meter_comparison(
     """
     from .gascal import suggest_calibration
 
-    cmp_ = _meter_comparator(hass)
+    cmp_ = _meter_comparator(hass, msg.get("entry_id"))
     if cmp_ is None:
         connection.send_result(msg["id"], {"available": False,
                                            "reason": "no meter sensor configured"})
@@ -2284,6 +2368,7 @@ async def ws_get_meter_comparison(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/get_stats",
+        vol.Optional("entry_id"): str,
     }
 )
 @websocket_api.async_response
@@ -2293,7 +2378,7 @@ async def ws_get_stats(
     msg: dict[str, Any],
 ) -> None:
     """Daily gas / heat-demand / outdoor buckets + 30-day trend."""
-    stats = _stats_controller(hass)
+    stats = _stats_controller(hass, msg.get("entry_id"))
     if stats is None:
         connection.send_result(msg["id"], {"available": False})
         return
@@ -2304,6 +2389,7 @@ async def ws_get_stats(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/reset_stats",
+        vol.Optional("entry_id"): str,
     }
 )
 @websocket_api.async_response
@@ -2313,7 +2399,7 @@ async def ws_reset_stats(
     msg: dict[str, Any],
 ) -> None:
     """Panel Reset button: clears all day buckets and the gas meter."""
-    stats = _stats_controller(hass)
+    stats = _stats_controller(hass, msg.get("entry_id"))
     if stats is None:
         connection.send_error(msg["id"], "not_found", "Statistics unavailable")
         return
@@ -2325,6 +2411,7 @@ async def ws_reset_stats(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_failsafe",
+        vol.Optional("entry_id"): str,
         vol.Required("enable"): bool,
         vol.Required("flow"): vol.All(vol.Coerce(float), vol.Range(min=10, max=90)),
         vol.Required("grace_min"): vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
@@ -2338,7 +2425,10 @@ async def ws_set_failsafe(
 ) -> None:
     """Push connection-loss failsafe values to the HCS device (persisted there)."""
     backend = None
-    for data in hass.data.get(DOMAIN, {}).values():
+    _want = str(msg.get("entry_id") or "").strip()
+    _store = hass.data.get(DOMAIN, {})
+    _vals = [_store.get(_want)] if _want else list(_store.values())
+    for data in _vals:
         if not isinstance(data, dict):
             continue
         cand = data.get("backend")
@@ -2633,7 +2723,7 @@ async def ws_reboot_device(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/retest_tset_cap"}
+    {vol.Required("type"): f"{DOMAIN}/retest_tset_cap", vol.Optional("entry_id"): str,}
 )
 @websocket_api.async_response
 async def ws_retest_tset_cap(
@@ -2650,7 +2740,7 @@ async def ws_retest_tset_cap(
     re-latches on its own. Resets the gap watch so the alarm re-evaluates
     from zero; it dismisses itself when the gap closes.
     """
-    entry = _primary_entry(hass)
+    entry = _primary_entry(hass, msg.get("entry_id"))
     data = (hass.data.get(DOMAIN) or {}).get(
         entry.entry_id, {}) if entry else {}
     controller = data.get("controller") if isinstance(data, dict) else None
@@ -2671,6 +2761,7 @@ async def ws_retest_tset_cap(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_max_tset",
+        vol.Optional("entry_id"): str,
         vol.Required("value"): vol.Any(vol.Coerce(float), int),
     }
 )
@@ -2868,6 +2959,7 @@ async def ws_get_ot_log(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/train_now",
+        vol.Optional("entry_id"): str,
     }
 )
 @websocket_api.async_response
@@ -2877,7 +2969,10 @@ async def ws_train_now(
     msg: dict[str, Any],
 ) -> None:
     """Immediately dispatch the per-house training (admin)."""
-    for data in (hass.data.get(DOMAIN, {}) or {}).values():
+    _want = str(msg.get("entry_id") or "").strip()
+    _store = hass.data.get(DOMAIN, {}) or {}
+    _vals = [_store.get(_want)] if _want else list(_store.values())
+    for data in _vals:
         controller = data.get("controller") if isinstance(data, dict) else None
         learner = getattr(controller, "learner", None)
         if learner is None:
@@ -2892,6 +2987,7 @@ async def ws_train_now(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_zone_schedule",
+        vol.Optional("entry_id"): str,
         vol.Required("zone"): str,
         vol.Required("schedule"): list,
     }
@@ -2925,7 +3021,7 @@ async def ws_set_zone_schedule(
             msg["id"], "overlapping_schedule",
             "Two windows overlap on the same day — adjust the times")
         return
-    entry = _primary_entry(hass)
+    entry = _primary_entry(hass, msg.get("entry_id"))
     if entry is None:
         connection.send_error(msg["id"], "not_found", "No configured system")
         return
@@ -2954,6 +3050,7 @@ async def ws_set_zone_schedule(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/exercise_valve",
+        vol.Optional("entry_id"): str,
         vol.Required("zone"): str,
     }
 )
@@ -2964,7 +3061,10 @@ async def ws_exercise_valve(
     msg: dict[str, Any],
 ) -> None:
     """Manual anti-stick valve maintenance (full travel sweep, ~2 min)."""
-    for data in (hass.data.get(DOMAIN, {}) or {}).values():
+    _want = str(msg.get("entry_id") or "").strip()
+    _store = hass.data.get(DOMAIN, {}) or {}
+    _vals = [_store.get(_want)] if _want else list(_store.values())
+    for data in _vals:
         controller = data.get("controller") if isinstance(data, dict) else None
         zones = getattr(controller, "zones", None) or []
         z = next((x for x in zones if getattr(x, "name", None) == msg["zone"]), None)

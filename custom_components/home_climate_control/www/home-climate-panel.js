@@ -10,6 +10,9 @@ class HomeClimatePanel extends HTMLElement {
     this._narrow = false;
     this._status = null;
     this._tab = "rooms";
+    // The hub the panel is viewing (multi-hub houses: demo + real).
+    // Every command carries it so acting lands on the displayed hub.
+    this._hub = String(localStorage.getItem("hcc_hub") || "");
     this._expandedZones = new Set(); // slim-by-default room cards
     this._loading = true;
     this._error = null;
@@ -278,7 +281,7 @@ class HomeClimatePanel extends HTMLElement {
         return;
       }
       if (t.closest('[data-action="holiday-end"]')) {
-        this._hass?.callWS({ type: "home_climate_control/set_holiday", hours: 0 })
+        this._ws({ type: "home_climate_control/set_holiday", hours: 0 })
           .then(() => this._refresh()).catch(() => {});
         return;
       }
@@ -314,7 +317,7 @@ class HomeClimatePanel extends HTMLElement {
         const lead = this._holLead ?? 45;
         this._holidayModal = false;
         this._holUntilDraft = null;
-        this._hass.callWS({
+        this._ws({
           type: "home_climate_control/set_holiday",
           hours, preheat_lead_min: lead,
         }).then(() => this._refresh()).catch(() => {});
@@ -352,7 +355,7 @@ class HomeClimatePanel extends HTMLElement {
           return;
         }
         if (t.dataset.manualRoom != null) {
-          const temps = (this._status?.systems?.[0]?.options?.preset_temps) || {};
+          const temps = (this._sysSel()?.options?.preset_temps) || {};
           const v = temps[t.dataset.presetChip];
           if (Number.isFinite(v)) this._setZone(id, { temperature: Math.max(5, Math.min(35, v)) });
           return;
@@ -430,7 +433,7 @@ class HomeClimatePanel extends HTMLElement {
         return;
       }
       if (t.closest('[data-action="train-now"]')) {
-        this._hass?.callWS({ type: "home_climate_control/train_now" });
+        this._ws({ type: "home_climate_control/train_now" });
         this._render();
         return;
       }
@@ -452,6 +455,20 @@ class HomeClimatePanel extends HTMLElement {
         this._loading = true;
         this._render();
         this._refresh();
+        return;
+      }
+      const hubBtn = t.closest('[data-action="hub"]');
+      if (hubBtn) {
+        const hub = hubBtn.getAttribute("data-hub") || "";
+        if (hub && hub !== this._hub) {
+          this._hub = hub;
+          localStorage.setItem("hcc_hub", hub);
+          // per-hub caches must not bleed across the switch
+          this._curve = null;
+          this._loading = true;
+          this._render();
+          this._refresh();
+        }
         return;
       }
       const za = t.closest("[data-zone-action]");
@@ -735,7 +752,7 @@ class HomeClimatePanel extends HTMLElement {
 
   async _sendCtl(node, key, value) {
     try {
-      await this._hass.callWS({
+      await this._ws({
         type: "home_climate_control/device_control",
         node_id: node,
         key,
@@ -760,7 +777,7 @@ class HomeClimatePanel extends HTMLElement {
         if (el && el.value !== "") curve[k] = Number(el.value);
       }
       try {
-        await this._hass.callWS({
+        await this._ws({
           type: "home_climate_control/device_control",
           node_id: node,
           key: "weather_comp_cfg",
@@ -811,7 +828,7 @@ class HomeClimatePanel extends HTMLElement {
       return;
     }
     try {
-      await this._hass.callWS({
+      await this._ws({
         type: "home_climate_control/set_device_settings",
         node_id: node,
         settings: fields,
@@ -834,7 +851,7 @@ class HomeClimatePanel extends HTMLElement {
     const ae = this.shadowRoot.activeElement;
     if (ae && /^(SELECT|INPUT|TEXTAREA)$/.test(ae.tagName)) return;
     try {
-      this._status = await this._hass.callWS({
+      this._status = await this._ws({
         type: "home_climate_control/get_status",
       });
       this._error = null;
@@ -929,7 +946,11 @@ class HomeClimatePanel extends HTMLElement {
   _applyStatus() {
     const root = this.shadowRoot;
     const systems = this._systems();
-    const sys = systems[0];
+    if (!systems.some((s) => s.entry_id === this._hub)) {
+      this._hub = systems[0]?.entry_id || "";
+      if (this._hub) localStorage.setItem("hcc_hub", this._hub);
+    }
+    const sys = this._sysSel();
     this._computeVersionStale();
 
     // Chrome-level live bits
@@ -1033,7 +1054,7 @@ class HomeClimatePanel extends HTMLElement {
   async _sendBoost(entityId, minutes) {
     if (!this._hass || !entityId) return;
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/set_zone",
         entity_id: entityId,
         boost_minutes: minutes,
@@ -1070,7 +1091,7 @@ class HomeClimatePanel extends HTMLElement {
   async _setZone(entityId, patch) {
     if (!this._hass || !entityId) return;
     try {
-      const res2 = await this._hass.callWS({
+      const res2 = await this._ws({
         type: "home_climate_control/set_zone",
         entity_id: entityId,
         ...patch,
@@ -1085,6 +1106,37 @@ class HomeClimatePanel extends HTMLElement {
 
   _systems() {
     return this._status?.systems || [];
+  }
+
+  /** The hub the panel is viewing: the selected entry, else the first. */
+  _sysSel() {
+    const systems = this._systems();
+    return systems.find((s) => s.entry_id === this._hub) || systems[0] || null;
+  }
+
+  /** Every command carries the viewed hub's entry_id, so a two-hub
+      house acts on the hub being displayed — never blindly on the
+      first installed one. */
+  async _ws(payload) {
+    const p = { ...payload };
+    if (!this._hass) return undefined;
+    if (this._hub && !p.entry_id) p.entry_id = this._hub;
+    return this._hass.callWS(p);
+  }
+
+  /** Deduped human labels for the hub switcher (two entries can share
+      a title; the demo one gets marked, repeats get numbered). */
+  _hubLabels() {
+    const names = new Set();
+    return this._systems().map((s) => {
+      let label = String(s.hub_name || "").trim() || "Hub";
+      if (s.demo && !/demo/i.test(label)) label += " (demo)";
+      const base = label;
+      let n = 2;
+      while (names.has(label)) label = `${base} · ${n++}`;
+      names.add(label);
+      return [s.entry_id, label];
+    });
   }
 
   /** Unsaved Settings draft: every so-* input/select value plus the
@@ -1122,7 +1174,7 @@ class HomeClimatePanel extends HTMLElement {
   _render() {
     const root = this.shadowRoot;
     const systems = this._systems();
-    const sys = systems[0];
+    const sys = this._sysSel();
 
     const savedRoom = (this._addingRoom || this._editingZone) ? this._saveAddRoomForm() : null;
     // unsaved Settings edits survive re-renders (audit A4): any unrelated
@@ -2906,6 +2958,15 @@ class HomeClimatePanel extends HTMLElement {
           ${this._tabBtn("settings", "Settings")}
           ${this._showDebug ? this._tabBtn("debug", "Debug") : ""}
         </nav>
+        ${this._systems().length > 1 ? `
+        <div class="hubbar" style="display:flex;gap:6px;align-items:center;margin:-4px 0 8px;flex-wrap:wrap">
+          <span class="sub" style="flex:0 0 auto">Hub:</span>
+          ${this._hubLabels().map(([id, label]) => `
+            <button type="button" class="ghost ${id === this._hub ? "hub-on" : ""}"
+              data-action="hub" data-hub="${this._esc(id)}"
+              title="${id === this._hub ? "Viewing this hub" : "Switch to this hub"}"
+              style="${id === this._hub ? "border-color:#4fc3f7;color:#4fc3f7" : ""}">${this._esc(label)}</button>`).join("")}
+        </div>` : ""}
         ${HomeClimatePanel.TAB_HINTS[this._tab] ? `<div class="sub" id="hcc-tab-hint" style="margin:-6px 0 8px">${this._esc(HomeClimatePanel.TAB_HINTS[this._tab])}</div>` : ""}
         <div id="hcc-error" class="error" ${this._error ? "" : "hidden"}>${this._esc(this._error || "")}</div>
         <div id="hcc-notice" class="notice" ${this._notice ? "" : "hidden"}>${this._esc(this._notice || "")}</div>
@@ -2944,12 +3005,12 @@ class HomeClimatePanel extends HTMLElement {
     if (!makeSel || makeSel.options.length > 1) return; // already populated
     try {
       if (!this._boilerCat) {
-        this._boilerCat = await this._hass.callWS({
+        this._boilerCat = await this._ws({
           type: "home_climate_control/get_boiler_catalog",
         });
       }
       const cat = this._boilerCat;
-      const sys = (this._status?.systems || [])[0] || {};
+      const sys = (this._sysSel() || {});
       const bi = sys.boiler_info || {};
       for (const mk of cat.makes) {
         const o = document.createElement("option");
@@ -2989,7 +3050,7 @@ class HomeClimatePanel extends HTMLElement {
 
   async _onSaveBoilerInfo() {
     try {
-      await this._hass.callWS({
+      await this._ws({
         type: "home_climate_control/set_boiler_info",
         make: this.shadowRoot.getElementById("hcc-bi-make").value || null,
         model: this.shadowRoot.getElementById("hcc-bi-model").value || null,
@@ -3010,7 +3071,7 @@ class HomeClimatePanel extends HTMLElement {
   async _onSaveFailsafe() {
     const msg = this.shadowRoot.getElementById("hcc-fs-msg");
     try {
-      await this._hass.callWS({
+      await this._ws({
         type: "home_climate_control/set_failsafe",
         enable: this.shadowRoot.getElementById("hcc-fs-en").checked,
         flow: parseFloat(this.shadowRoot.getElementById("hcc-fs-flow").value),
@@ -3106,7 +3167,7 @@ class HomeClimatePanel extends HTMLElement {
     if (this._statsLoading) return;
     this._statsLoading = true;
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/get_stats",
       });
       this._statsData = res;
@@ -3143,7 +3204,7 @@ class HomeClimatePanel extends HTMLElement {
 
   async _resetStats() {
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/reset_stats",
       });
       this._statsData = res;
@@ -3483,7 +3544,7 @@ class HomeClimatePanel extends HTMLElement {
     const manualAttr = manual ? ' data-manual-room="1"' : "";
     let cur = z.preset_mode || "none";
     if (manual) {
-      const temps = (this._status?.systems?.[0]?.options?.preset_temps) || {};
+      const temps = (this._sysSel()?.options?.preset_temps) || {};
       const ref = z.target_temperature;
       cur = "none";
       let best = Infinity;
@@ -3643,7 +3704,7 @@ class HomeClimatePanel extends HTMLElement {
     this._otlogBusy = true;
     const pre = this.shadowRoot.getElementById("hcc-otlog-pre");
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/get_ot_log",
         node_id: node,
         clear,
@@ -3728,7 +3789,7 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _trvTableHtml() {
-    const sys = (this._status?.systems || [])[0] || {};
+    const sys = (this._sysSel() || {});
     const zones = sys.zones || [];
     let rows = "";
     for (const z of zones) {
@@ -3794,7 +3855,7 @@ class HomeClimatePanel extends HTMLElement {
     this._debugBusy = true;
     const pre = this.shadowRoot.getElementById("hcc-debug-pre");
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/get_debug_log",
       });
       if (res?.ok) {
@@ -4121,7 +4182,7 @@ class HomeClimatePanel extends HTMLElement {
   async _ensureForecast() {
     if (this._forecast && Date.now() - (this._forecastAt || 0) < 30 * 60000) return;
     try {
-      const fc = await this._hass.callWS({ type: "home_climate_control/get_forecast" });
+      const fc = await this._ws({ type: "home_climate_control/get_forecast" });
       this._forecastAt = Date.now();
       this._forecast = fc && (fc.daily?.length || fc.hourly?.length) ? fc : null;
     } catch {
@@ -4445,7 +4506,7 @@ class HomeClimatePanel extends HTMLElement {
         }
       }
     try {
-      await this._hass.callWS({
+      await this._ws({
         type: "home_climate_control/set_zone_schedule", zone,
         schedule: draft.map((s) => ({
           days: [...new Set(s.days)].sort(),
@@ -5511,7 +5572,7 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _otConsoleHtml() {
-    const linked = String(this._status?.systems?.[0]?.linked_node || "").trim();
+    const linked = String(this._sysSel()?.linked_node || "").trim();
     const devs = (this._status?.devices || []).filter(
       (d) => d.online && (!linked || d.node_id === linked)
     );
@@ -5563,7 +5624,7 @@ class HomeClimatePanel extends HTMLElement {
     const now = Date.now();
     if (this._curveData && now - (this._curveAt || 0) < 60000) return;
     try {
-      this._curveData = await this._hass.callWS({
+      this._curveData = await this._ws({
         type: "home_climate_control/get_curve",
       });
       this._curveAt = now;
@@ -5580,7 +5641,7 @@ class HomeClimatePanel extends HTMLElement {
     if (this._wellbeingAt && now - this._wellbeingAt < 300000) return;
     this._wellbeingAt = now;
     try {
-      this._wellbeingData = await this._hass.callWS({
+      this._wellbeingData = await this._ws({
         type: "home_climate_control/get_boiler_wellbeing",
       });
       if (this._tab === "system") this._render();
@@ -5806,7 +5867,7 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _deviceHtml() {
-    const sys = this._status?.systems?.[0] || null;
+    const sys = this._sysSel();
     const linked = String(sys?.linked_node || "").trim() || (sys?.demo ? "demo" : "");
     const entryId = String(sys?.entry_id || "");
     const devices = [...(this._status?.devices || [])];
@@ -5994,7 +6055,7 @@ class HomeClimatePanel extends HTMLElement {
       const msg = action === "link"
         ? { type: "home_climate_control/link_board", node_id: nodeId, ...(entryId ? { entry_id: entryId } : {}) }
         : { type: "home_climate_control/unlink_board", ...(entryId ? { entry_id: entryId } : {}) };
-      await this._hass.callWS(msg);
+      await this._ws(msg);
       this._error = null;
       this._notice = action === "link"
         ? "Board linked. This installation now monitors and commands that board only."
@@ -6011,7 +6072,7 @@ class HomeClimatePanel extends HTMLElement {
     const action = el.getAttribute("data-fw-action");
     if (action === "ping") return this._pingDevices();
     if (action === "check-updates") {
-      this._hass.callWS({ type: "home_climate_control/check_updates" })
+      this._ws({ type: "home_climate_control/check_updates" })
         .then(() => this._refresh());
       return;
     }
@@ -6031,7 +6092,7 @@ class HomeClimatePanel extends HTMLElement {
   async _forgetDevice(nodeId) {
     if (!this._hass) return;
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/forget_device",
         node_id: nodeId,
       });
@@ -6076,7 +6137,7 @@ class HomeClimatePanel extends HTMLElement {
   async _pingDevices() {
     if (!this._hass) return;
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/ping_devices",
       });
       this._status = { ...(this._status || {}), devices: res.devices };
@@ -6135,7 +6196,7 @@ class HomeClimatePanel extends HTMLElement {
       this._busy[nodeId] = true;
       this._notice = null;
       this._showError(null);
-      await this._hass.callWS({
+      await this._ws({
         type: "home_climate_control/flash_device",
         node_id: nodeId,
         ...(selection === "__custom__" ? { url } : { catalog_id: selection }),
@@ -6163,7 +6224,7 @@ class HomeClimatePanel extends HTMLElement {
     }
     if (!confirm(`Set the boiler maximum CH temperature to ${v} °C? The boiler may clamp to its own internal limit; the next sweep reads back what stuck.`)) return;
     try {
-      await this._hass.callWS({ type: "home_climate_control/set_max_tset", value: v });
+      await this._ws({ type: "home_climate_control/set_max_tset", value: v });
       this._flashNotice(`Boiler maximum set to ${v} °C — watch the ID 57 row for what the boiler accepted.`);
     } catch (err) {
       this._setError(err);
@@ -6174,7 +6235,7 @@ class HomeClimatePanel extends HTMLElement {
   async _retestCap() {
     if (!confirm("Re-test the boiler ceiling?\n\nThe board forgets the learned limit and probes the boiler unclamped. A genuine limit re-learns itself within seconds; a stale one clears and flow rises.")) return;
     try {
-      await this._hass.callWS({ type: "home_climate_control/retest_tset_cap" });
+      await this._ws({ type: "home_climate_control/retest_tset_cap" });
       this._flashNotice("Ceiling re-test sent. Watch the flow setpoint — it should rise within minutes if the ceiling was stale.");
     } catch (err) {
       this._setError(err);
@@ -6186,7 +6247,7 @@ class HomeClimatePanel extends HTMLElement {
   async _rebootDevice(nodeId) {
     if (!confirm(`Reboot ${nodeId}?`)) return;
     try {
-      await this._hass.callWS({
+      await this._ws({
         type: "home_climate_control/reboot_device",
         node_id: nodeId,
       });
@@ -6245,7 +6306,7 @@ class HomeClimatePanel extends HTMLElement {
     }
     if (action === "schedule") {
       const name = el.getAttribute("data-zone-name");
-      const z = (this._status?.systems?.[0]?.zones || []).find(
+      const z = (this._sysSel()?.zones || []).find(
         (zz) => zz.name === name);
       if (!z) return;
       this._schedulingZone = name;
@@ -6456,7 +6517,7 @@ class HomeClimatePanel extends HTMLElement {
   async _adminZone(command, payload) {
     if (!this._hass) return;
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: `home_climate_control/${command}`,
         ...payload,
       });
@@ -6471,7 +6532,7 @@ class HomeClimatePanel extends HTMLElement {
   async _setOptions(patch) {
     if (!this._hass || !patch || !Object.keys(patch).length) return;
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/set_options",
         ...patch,
       });
@@ -6618,7 +6679,7 @@ class HomeClimatePanel extends HTMLElement {
   async _calibrateZone(action, zoneName, entityId) {
     if (!this._hass || !zoneName) return;
     try {
-      const res = await this._hass.callWS({
+      const res = await this._ws({
         type: "home_climate_control/calibrate_zone",
         action,
         zone: zoneName,
