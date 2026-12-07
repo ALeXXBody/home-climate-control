@@ -1617,6 +1617,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .card.zone.zc2-heating::before { background:#ff9d3c; }
         #hcc-zones-wrap .card.zone.zc2-attgt::before   { background:#3ecf8e; opacity:.22; }
         #hcc-zones-wrap .card.zone.zc2-window::before  { background:#4fc3f7; }
+        #hcc-zones-wrap .card.zone.zc2-over::before    { background:#4fc3f7; opacity:.16; }
         #hcc-zones-wrap .card.zone.zc2-manual::before  { background:#c9a227; opacity:.18; }
         #hcc-zones-wrap .card.zone.zc2-off::before     { background:#555; opacity:.12; }
         #hcc-zones-wrap .card.zone.zc2.slim {
@@ -4944,9 +4945,11 @@ class HomeClimatePanel extends HTMLElement {
       : z.blocked_by ? { cls: "zc2-off", label: "No data", color: "#4fc3f7" }
       : z.window_open ? { cls: "zc2-window", label: "Open", color: "#4fc3f7" }
       : heat ? { cls: "zc2-heating", label: "Heating", color: "#ffb469" }
-      : (z.demand_level === 0 ? { cls: "zc2-attgt", label: "At target", color: "#3ecf8e" }
-        : { cls: "zc2-heating", label: "Heating", color: "#ffb469" });
-    const histCtx = hist;
+      : (z.current_temperature != null && z.effective_setpoint != null
+          && z.current_temperature > z.effective_setpoint + 0.5
+          ? { cls: "zc2-over", label: "Over target", color: "#4fc3f7" }
+          : (z.demand_level === 0 ? { cls: "zc2-attgt", label: "At target", color: "#3ecf8e" }
+            : { cls: "zc2-heating", label: "Heating", color: "#ffb469" }));
     const insightDetails = railHtml.match(/<details[\s\S]*?<\/details>/);
     const fPills = [];
     const fPill = (label, val, opts = {}) =>
