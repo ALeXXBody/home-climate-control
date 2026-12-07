@@ -1757,6 +1757,7 @@ class HomeClimatePanel extends HTMLElement {
         #hcc-zones-wrap .zc2-fpill .pdot { width: 6px; height: 6px; border-radius: 50%; background: #4fc3f7; flex: 0 0 auto; }
         #hcc-zones-wrap .zc2-fpill .v { color: #e8ecf1; font-weight: 500; }
         #hcc-zones-wrap .zc2-fpill.low { color: #ff9d9d; }
+        #hcc-zones-wrap .zc2-fpill.dim { color: #8b98a5; opacity: .75; }
         #hcc-zones-wrap .zc2-fpill.low .pdot { background: #ef5350; box-shadow: 0 0 8px 1px #ef535088; }
         #hcc-zones-wrap .zc2-fpill.warn { color: #ffcc80; }
         #hcc-zones-wrap .zc2-fpill.warn .pdot { background: #ffb74d; box-shadow: 0 0 8px 1px #ffb74d88; }
@@ -3706,6 +3707,8 @@ class HomeClimatePanel extends HTMLElement {
      tick, so that number is live. */
   _valveStateText(z) {
     if (!z || !z.valve_state) return null;
+    // valve-direct rooms: HCC writes the opening every tick — the
+    // commanded % is real there; TRV rooms show the drive state only
     if (z.heat_control === "valve" && z.valve_pct != null && !Number.isNaN(z.valve_pct))
       return `${z.valve_state} · ${Math.round(z.valve_pct)}%`;
     return z.valve_state;
@@ -4951,7 +4954,18 @@ class HomeClimatePanel extends HTMLElement {
     if (z.humidity != null) fPill("Humidity", `${Math.round(z.humidity)}%`);
     if (sensBatt && sensBatt.level != null) fPill("Sensor batt", `${Math.round(sensBatt.level)}%`, { cls: sensBatt.low ? "low" : "" });
     if (!manual && trvBatt && trvBatt.level != null) fPill("Valve batt", `${Math.round(trvBatt.level)}%`, { cls: trvBatt.low ? "low" : "" });
-    if (!manual && z.valve_pct != null) fPill("Valve open", `${Math.round(z.valve_pct)}%`);
+    if (!manual && z.valve_pct != null) {
+      // the bound entity decides what the number MEANS: a sensor is the
+      // TRV's live reported position — show it. A number is the
+      // opening-degree LIMIT — showing it as a position lied about the
+      // valve; the drive state is the truth for those rooms.
+      if ((z.trv_position_entity || "").startsWith("sensor."))
+        fPill("Valve position", `${Math.round(z.valve_pct)}%`);
+      else {
+        fPill("Valve", z.valve_state ?? "—");
+        if (z.valve_pct > 0 && z.valve_pct < 100) fPill("Opening limit", `${Math.round(z.valve_pct)}%`, { cls: "dim" });
+      }
+    }
     if (!manual && z.preheat) fPill("pre-heat", null, { cls: "warn" });
     if (!manual && health[z.name]?.flag) fPill("struggling", null, { cls: "low" });
     if (!manual && health[z.name]?.block) fPill("TRV satisfied, room cold?", null, { cls: "warn" });
