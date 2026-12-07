@@ -5199,7 +5199,14 @@ class HomeClimatePanel extends HTMLElement {
         fPill("Valve position", `${Math.round(z.valve_pct)}%`);
       else {
         fPill("Valve", z.valve_state ?? "—");
-        if (z.valve_pct > 0 && z.valve_pct < 100) fPill("Opening limit", `${Math.round(z.valve_pct)}%`, { cls: "dim" });
+        // valve-direct rooms: the number entity IS the live position —
+        // HCC drives it every cycle. Labelling it "Opening limit" made
+        // the loop's own modulation read like a commissioning cap.
+        const driving = z.heat_control === "valve";
+        if (driving && z.valve_pct != null)
+          fPill("Valve position", `${Math.round(z.valve_pct)}% · HCC driving`);
+        else if (z.valve_pct > 0 && z.valve_pct < 100)
+          fPill("Opening limit", `${Math.round(z.valve_pct)}%`, { cls: "dim" });
       }
     }
     if (!manual && z.preheat) fPill("pre-heat", null, { cls: "warn" });
