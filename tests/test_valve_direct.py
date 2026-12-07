@@ -314,3 +314,48 @@ async def test_heatangel_auto_fix_raises_a_starving_valve_direct_room():
     assert coord.ha_log_add.called
     log_msg = coord.ha_log_add.call_args.args[1]
     assert "15" in log_msg and "20" in log_msg   # 15 → 20 (+5)
+
+
+async def test_heatangel_auto_fix_restores_full_travel():
+    """The travel card with auto-apply on must actually WRITE full travel
+    (opening 100, closing 0) — the first version of this fix was dead
+    code: the loop's `id != plateau_roomcap` guard skipped it before it
+    could run, and it referenced an out-of-scope variable."""
+    z, hass, coord = _zone(demand=0.5, cur_pct=74.0)
+    z._trv_opening_entity = lambda: "number.office_trv_valve_opening_degree"
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._zone_name = lambda: "Office"
+    coord.ha_log_add = MagicMock()
+    coord.auto_master = True
+    coord.route_autoapply = True
+    z.hass.async_create_task = lambda coro: None
+    z.hass.services.async_call = MagicMock()
+    card = {"id": "travel", "auto_ok": True, "applied_auto": False}
+    z._route_auto_apply([card], 1000.0)
+    assert card["applied_auto"] is True, "the travel auto-fix never ran (dead code)"
+    z.hass.services.async_call.assert_called_once()
+    args = z.hass.services.async_call.call_args.args
+    assert args[0] == "number" and args[1] == "set_value"
+    data = args[2]
+    assert data["entity_id"] == ["number.office_trv_valve_opening_degree",
+                                 "number.office_trv_valve_closing_degree"]
+    assert data["value"] == [100, 0]
+    assert "full valve travel" in coord.ha_log_add.call_args.args[1]
+
+
+async def test_travel_auto_fix_holds_the_gate_when_autoapply_off():
+    """auto-apply off → no write, no mark, the card stays unapplied."""
+    z, hass, coord = _zone(demand=0.5, cur_pct=74.0)
+    z._trv_opening_entity = lambda: "number.office_trv_valve_opening_degree"
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._zone_name = lambda: "Office"
+    coord.ha_log_add = MagicMock()
+    coord.auto_master = True
+    coord.route_autoapply = False
+    z.hass.async_create_task = lambda coro: None
+    z.hass.services.async_call = MagicMock()
+    card = {"id": "travel", "auto_ok": True, "applied_auto": False}
+    z._route_auto_apply([card], 1000.0)
+    assert card["applied_auto"] is False
+    z.hass.services.async_call.assert_not_called()
+    coord.ha_log_add.assert_not_called()

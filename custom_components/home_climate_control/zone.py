@@ -1936,6 +1936,8 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             heating=self._trv_heating(), outdoor=outdoor,
             flow_pinned=flow_pinned, flow_cap=flow_cap,
             valve_cap=self._trv_opening_limit(),
+            travel_open=self._trv_opening_limit(),
+            travel_close=self._trv_closing_limit(),
             coast_deg=self._coast_deg,
             early_stop_sp=self._coast_pushed_sp,
             # valve-direct: the TRV's hvac_action is meaningless (HCC
@@ -1996,6 +1998,37 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             return
         for g in cards:
             if not g.get("auto_ok") or g.get("applied_auto"):
+                continue
+            if g["id"] == "travel":
+                # THE travel auto-fix: a restricted valve window (the
+                # TRVZB factory defaults 100/100 mean the valve NEVER
+                # closes) is restored to full travel — opening 100,
+                # closing 0. The 24 h per-fix timer bounds the writes.
+                coord = self.coordinator
+                if not getattr(coord, "route_autoapply", False):
+                    continue
+                ent = self._trv_opening_entity()
+                cl = self._trv_closing_entity()
+                if not ent or not cl:
+                    continue
+                mon = getattr(self, "_route", None)
+                if mon is not None:
+                    mon.mark_auto("travel", now)
+                self.hass.async_create_task(
+                    self.hass.services.async_call(
+                        "number", "set_value",
+                        {"entity_id": [ent, cl], "value": [100, 0]},
+                        blocking=False,
+                    )
+                )
+                g["applied_auto"] = True
+                _ha = getattr(coord, "ha_log_add", None)
+                if _ha:
+                    _ha(self._zone_name(),
+                        "AUTO: restored full valve travel "
+                        "(opening 100%, closing 0%)")
+                _LOGGER.info(
+                    "%s: auto-restored full valve travel", self._zone_name())
                 continue
             if g["id"] != "plateau_roomcap":
                 continue
