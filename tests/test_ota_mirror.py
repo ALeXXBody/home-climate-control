@@ -92,6 +92,10 @@ def _fake_session(image: bytes, sig: bytes, calls: list):
         def raise_for_status(self):
             pass
 
+        async def read(self, n=-1):
+            # mirrors real aiohttp: response.read() drains the body to EOF
+            return self._body if n < 0 else self._body[:n]
+
         @property
         def content(self):
             return _Content(self._body)

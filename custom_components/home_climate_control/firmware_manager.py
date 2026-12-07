@@ -1393,7 +1393,9 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
             async with asyncio.timeout(180):
                 async with session.get(url) as resp:
                     resp.raise_for_status()
-                    image = await resp.content.read(self.MIRROR_CAP + 1)
+                    # read(n) returns AT MOST one buffered chunk — 16384 B
+                    # of a 1.4 MB image. The body must be read to EOF.
+                    image = await resp.read()
             if len(image) > self.MIRROR_CAP:
                 raise ValueError(f"image exceeds the {self.MIRROR_CAP}B cap")
             if len(image) != meta["size"]:
@@ -1405,7 +1407,7 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
             async with asyncio.timeout(60):
                 async with session.get(url + ".sig") as resp:
                     resp.raise_for_status()
-                    sig = await resp.content.read(512 + 1)
+                    sig = await resp.read()
             if len(sig) > 512:
                 raise ValueError("signature exceeds 512 bytes")
             self._verify_ecdsa(image, sig)
