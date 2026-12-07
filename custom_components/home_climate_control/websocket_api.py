@@ -670,23 +670,38 @@ async def ws_get_forecast(
             # attribute fallback below.
             hourly: list = []
             daily: list = []
-            svc_err = None
-            try:
-                # weather.get_forecasts is a SERVICE, not an importable
-                # helper — the old code imported a name that does not
-                # exist in HA's weather component (ImportError, silently
-                # swallowed) and every service-only integration (Open-
-                # Meteo) produced an empty forecast. Met.no only survived
-                # via the legacy attribute fallback.
+            svc_errs: list[str] = []
+
+            async def _svc(forecast_type: str) -> list:
+                """weather.get_forecasts REQUIRES type: hourly|daily|
+                twice_daily (the schema's only field). Call it the way
+                HA's own UI does."""
                 res = await hass.services.async_call(
                     "weather", "get_forecasts",
-                    {"entity_id": source},
+                    {"entity_id": source, "type": forecast_type},
                     blocking=True, return_response=True,
                 )
-                data = (res or {}).get(source) or {}
-                hourly = list(data.get("forecast") or [])
-            except Exception as err:  # noqa: BLE001 — recorded, not hidden
-                svc_err = f"weather.get_forecasts failed: {err}"
+                return list(((res or {}).get(source) or {})
+                            .get("forecast") or [])
+
+            for want_type, sink in (("hourly", "hourly"), ("daily", "daily")):
+                try:
+                    rows = await _svc(want_type)
+                    if sink == "hourly":
+                        hourly = rows
+                    else:
+                        daily = rows
+                except Exception as err:  # noqa: BLE001 — recorded, shown
+                    svc_errs.append(f"{want_type}: {err}")
+            svc_err = "; ".join(svc_errs) or None
+            if not hourly and daily:
+                # hourly-only panel curve from daily rows, so the graph
+                # still shows something for daily-only integrations
+                hourly = [
+                    {"datetime": d.get("datetime"), "temperature": d.get("hi"),
+                     "condition": d.get("condition")}
+                    for d in daily if d.get("hi") is not None
+                ]
             attrs_fc = best.attributes.get("forecast")
             if attrs_fc:
                 if not hourly:

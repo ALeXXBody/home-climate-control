@@ -4163,12 +4163,31 @@ class HomeClimatePanel extends HTMLElement {
       </div>
     </div>`;
     }
+    // No forecast data: the app says WHY (the endpoint self-diagnoses —
+    // no weather entity / all unavailable / unusable rows)
+    const why = this._forecast?.reason;
+    const whyLine = why
+      ? `<div class="bl-col"><span class="bl-name">The week ahead · outdoor forecast</span><span class="bl-subrow"><span class="sub" style="margin:0">${this._esc(why)}</span></span></div>`
+      : "";
+    if (whyLine && bMake) {
+      return `<div class="hcc-boiler-strip tall">
+      <span class="bl-img" title="${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}">${bi.image ? `<img src="${this._esc(bi.image)}" alt="${this._esc(bMake)} ${this._esc(bModel)}">` : HomeClimatePanel.BOILER_VEC_SVG}</span>
+      ${gas ? `<span class="bl-gas-pill">${this._esc(gas.today_kwh)} kWh today</span>` : ""}
+      <div class="bl-col">
+        <span class="bl-name">${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}</span>
+        <span class="bl-subrow">${state}<span class="bl-stat">${stats.map(([k, v]) => `<span><i>${k}</i>${v}</span>`).join("")}</span></span>
+        <div class="tl-cap"><span class="t">The week ahead · outdoor forecast</span></div>
+        <div class="fcurve"><span class="sub" style="margin:0">${this._esc(why)}</span></div>
+      </div>
+    </div>`;
+    }
     return `<div class="hcc-boiler-strip">
       ${bImg}
       ${bMake || bModel ? `<span class="bl-name">${this._esc(bMake)}${bModel ? " " + this._esc(bModel) : ""}</span>` : ""}
       ${state}
       <span class="bl-stat">${stats.map(([k, v]) => `<span><i>${k}</i>${v}</span>`).join("")}</span>
       ${gas ? `<span class="bl-gas">${this._esc(gas.today_kwh)} kWh today</span>` : ""}
+      ${whyLine}
     </div>`;
   }
 
