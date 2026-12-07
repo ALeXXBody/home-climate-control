@@ -12,6 +12,7 @@ in the room (and temperature source when no wall sensor is present).
 from __future__ import annotations
 
 import datetime
+import asyncio as _aio
 import logging
 import math
 from typing import Any
