@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 import aiohttp
 
 from homeassistant.helpers import aiohttp_client
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
@@ -75,8 +75,12 @@ class UpdateChecker:
     # After an Install/flash, suppress "update available" noise while boards reboot.
     POST_INSTALL_COOLDOWN_S = 180
 
+    EMPTY_DEVICE_RETRY_S = 120  # re-check shortly when discovery lags
+
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
+        self._devices_seen_once = False
+        self._empty_retry_unsub = None
         self.info: dict = {"available": False}
         self._store = Store(hass, _STORE_VERSION, f"{DOMAIN}/update_checker")
         self._notified_tag: str | None = None
@@ -95,8 +99,6 @@ class UpdateChecker:
         # devices and reported "up to date" until the next 6h tick.
         async def _delayed_first(now=None):
             await self.async_check()
-
-        from homeassistant.helpers.event import async_call_later
 
         self._unsub_delay = async_call_later(self.hass, 15, _delayed_first)
         self._unsub = async_track_time_interval(
@@ -131,6 +133,9 @@ class UpdateChecker:
         if self._unsub:
             self._unsub()
             self._unsub = None
+        if self._empty_retry_unsub:
+            self._empty_retry_unsub()
+            self._empty_retry_unsub = None
 
     @callback
     async def _on_interval(self, _now) -> None:
@@ -209,6 +214,26 @@ class UpdateChecker:
         latest = tag.lstrip("vV")
 
         outdated = self._outdated_devices(latest)
+        # Fleet knowledge: MQTT discovery populates the device list AFTER
+        # a HA restart, and a check 15 s in always raced it — the empty
+        # answer then froze "up to date" for the whole 6 h cadence. When
+        # the release is seen but no devices are known yet, retry shortly;
+        # once ANY device is known, the normal cadence applies.
+        from .firmware_manager import get_firmware_manager
+        _mgr = get_firmware_manager(self.hass)
+        any_devices = bool(getattr(_mgr, "devices", {}) or {})
+        if not any_devices:
+            if not self._empty_retry_unsub:
+                async def _retry_empty(now=None):
+                    self._empty_retry_unsub = None
+                    await self.async_check()
+                self._empty_retry_unsub = async_call_later(
+                    self.hass, self.EMPTY_DEVICE_RETRY_S, _retry_empty)
+        else:
+            self._devices_seen_once = True
+            if self._empty_retry_unsub:
+                self._empty_retry_unsub()
+                self._empty_retry_unsub = None
         if self._in_install_cooldown() and not force:
             # Boards still report the pre-flash version during reboot — do not
             # flip available/back and spam HA notifications/toasts.

@@ -1707,12 +1707,16 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         return func(*args)
 
     async def _async_fetch_bin(self, url: str) -> bytes:
-        """Production fetch through the hub's aiohttp session."""
+        """Production fetch through the hub's aiohttp session.
+
+        resp.content.read(n) returns AT MOST one buffered chunk — a full
+        body must be read to EOF, otherwise a 1.4 MB image lands as a
+        16 KB stub (exactly what the mirror held)."""
         session = async_get_clientsession(self.hass)
         async with asyncio.timeout(300):
             async with session.get(url) as resp:
                 resp.raise_for_status()
-                return await resp.content.read(32 * 1024 * 1024 + 1)
+                return await resp.read()
 
     async def _async_write_latest_manifest(self, entries: list[dict]) -> None:
         """Write latest.json beside the mirrored firmware: the boards' own
@@ -1779,11 +1783,17 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
             if not src_url:
                 continue
             try:
-                data = await self._async_fetch_bin(src_url)
-                await self._async_blocking(local.write_bytes, data)
-                manifest_boards[board] = item       # row only after a served bin
-                _LOGGER.info("pre-mirrored %s (%s, %d bytes)",
-                             fname, item["version"], len(data))
+                # the VERIFIED pair path: download, check size + sha256
+                # against the catalog, fetch the .sig, prove the ECDSA,
+                # then place bin+sig atomically. The old loop wrote raw
+                # bytes with no signature at all — a board pulling them
+                # reported "signature is missing" and refused the update.
+                ok = await self._async_verified_pair(src_url, fname)
+                if ok:
+                    manifest_boards[board] = item   # row only after a proven pair
+                    local = self.MIRROR_DIR / fname
+                    _LOGGER.info("pre-mirrored %s (%s, %d bytes, signed)",
+                                 fname, item["version"], local.stat().st_size)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("pre-mirror %s failed: %s — the manifest "
                                 "will not advertise this board", fname, err)

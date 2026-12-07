@@ -2915,10 +2915,11 @@ class HomeClimatePanel extends HTMLElement {
         .strip-row .upd {
           color: #3ecf8e; background: rgba(62,207,142,.10);
           border-color: rgba(62,207,142,.42); font-weight: 500;
-          padding: 7px 18px; border-radius: 999px; cursor: pointer;
+          font-size: 0.86em; padding: 6px 14px; border-radius: 999px; cursor: pointer;
         }
         .strip-row .upd:hover { background: rgba(62,207,142,.18); border-color: #3ecf8e; }
         .upd-banner { display: flex; align-items: center; gap: 12px;
+          font-size: 0.92rem;
           padding: 12px 16px; margin-bottom: 12px;
           border: 1px solid rgba(0,210,245,.30);
           background: linear-gradient(160deg, rgba(0,210,245,.07), rgba(0,210,245,.02) 60%, rgba(0,0,0,.08));
@@ -4342,7 +4343,7 @@ class HomeClimatePanel extends HTMLElement {
         </div>
         <div style="flex:1 1 auto;min-width:180px">
           <div><b>Board firmware update</b>${ver ? ` — <b>v${ver}</b>` : ""} available${outdated ? ` for <span class="sub" style="margin:0">${outdated}</span>` : ""}</div>
-          <div class="sub" style="margin:2px 0 0">Signed image, verified on the board before it boots. The board restarts itself once — CH control pauses for about a minute.</div>
+          <div class="sub" style="font-size:.78rem;margin:2px 0 0">Signed image, verified on the board before it boots. The board restarts itself once — CH control pauses for about a minute.</div>
         </div>
         <button type="button" class="a" data-tab="system" style="flex:0 0 auto">Update →</button>
       </div>`;
