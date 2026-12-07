@@ -649,6 +649,15 @@ async def ws_get_forecast(
                 best = st
                 break
 
+    reason = None
+    if best is None:
+        n_weather = len(hass.states.async_all("weather"))
+        reason = (
+            f"no usable weather entity — {n_weather} weather.* state(s) exist, "
+            "all unavailable/unknown" if n_weather else
+            "no weather.* entity exists in Home Assistant — add one "
+            "(e.g. Open-Meteo, Met.no)"
+        )
     if best is None and _demo_mode(hass):
         out_now, hourly, daily = _demo_forecast(hass)
     elif best is not None:
@@ -661,15 +670,23 @@ async def ws_get_forecast(
             # attribute fallback below.
             hourly: list = []
             daily: list = []
+            svc_err = None
             try:
-                from homeassistant.components.weather import async_get_forecasts
-
-                data = (await async_get_forecasts(hass, [source]) or {}).get(
-                    source
-                ) or {}
+                # weather.get_forecasts is a SERVICE, not an importable
+                # helper — the old code imported a name that does not
+                # exist in HA's weather component (ImportError, silently
+                # swallowed) and every service-only integration (Open-
+                # Meteo) produced an empty forecast. Met.no only survived
+                # via the legacy attribute fallback.
+                res = await hass.services.async_call(
+                    "weather", "get_forecasts",
+                    {"entity_id": source},
+                    blocking=True, return_response=True,
+                )
+                data = (res or {}).get(source) or {}
                 hourly = list(data.get("forecast") or [])
-            except Exception:  # noqa: BLE001 — any service hiccup falls back
-                pass
+            except Exception as err:  # noqa: BLE001 — recorded, not hidden
+                svc_err = f"weather.get_forecasts failed: {err}"
             attrs_fc = best.attributes.get("forecast")
             if attrs_fc:
                 if not hourly:
@@ -728,10 +745,16 @@ async def ws_get_forecast(
             lo = None
         return {"dt": dt, "hi": round(hi, 1), "lo": lo, "cond": d.get("condition")}
 
+    if best is not None and not hourly and not daily:
+        reason = svc_err or (
+            f"weather source {source} answered but returned no usable "
+            "temperature rows"
+        )
     connection.send_result(
         msg["id"],
         {
             "source": source,
+            "reason": reason,
             "outdoor_now": out_now,
             "hourly": [k for k in (_keep_h(h) for h in hourly) if k][:12],
             "daily": [k for k in (_keep_d(d) for d in daily) if k][:7],
