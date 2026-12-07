@@ -121,6 +121,8 @@ class RouteMonitor:
         self._ring: deque = deque()
         self._plateau_since: float | None = None
         self._idle_over_since: float | None = None
+        self._travel_open: float | None = None
+        self._travel_close: float | None = None
         self._flat_since: float | None = None
         self._wide_since: float | None = None
         self._active: dict[str, dict] = {}      # id -> card
@@ -159,6 +161,8 @@ class RouteMonitor:
         valve: float | None,
         heating: bool,
         force_demand: bool = False,
+        travel_open: float | None = None,
+        travel_close: float | None = None,
         outdoor: float | None = None,
         flow_pinned: bool = False,
         flow_cap: float | None = None,
@@ -178,6 +182,7 @@ class RouteMonitor:
             flow_cap, valve_cap, force_demand=force_demand,
         )
         self._eval_slow_rise(now, temp, target, valve, heating)
+        self._eval_travel(now, travel_open, travel_close)
         self._eval_coast_idle(now, temp, target, valve, heating)
         self._eval_coast(now, temp, target, coast_deg, early_stop_sp)
         return list(self._active.values())
@@ -335,6 +340,52 @@ class RouteMonitor:
                 }
         elif "slow_rise" in self._active and not wide:
             self._clear("slow_rise", now)
+
+    def _eval_travel(self, now, travel_open, travel_close) -> None:
+        """THE TRVZB travel guard — BOTH limits tested:
+          opening degree = how far the valve may OPEN (must be ~100)
+          closing degree = the position it takes when CLOSED (must be
+            ~0: per Sonoff, closing 0 = fully OPEN when closed, closing
+            100 = fully CLOSED when closed — the factory default 100
+            means the valve NEVER shuts)
+        A restricted window starves the room on cold days and pins it
+        above target forever. Auto-fixable: full travel."""
+        if travel_open is None and travel_close is None:
+            return
+        open_bad = travel_open is not None and travel_open < 95
+        close_bad = travel_close is not None and travel_close > 10
+        if not open_bad and not close_bad:
+            if "travel" in self._active:
+                self._clear("travel", now)
+            return
+        if "travel" in self._active or not self._cooldown_ok("travel", now):
+            return
+        if open_bad and close_bad:
+            detail = (f"The valve opens at most {travel_open:.0f}% and "
+                      f"only closes to {travel_close:.0f}% — it can neither "
+                      "heat the room properly nor shut it off.")
+        elif open_bad:
+            detail = (f"The valve opens at most {travel_open:.0f}% — the "
+                      "room can be heated only partially on cold days.")
+        else:
+            detail = (f"The valve only closes to {travel_close:.0f}% — "
+                      "it can never shut, the room keeps receiving heat.")
+        self._active["travel"] = {
+            "id": "travel",
+            "title": "The TRV's valve travel is restricted",
+            "detail": detail + (
+                " Full travel (opening 100, closing 0) is the correct "
+                "setting for a HCC-controlled room: the app modulates the "
+                "setpoint and the valve follows with its whole range."),
+            "evidence": {
+                "room": self.name,
+                "opening_limit": None if travel_open is None else round(travel_open, 1),
+                "closing_limit": None if travel_close is None else round(travel_close, 1),
+            },
+            "action": "full_travel",
+            "auto_ok": True,
+            "since": now,
+        }
 
     def _eval_coast_idle(self, now, temp, target, valve, heating) -> None:
         """Over target + valve shut + no demand: the room is coasting
