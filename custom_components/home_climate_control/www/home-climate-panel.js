@@ -236,14 +236,7 @@ class HomeClimatePanel extends HTMLElement {
         this._render();
         return;
       }
-      const fp = t.closest("[data-fp-zone]");
-      if (fp) {
-        this._fpFlashName = fp.getAttribute("data-fp-zone");
-        this._tab = "rooms";
-    this._expandedZones = new Set(); // slim-by-default room cards
-        this._render();
-        return;
-      }
+      // (the floor-plan click-through was retired with the fold)
       // ONLY the tab buttons may switch tabs: the page wrapper itself
       // carries data-tab (per-tab font scoping), so a bare [data-tab]
       // closest() matched EVERY click on the page and re-rendered the
@@ -3261,13 +3254,9 @@ class HomeClimatePanel extends HTMLElement {
         return `${this._soptMsg ? `<div class="so-root"><div class="card sopt-banner">${this._esc(this._soptMsg)}</div></div>` : ""}${this._settingsHtml(sys)}`;
       case "debug":
         return `<div id="hcc-debug-root">${this._debugHtml()}</div>`;
-      default: // rooms — the main view: boiler strip, floor plan, room cards
+      default: // rooms — the main view: update banner, boiler strip, room cards
         this._maybeFetchRoomHistory();
         return `<div id="hcc-live">${this._updateBannerHtml(sys)}<div id="hcc-boiler-wrap">${this._boilerStripHtml(sys)}${this._alertsRow(sys)}</div>
-          <details class="fp-details e-fold" data-fold-key="floorplan">
-            <summary>Floor plan</summary>
-            ${this._floorplanHtml(sys)}
-          </details>
           <div id="hcc-zones-wrap">${this._zonesHtml(sys)}</div></div>`;
     }
   }

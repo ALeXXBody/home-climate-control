@@ -427,26 +427,23 @@ check(
 // offline devices are not shown on board tab
 check(!h.includes("hcs-offline"), "offline board leaked onto board tab");
 
-// footer shows the running integration version from get_status
+// footer: plain — no version number, no badge (the user retired both)
 const foot = el.shadowRoot.querySelector("footer");
 check(!!foot, "footer missing");
-check(
-  /Home Climate Control\s+v\d+\.\d+\.\d+/.test(foot.textContent),
-  "footer does not show integration version"
-);
-check(
-  foot.textContent.includes("v9.9.9"),
-  "footer version not sourced from get_status payload: " +
-    JSON.stringify(foot.textContent.slice(0, 60))
-);
+check(!/v\d+\.\d+/.test(foot.textContent),
+  "footer must NOT show a version number");
+check(foot.textContent.includes("Home Climate Control"),
+  "footer must carry the app name");
 
 
-// ── Floor plan gates ─────────────────────────────────────────────────
+// ── Floor plan gates: retired — the fold was removed from the Rooms
+// page (the room cards carry the same battery/status info). The zone
+// setup below stays: the card gates (blocked-by, batteries) test the
+// ROOM CARDS, which are very much alive. ──
 el._status.systems[0].zones = [
   { name: "Office", floor: 0, current_temperature: 18.0, target_temperature: 20,
     effective_setpoint: 20, demand_level: 0.4, hvac_action: "heating",
-    heat_control: "smart", window_open: false, blocked_by: null,
-    blocked_by: "no_temperature",
+    heat_control: "smart", window_open: false, blocked_by: "no_temperature",
     batteries: [
       { entity: "climate.office_trv", kind: "trv", name: "Office TRV", level: 76, low: false },
       { entity: "sensor.office_temp", kind: "temp", name: "Office sensor", level: 18, low: true },
@@ -458,38 +455,6 @@ el._status.systems[0].zones = [
 el._tab = "rooms";
 el._render();
 await new Promise((r) => setTimeout(r, 10));
-const fp = el.shadowRoot.getElementById("hcc-live")?.innerHTML || "";
-check(fp.includes("Ground floor"), "floorplan: ground-floor label missing");
-check(fp.includes("1st floor"), "floorplan: upper-floor label missing");
-check(
-  (fp.match(/data-fp-zone=/g) || []).length === 2,
-  "floorplan: expected 2 clickable rooms"
-);
-check(fp.includes("manual"), "floorplan: manual-room marker missing");
-check(fp.includes("window"), "floorplan: open-window badge missing");
-check(fp.includes("🔥"), "floorplan: heating badge missing");
-check(/18\.0°/.test(fp), "floorplan: room temperature not rendered");
-// battery chips on the tiles, same glyphs as the room cards
-check(/🔘 76%/.test(fp), "floorplan: TRV battery chip missing");
-check(/🌡 18%/.test(fp), "floorplan: temperature-sensor battery chip missing");
-check(fp.includes("fp-batt-low"), "floorplan: low battery must be marked");
-const atticTile = fp.match(/data-fp-zone="Attic"[\s\S]*?<\/g>/)?.[0] || "";
-check(atticTile.length > 0 && !atticTile.includes("fp-batt"),
-  "floorplan: room without battery data must show no battery chip");
-
-// click-through: floor-plan room → rooms tab + highlighted card
-el.shadowRoot
-  .querySelector('[data-fp-zone="Attic"]')
-  .dispatchEvent(new w.Event("click", { bubbles: true }));
-await new Promise((r) => setTimeout(r, 80));
-check(el._tab === "rooms", "floorplan click did not switch to Rooms tab");
-// profiles drive the dial now: the F card carries no "→ target" sub-line —
-// the temperature lives in the header hero (real / target)
-const subCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
-  .find((c) => c.textContent.includes("Office"));
-check(subCard !== null && !subCard.querySelector(".zc-sub"),
-  "the F glasshouse card must not render the old sub-line");
-check(!el._fpFocus, "fp focus flag not cleared after render");
 {
 // heating_blocked_by (2026-12-04): the card explains WHY a room is
 // not calling for heat — in the F glasshouse card as a warning pill
@@ -504,9 +469,7 @@ check(atticCard2 !== null
   && ![...atticCard2.querySelectorAll(".zc2-fpill")].some((r) => r.textContent.includes("no temperature data")),
   "rooms without a block reason must not carry the pill");
 }
-const flashed = el.shadowRoot.querySelector(".fp-flash");
-check(!!flashed && flashed.textContent.includes("Attic"),
-  "clicked room card not highlighted on Rooms tab");
+// (the floor-plan click-through highlight retired with the fold)
 
 // ── Room cards carry the battery/temp facts (F glasshouse card, approved 2026-12-04) ──
 const officeCard = [...el.shadowRoot.querySelectorAll("#hcc-zones-wrap .zone")]
