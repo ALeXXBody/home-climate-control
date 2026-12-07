@@ -264,7 +264,7 @@ check(headText.includes("v1.1.0 available"),
 // Flash appears only when an update exists, and is labelled Flash
 const flashNow = el.shadowRoot.querySelector('[data-fw-action="flash"]');
 check(!!flashNow, "Flash must show when an update exists");
-check(flashNow?.textContent.trim() === "Flash", "flash label must be Flash");
+check(flashNow?.textContent.trim() === "Update", "flash label must be Update (green, in the board card)");
 
 // live progress bar with percentage
 check(!!el.shadowRoot.querySelector(".ota-bar:not(.ind)"),
