@@ -3,7 +3,13 @@
 DOMAIN = "home_climate_control"
 MANUFACTURER = "Home Climate Control"
 NAME = "Home Climate Control"
-INTEGRATION_VERSION = "2.0.0b0"
+# Fallback only — the live value is resolved from HA's integration
+# loader (the manifest HA itself loaded) during setup and pushed into
+# websocket_api. A hardcoded copy here reported "b0" forever while the
+# Marketplace-installed code was newer (the live-app incident).
+
+# Fallback only — setup resolves the real version from HA's loader.
+INTEGRATION_VERSION = "0.0.0"
 
 # Sidebar app (custom panel)
 PANEL_URL_PATH = "home-climate"

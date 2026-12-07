@@ -334,6 +334,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     controller.deadtime = deadtime
     controller.insulation = insulation
     controller.datalogger = datalogger
+    # The RUNNING version, from HA's own loader — the manifest HA
+    # imported at boot. Never a hardcoded constant.
+    try:
+        from homeassistant.loader import async_get_integration
+        from . import websocket_api as _ws_api
+
+        _integration = await async_get_integration(hass, DOMAIN)
+        if _integration.version:
+            _ws_api.set_running_version(_integration.version)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("running-version resolve failed", exc_info=True)
     from .warnings import HccWarnings
     controller.warnings = HccWarnings(hass)
     controller.warnings.enabled = bool(opts.get("notify_warnings", True))

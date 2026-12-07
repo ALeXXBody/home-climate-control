@@ -74,6 +74,18 @@ _LOGGER = logging.getLogger(__name__)
 INTEGRATION_VERSION = _PACKAGED_VERSION
 
 
+def set_running_version(version: str) -> None:
+    """The version HA's loader reports for the code actually RUNNING.
+
+    Resolved once during setup from the integration loader — never a
+    hardcoded literal (the b0 incident: the constant said b0 while the
+    Marketplace had installed b6, and the footer screamed 'code not
+    loaded' after every restart)."""
+    global INTEGRATION_VERSION
+    if version:
+        INTEGRATION_VERSION = version
+
+
 def _integration_version() -> str:
     """The version of the code actually RUNNING (import-time constant).
 
@@ -642,16 +654,50 @@ async def ws_get_forecast(
     elif best is not None:
         if best is not None:
             source = best.entity_id
+            # The service returns {"forecast": [...]} — the old code read
+            # "hourly"/"daily" keys that DO NOT EXIST in the response, so
+            # every service-only integration (Open-Meteo) produced an
+            # empty forecast; Met.no only survived via the legacy
+            # attribute fallback below.
+            hourly: list = []
+            daily: list = []
             try:
                 from homeassistant.components.weather import async_get_forecasts
 
-                data = (await async_get_forecasts(hass, [source]) or {}).get(source) or {}
+                data = (await async_get_forecasts(hass, [source]) or {}).get(
+                    source
+                ) or {}
+                hourly = list(data.get("forecast") or [])
             except Exception:  # noqa: BLE001 — any service hiccup falls back
-                data = {}
-            hourly = list(data.get("hourly") or [])
-            daily = list(data.get("daily") or [])
-            if not hourly and best.attributes.get("forecast"):
-                hourly = list(best.attributes["forecast"])
+                pass
+            attrs_fc = best.attributes.get("forecast")
+            if attrs_fc:
+                if not hourly:
+                    hourly = list(attrs_fc)
+                # some integrations publish the DAILY rows in the legacy
+                # attribute while the service serves hourly
+                looks_daily = any("templow" in r for r in attrs_fc)
+                if looks_daily and not daily:
+                    daily = list(attrs_fc)
+            if not daily and hourly:
+                # derive the daily hi/lo from hourly rows when the source
+                # doesn't split them (group by calendar day)
+                by_day: dict[str, dict] = {}
+                for r in hourly:
+                    day = str(r.get("datetime", ""))[:10]
+                    if not day:
+                        continue
+                    try:
+                        temp = float(r.get("temperature"))
+                    except (TypeError, ValueError):
+                        continue
+                    e = by_day.setdefault(
+                        day, {"datetime": day, "hi": temp, "lo": temp,
+                              "cond": r.get("condition")}
+                    )
+                    e["hi"] = max(e["hi"], temp)
+                    e["lo"] = min(e["lo"], temp)
+                daily = list(by_day.values())
             if out_now is None:
                 # HA entity states are ALWAYS strings — an isinstance
                 # (int, float) check never passes, so outdoor_now was

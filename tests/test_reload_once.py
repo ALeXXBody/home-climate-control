@@ -10,14 +10,23 @@ def test_no_update_listener_that_double_reloads():
     assert not hasattr(hcc, "_async_update_listener")
 
 
-def test_packaged_version_is_not_the_1_0_0_placeholder():
-    # Guard against a stale pin: the version must track the const, and the
-    # manifest must agree with const (a mismatch once shipped 1.19.1 code
-    # labelled 1.0.0 in HA).
+def test_running_version_comes_from_the_loader_not_a_literal():
+    # The b0 incident: const.py hardcoded INTEGRATION_VERSION = "2.0.0b0"
+    # and the footer reported it forever while the Marketplace had
+    # installed b6. The running version is now resolved from HA's loader
+    # during setup (set_running_version); const's value is a fallback
+    # only, and the on-disk manifest must never be a placeholder.
     import json
     from pathlib import Path
     manifest = json.loads(
         (Path(hcc.__file__).parent / "manifest.json").read_text()
     )
-    assert INTEGRATION_VERSION == manifest["version"]
-    assert websocket_api.INTEGRATION_VERSION != "1.0.0"
+    assert manifest["version"] not in ("", "0.0.0", "1.0.0")
+    assert INTEGRATION_VERSION == "0.0.0"  # fallback only
+
+    before = websocket_api.INTEGRATION_VERSION
+    websocket_api.set_running_version(manifest["version"])
+    assert websocket_api.INTEGRATION_VERSION == manifest["version"]
+    websocket_api.set_running_version("")  # empty must not clobber
+    assert websocket_api.INTEGRATION_VERSION == manifest["version"]
+    websocket_api.set_running_version(before)
