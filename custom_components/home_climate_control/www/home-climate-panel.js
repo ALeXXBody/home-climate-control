@@ -2912,6 +2912,22 @@ class HomeClimatePanel extends HTMLElement {
         .so-root .mini input, .so-root .mini select { width: 86px; padding: 7px 9px; min-width: 0; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); color: #e8ecf1; border-radius: 10px; font-size: .891rem; }
         .so-root .mini.w input { width: 110px; }
         .so-root .flds { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 8px 0; }
+        .strip-row .upd {
+          color: #3ecf8e; background: rgba(62,207,142,.10);
+          border-color: rgba(62,207,142,.42); font-weight: 500;
+          padding: 7px 18px; border-radius: 999px; cursor: pointer;
+        }
+        .strip-row .upd:hover { background: rgba(62,207,142,.18); border-color: #3ecf8e; }
+        .upd-banner { display: flex; align-items: center; gap: 12px;
+          padding: 12px 16px; margin-bottom: 12px;
+          border: 1px solid rgba(0,210,245,.30);
+          background: linear-gradient(160deg, rgba(0,210,245,.07), rgba(0,210,245,.02) 60%, rgba(0,0,0,.08));
+          box-shadow: 0 0 22px rgba(0,210,245,.07); }
+        .upd-ic { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 12px;
+          display: flex; align-items: center; justify-content: center;
+          color: #67e1f7; background: rgba(0,210,245,.10);
+          border: 1px solid rgba(0,210,245,.35); }
+        .upd-banner .sub { color: var(--secondary-text-color, #9aa7b5); }
         .hubwrap { position: relative; display: inline-block; }
         .hubchip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px;
           border-radius: 999px; border: 1px solid rgba(255,255,255,.14);
@@ -4286,6 +4302,7 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   _alertsRow(sys) {
+    let updateBanner = "";
     const alerts = [];
     // one alert per flagged room — the unconditional `break` after the
     // first entry meant only room #1 was ever examined (audit M9)
@@ -4305,12 +4322,26 @@ class HomeClimatePanel extends HTMLElement {
     const fs = sys?.boiler?.failsafe;
     if (fs && !["OFF", "connected"].includes(fs))
       alerts.push(`🚨 Failsafe ${this._esc(fs)}`);
-    if (sys?.update_info?.available)
-      alerts.push(`⬆ Board firmware update available`);
-    if (!alerts.length) return "";
-    return `<div class="card wide" style="border-color:#a33;margin-bottom:12px;padding:10px 14px">
+    if (sys?.update_info?.available) {
+      const ver = this._esc(sys.update_info.latest_version || "");
+      const outdated = (sys.update_info.outdated_devices || [])
+        .map((d) => this._esc(d.name || d.node_id)).join(", ");
+      updateBanner = `
+      <div class="card wide upd-banner">
+        <div class="upd-ic">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 3l4 4h-3v6h-2V7H8l4-4zm-7 12h14v2H5v-2zm0 4h14v2H5v-2z"/></svg>
+        </div>
+        <div style="flex:1 1 auto;min-width:180px">
+          <div><b>Board firmware update</b>${ver ? ` — <b style="color:#67e1f7">v${ver}</b>` : ""} available${outdated ? ` for <span class="sub" style="margin:0">${outdated}</span>` : ""}</div>
+          <div class="sub" style="margin:2px 0 0">Signed image, verified on the board before it boots. The board restarts itself once — CH control pauses for about a minute.</div>
+        </div>
+        <button type="button" class="a" data-tab="system" style="flex:0 0 auto">Update →</button>
+      </div>`;
+    }
+    if (!alerts.length && !updateBanner) return "";
+    return `${updateBanner}${alerts.length ? `<div class="card wide" style="border-color:#a33;margin-bottom:12px;padding:10px 14px">
       ${alerts.map((a) => `<div class="sub" style="margin:2px 0">${a}</div>`).join("")}
-    </div>`;
+    </div>` : ""}`;
   }
 
   static FLOOR_LABEL = (f) =>
@@ -5277,12 +5308,19 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   static _verTuple(v) {
+    // Beta-aware, matching the backend: each dot chunk →
+    // [num, final, beta], so 2.0.0b4 < 2.0.0b5 < 2.0.0 < 2.0.1.
+    // The old parser dropped the suffix — 2.0.0b5 == 2.0.0b4 and the
+    // board card never showed "available".
     return String(v || "")
       .replace(/^[vV]+/, "")
       .split(".")
       .map((n) => {
-        const m = String(n).match(/^\d+/);
-        return m ? parseInt(m[0], 10) : 0;
+        const m = String(n).match(/^(\d+)([A-Za-z]?)(\d*)/);
+        if (!m) return [0, 1, 0];
+        return m[2]
+          ? [parseInt(m[1], 10), 0, parseInt(m[3] || "0", 10)]
+          : [parseInt(m[1], 10), 1, 0];
       });
   }
 
@@ -5292,9 +5330,11 @@ class HomeClimatePanel extends HTMLElement {
     const B = HomeClimatePanel._verTuple(b);
     const len = Math.max(A.length, B.length);
     for (let i = 0; i < len; i++) {
-      const x = A[i] || 0;
-      const y = B[i] || 0;
-      if (x !== y) return x > y;
+      const X = A[i] || [0, 1, 0];
+      const Y = B[i] || [0, 1, 0];
+      for (let k = 0; k < 3; k++) {
+        if (X[k] !== Y[k]) return X[k] > Y[k];
+      }
     }
     return false;
   }
@@ -6065,16 +6105,15 @@ class HomeClimatePanel extends HTMLElement {
         </div>
         <div class="strip-row actions">
           <span class="sp"></span>
+          ${online && updateAvailable ? `
+          <button type="button" class="upd" data-fw-action="flash" data-node="${this._esc(linked)}" data-catalog-id="${this._esc(match?.id || "")}" ${!this._busy[linked] ? "" : "disabled"}>Update</button>` : ""}
           <button type="button" class="ghost" data-fw-action="check-updates">Check updates</button>
           <button type="button" class="ghost" data-fw-action="reboot" data-node="${this._esc(linked)}" ${online && !this._busy[linked] ? "" : "disabled"}>Reboot</button>
           <button type="button" class="ghost" data-fw-action="open" data-node="${this._esc(linked)}" ${online && d?.ota_http ? "" : "disabled"}>OTA</button>
           <button type="button" class="ghost zc-red" data-board-action="unlink" data-entry="${this._esc(entryId)}">Unlink</button>
         </div>
       </div>
-      ${online && updateAvailable ? `
-      <div class="row" style="gap:8px;flex-wrap:wrap;margin:2px 0 8px">
-        <button type="button" data-fw-action="flash" data-node="${this._esc(linked)}" data-catalog-id="${this._esc(match?.id || "")}" ${!this._busy[linked] ? "" : "disabled"}>Flash</button>
-      </div>` : ""}
+
       ${d ? HomeClimatePanel._otaHtml(d) : ""}
       <div class="cols sys-cols">
         <div>
