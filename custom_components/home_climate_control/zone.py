@@ -334,6 +334,8 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._route_guidance: list[dict] = []
         self._opening_entity: str | None = None
         self._opening_checked: bool = False
+        self._closing_entity: str | None = None
+        self._closing_checked: bool = False
         self._ha_logged: set = set()   # once-per-fire log keys
         self._calib_entity_checked: bool = False
         self._last_calib_written: float | None = None
@@ -747,11 +749,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 self, "_valve_failover", False
             ):
                 try:
-                    await self.hass.services.async_call(
-                        "number", "set_value",
-                        {"entity_id": self._trv_position_entity, "value": 0},
-                        blocking=False,
-                    )
+                    await self._valve_set_pct(0)
                     self._valve_last_write = 0.0
                     self._debug(
                         "valve",
@@ -1743,6 +1741,58 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 self._coast_rise_stopped_at = None
 
     # ------------------------------------------------------------ route monitor
+    def _trv_closing_entity(self) -> str | None:
+        """The TRV's closing-degree number entity (TRVZB exposes the
+        opening/closing pair on one device). Driving BOTH as a pair —
+        opening = p, closing = 100−p — turns the valve into a pure
+        position actuator: the TRV's internal on/off loop drops out and
+        HCC owns the position exactly."""
+        if getattr(self, "_closing_checked", False):
+            return self._closing_entity
+        self._closing_checked = True
+        self._closing_entity = None
+        try:
+            if not self._trv_entity or self.hass is None:
+                return None
+            from homeassistant.helpers import entity_registry as _er
+
+            ent_reg = _er.async_get(self.hass)
+            entry = ent_reg.async_get(self._trv_entity)
+            if entry is None or not entry.device_id:
+                return None
+            for other in ent_reg.entities.values():
+                if (other.device_id == entry.device_id
+                        and other.platform == "number"
+                        and "valve_closing_degree" in other.entity_id):
+                    self._closing_entity = other.entity_id
+                    break
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("closing entity discovery failed", exc_info=True)
+        return self._closing_entity
+
+    async def _valve_set_pct(self, opening: float) -> None:
+        """THE valve write for every valve-direct path: the position to
+        the position entity, and the complement to the TRVZB closing
+        degree when the device exposes the pair (opening=p, closing=
+        100−p — the internal loop drops out)."""
+        val = self._valve_write_pct(opening)
+        cl = self._trv_closing_entity()
+        if cl:
+            closing_val = (100.0 - val) if not self._valve_entity_inverted() else val
+            try:
+                await self.hass.services.async_call(
+                    "number", "set_value",
+                    {"entity_id": cl, "value": max(0.0, min(100.0, closing_val))},
+                    blocking=False,
+                )
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("closing-degree write failed", exc_info=True)
+        await self.hass.services.async_call(
+            "number", "set_value",
+            {"entity_id": self._trv_position_entity, "value": val},
+            blocking=False,
+        )
+
     def _trv_opening_entity(self) -> str | None:
         """The TRV's valve opening-degree LIMIT number entity (TRVZB
         exposes one on the device). This is the room's own throttle —
@@ -2511,11 +2561,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if cur is None or cur <= 0.5:
             return   # already closed / unreadable — nothing to force
         try:
-            await self.hass.services.async_call(
-                "number", "set_value",
-                {"entity_id": self._trv_position_entity, "value": 0},
-                blocking=False,
-            )
+            await self._valve_set_pct(0)
             self._valve_last_write = 0.0
             self._debug(
                 "valve",
@@ -2624,10 +2670,22 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if getattr(self, "_valve_failover", False):
             self._valve_failover_cmd = want
             self._valve_failover_cmd_at = now
+        # TRVZB pair: opening = p, closing = 100−p (the complement makes
+        # the valve a pure position actuator — the internal loop drops out)
+        val = self._valve_write_pct(want)
+        cl = self._trv_closing_entity()
+        if cl:
+            closing_val = (100.0 - val) if not self._valve_entity_inverted() else val
+            self.hass.async_create_task(hass.services.async_call(
+                "number", "set_value",
+                {"entity_id": cl,
+                 "value": max(0.0, min(100.0, closing_val))},
+                blocking=False,
+            ))
         self.hass.async_create_task(hass.services.async_call(
             "number", "set_value",
             {"entity_id": self._trv_position_entity,
-             "value": self._valve_write_pct(want)},
+             "value": val},
             blocking=False,
         ))
         self._debug(
@@ -2703,12 +2761,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 if self._window_open or self._demand > 0.05:
                     restore = 0.0
                     break
-                await self.hass.services.async_call(
-                    "number", "set_value",
-                    {"entity_id": self._trv_position_entity,
-                     "value": self._valve_write_pct(step)},
-                    blocking=False,
-                )
+                await self._valve_set_pct(step)
                 self._debug(
                     "valve-drive",
                     f"{self._zone_name()}: exercising valve to {step:.0f}% (anti-stick)",
