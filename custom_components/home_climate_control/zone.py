@@ -317,6 +317,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._was_user_sourced = False
         self._mode_store = None
         self._calib_entity: str | None = None
+        # Coast compensation (v2): the learned post-close overshoot, the
+        # tracker, and the early-stop state machine (coast.py is the pure
+        # logic; the zone feeds it and applies the early-stop push).
+        self._coast_deg: float = 0.0
+        self._coast_tracker = None  # created when hass attaches
+        self._coast_pushed_sp: float | None = None
+        self._coast_rise_ring: list[tuple[float, float]] = []
+        self._coast_rise_stopped_at: float | None = None
         self._calib_entity_checked: bool = False
         self._last_calib_written: float | None = None
         self._last_calib_ts: float | None = None
@@ -429,6 +437,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             except (TypeError, ValueError):
                 self._cap_last_ts = None
             self.balance.from_state(bal.get("balance") or {})
+            try:
+                cd = bal.get("coast_deg")
+                if cd is not None:
+                    self._coast_deg = float(cd)
+            except (TypeError, ValueError):
+                self._coast_deg = 0.0
+            if self._coast_tracker is not None:
+                self._coast_tracker.coast_deg = self._coast_deg
 
         # Seed temperature now that hass + entity_id exist.
         if self._temp_sensor:
@@ -470,6 +486,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             preset = last.attributes.get("preset_mode")
             if preset in ZONE_PRESETS:
                 self._preset = preset
+        self._coast_tracker = CoastTracker(self._coast_deg)
         # Holiday/boost outlive reloads: the revert timers died with the
         # old entity — re-arm them (or expire an elapsed mode) here.
         try:
@@ -488,6 +505,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 "version": 1,
                 "cap_last_ts": self._cap_last_ts,
                 "balance": self.balance.to_state(),
+                # the learned coast survives reloads — a wiped estimate
+                # re-opens the overshoot window (v2)
+                "coast_deg": self._coast_deg,
             })
         except Exception:  # noqa: BLE001
             logging.getLogger(__name__).debug(
@@ -603,6 +623,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             ),
             "needs_ventilation": self.co2.needs_ventilation,
             "valve_pct": self._valve_pct,
+            "coast_deg": round(self._coast_deg, 2),
             "valve_failover": bool(getattr(self, "_valve_failover", False)),
             "trv_drift": bool(getattr(self, "_trv_drift", False)),
             "trv_action": (getattr(self._trv_state(), "attributes", {})
@@ -1524,6 +1545,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if not self._humidity_sensor:
             self._refresh_humidity()
         self._sync_target_from_trv()
+        self._coast_tick()
         self._safe_write_ha_state()
         # setup-time safety lives in _trv_state(): it no-ops while hass is
         # None, so wire_zone_sensors() can call this before entities attach.
@@ -1617,6 +1639,86 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         """CO₂ sensor reading — feeds the ventilation flag."""
         self.co2.update(ppm)
         self._safe_write_ha_state()
+
+    def _coast_tick(self) -> None:
+        """Coast compensation: learn the post-close overshoot and apply
+        the early-stop push on a rising approach (v2 plan — the Master
+        Bedroom case: dial 20, room 23, valve closed, 15 h above target).
+
+        Gated: smart rooms with a TRV setpoint push only — manual and
+        valve-direct rooms have no TRV setpoint to early-stop."""
+        if (self.heater_control == "manual"
+                or self.heater_control == HEAT_CONTROL_VALVE
+                or not self._trv_entity):
+            return
+        cur = self._current_temp
+        if cur is None:
+            return
+        import time as _t
+        now = _t.time()
+
+        # the rising ring: (ts, temp) over the last 2 h
+        ring = self._coast_rise_ring
+        ring.append((now, cur))
+        while ring and now - ring[0][0] > 7200:
+            ring.pop(0)
+        rise_cph = 0.0
+        for (t0, v0) in reversed(ring):
+            if now - t0 >= 600:
+                if now > t0:
+                    rise_cph = (cur - v0) / ((now - t0) / 3600.0)
+                break
+
+        # learn: feed the tracker with the TRV's own heating state
+        if self._coast_tracker is not None:
+            trv_st = self._trv_state()
+            trv_action = str((trv_st.attributes or {}).get("hvac_action", "")
+                             if trv_st else "")
+            ev = self._coast_tracker.feed(
+                now, cur, trv_action in ("heat", "heating"))
+            if ev == "coast":
+                self._async_persist_coast()
+                self._safe_write_ha_state()
+
+        target = self.effective_setpoint()
+        if target is None:
+            return
+
+        if self._coast_pushed_sp is None:
+            # the approach: rising toward the target, inside the window
+            pushed = early_stop_push(
+                target, cur, rise_cph, self._coast_deg,
+                min_temp=self._attr_min_temp or 5.0)
+            if pushed is not None and abs(
+                    pushed - (target if target else pushed)) > 0.05:
+                self._coast_pushed_sp = pushed
+                self.hass.async_create_task(
+                    self._push_coast_sp_to_trv(pushed, "coast early-stop"))
+                self._coast_rise_stopped_at = None
+        else:
+            # the early-stop is out: restore the real target when the
+            # coast is delivering (the room reached the doorstep) or the
+            # room stopped rising for 10 min (the coast never came)
+            since_stop = None
+            if self._coast_rise_stopped_at is None and rise_cph < 0.05:
+                self._coast_rise_stopped_at = now
+            if self._coast_rise_stopped_at is not None:
+                since_stop = now - self._coast_rise_stopped_at
+            if restore_push(cur, target, rise_cph, since_stop,
+                            self._coast_pushed_sp):
+                self._coast_pushed_sp = None
+                self._coast_rise_stopped_at = None
+                self.hass.async_create_task(
+                    self._push_setpoint_to_trv("coast restored"))
+            elif rise_cph >= 0.05:
+                self._coast_rise_stopped_at = None
+
+    def _async_persist_coast(self) -> None:
+        """Persist the learned coast with the balance data."""
+        try:
+            self._async_persist_balance()
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("coast persist failed", exc_info=True)
 
     @callback
     def on_valve_update(self, pct: float | None) -> None:
@@ -2559,6 +2661,26 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 log(kind, text)
             except Exception:  # noqa: BLE001
                 pass
+
+    async def _push_coast_sp_to_trv(self, sp: float, reason: str) -> None:
+        """Push an explicit coast-early-stop setpoint to the TRV.
+
+        NOT the room's target: the dial stays what the user set. This
+        low value exists to close the valve BEFORE the room's coast
+        overshoots — the coast itself lands the room on the dial."""
+        if not self._trv_entity or self.heater_control == "manual":
+            return
+        try:
+            await self.hass.services.async_call(
+                "climate", "set_temperature",
+                {"entity_id": self._trv_entity, "temperature": float(sp)},
+                blocking=False,
+            )
+            self._last_pushed_sp = sp
+            self._debug("coast", f"{self._zone_name()}: early-stop "
+                        f"{sp:.1f} °C ({reason})")
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("coast push failed", exc_info=True)
 
     async def _push_setpoint_to_trv(self, reason: str = "") -> None:
         if not self._trv_entity or self.heater_control == "manual":

@@ -4916,6 +4916,7 @@ class HomeClimatePanel extends HTMLElement {
                           ${!manual && z.lead_time_s != null && z.lead_time_s > 0 ? `lead ~${Math.round(z.lead_time_s / 60)} min · ` : ""}
                           ${!manual && ins?.label ? `insulation ${this._esc(ins.label)} (k=${ins.k}) · ` : ""}
                           temp source: ${z.temp_sensor ? this._esc(z.temp_sensor) : (!manual && z.temp_source === "trv" ? "TRV internal" : "—")}<br>
+                          ${z.coast_deg ? `coast +${this._esc(z.coast_deg)}° after close${z.coast_pushed_sp ? ` · <b style="color:#4fc3f7">early-stop: valve closes at ${this._esc(z.coast_pushed_sp)}°</b>` : ""}<br>` : ""}
                           ${!manual && z.trv ? `TRV: ${this._esc(z.trv)}<br>` : ""}
                           ${(z.window_sensors || []).length ? `window sensors: ${this._esc((z.window_sensors || []).join(", "))}<br>` : "no window sensors<br>"}
                           ${z.solar_gain ? `<span style="color:#ffd54f">☀️ solar gain</span> · ` : ""}${z.co2_ppm != null ? `CO₂ ${this._esc(z.co2_ppm)} ppm${z.needs_ventilation ? " ⚠ ventilate" : ""} · ` : ""}${this._valveStateText(z) ? `valve ${this._valveStateText(z)} · ` : ""}${z.radiator_kw_est != null ? `radiator ~${this._esc(z.radiator_kw_est)} kW · ` : ""}${z.balance && z.balance.state !== "learning" && z.balance.state !== "ok" ? `<span style="color:#ef9a9a">balance: ${this._esc(z.balance.state)}${z.balance.suggested_cap_pct ? ` — cap ≈ ${z.balance.suggested_cap_pct}%` : ""}</span>` : ""}

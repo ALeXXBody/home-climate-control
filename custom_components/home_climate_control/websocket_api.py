@@ -454,6 +454,8 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                         else False
                     ),
                     "valve_pct": getattr(zone, "_valve_pct", None),
+                    "coast_deg": getattr(zone, "_coast_deg", None),
+                    "coast_pushed_sp": getattr(zone, "_coast_pushed_sp", None),
                     "blocked_by": (
                         zone.heating_blocked_by()
                         if hasattr(zone, "heating_blocked_by")
