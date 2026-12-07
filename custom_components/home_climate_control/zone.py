@@ -1909,6 +1909,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             valve_cap=self._trv_opening_limit(),
             coast_deg=self._coast_deg,
             early_stop_sp=self._coast_pushed_sp,
+            # valve-direct: the TRV's hvac_action is meaningless (HCC
+            # bypasses its brain) — the room's own wants-heat verdict
+            # decides whether it is demanding.
+            force_demand=(
+                self.valve_direct_active() and self.wants_heat()
+                and temp is not None and target is not None
+                and (target - temp) >= 0.5
+            ),
         )
         if cards:
             ha = getattr(coord, "ha_log_add", None)
@@ -1962,15 +1970,17 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 continue
             if g["id"] != "plateau_roomcap":
                 continue
-            if not self._route.auto_due("plateau_roomcap", now):
-                continue
+            mon = getattr(self, "_route", None)
+            if mon is not None:
+                mon.mark_auto("plateau_roomcap", now)
             ent = self._trv_opening_entity()
             cur = self._trv_opening_limit()
             if not ent or cur is None or cur >= 100.0 - CAP_STEP_PCT:
                 continue
             new = min(100.0, cur + CAP_STEP_PCT)
             self.hass.async_create_task(self._raise_opening(ent, new))
-            self._route.mark_auto("plateau_roomcap", now)
+            if getattr(self, "_route", None):
+                self._route.mark_auto("plateau_roomcap", now)
             g["applied_auto"] = True
             _ha = getattr(self.coordinator, "ha_log_add", None)
             if _ha:
@@ -2610,9 +2620,25 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # mass. When it gets well above the room, the radiator is pushing
         # heat faster than the room absorbs — back the opening off instead
         # of letting the room shoot past the setpoint.
+        # The damper exists to prevent OVERSHOOT — it may only act when
+        # the room is approaching the dial. On a room clearly below
+        # target it throttled the opening to the floor (the TRV's own
+        # sensor sits by the hot water and always reads warm) and the
+        # room starved with a cold radiator while "asking for heat".
+        try:
+            near_target = (
+                float(self.effective_setpoint() or 0.0)
+                - float(self.native_current_temperature or 0.0)
+            ) <= 0.5
+        except (TypeError, ValueError):
+            near_target = True
         dev = self._trv_current_temp()
         ext = self.native_current_temperature
-        if isinstance(dev, (int, float)) and isinstance(ext, (int, float)):
+        if (
+            near_target
+            and isinstance(dev, (int, float))
+            and isinstance(ext, (int, float))
+        ):
             gap = float(dev) - float(ext)
             if gap > 2.0:
                 pct -= min(40.0, (gap - 2.0) * 20.0)

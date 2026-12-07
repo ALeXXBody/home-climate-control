@@ -157,6 +157,8 @@ class CentralController:
         # gates that blocked an action, actions taken — lands here so
         # the HeatAngel page can show WHY it did (or didn't) act.
         self.ha_log: list = []
+        self._ha_warn_seen: set = set()      # warnings already logged
+        self._ha_link_state: str | None = None   # HCS link, deduped
         self.route_guide = bool(route_guide)
         self.route_autoapply = bool(route_autoapply)
         # HeatAngel authority model: the master switch, the boiler
@@ -813,8 +815,41 @@ class CentralController:
         if self.warnings is not None:
             try:
                 await self.warnings.check(self)
+                # HeatAngel mirrors the warning engine into its console —
+                # the whole app's health speaks in one window.
+                act = getattr(self.warnings, "active", None) or []
+                seen = set()
+                for w in act:
+                    key = w.get("key") or w.get("title") or ""
+                    if not key:
+                        continue
+                    seen.add(key)
+                    if key not in self._ha_warn_seen:
+                        self._ha_warn_seen.add(key)
+                        self.ha_log_add("app", f"warning: {w.get('title', key)}")
+                for k in list(self._ha_warn_seen):
+                    if k not in seen:
+                        self._ha_warn_seen.discard(k)
+                        self.ha_log_add("app", f"warning cleared: {k}")
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("warnings check failed", exc_info=True)
+
+        # The HCS link: a connected board going dark is the app's own
+        # emergency — HeatAngel logs it entering and leaving.
+        try:
+            link = "up"
+            backend = getattr(self, "backend", None)
+            if backend is not None and not self._system_healthy_for_auto():
+                link = "down"
+            if link != self._ha_link_state:
+                self.ha_log_add(
+                    "app",
+                    "HCS board link " + ("restored" if link == "up"
+                                         else "LOST — boiler control inert"),
+                )
+                self._ha_link_state = link
+        except Exception:  # noqa: BLE001
+            pass
 
         if not ch_state and not self._ch_on:
             # Fully at rest: no demand honoured this tick.

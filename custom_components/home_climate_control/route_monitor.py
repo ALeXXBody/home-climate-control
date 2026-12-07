@@ -158,6 +158,7 @@ class RouteMonitor:
         target: float | None,
         valve: float | None,
         heating: bool,
+        force_demand: bool = False,
         outdoor: float | None = None,
         flow_pinned: bool = False,
         flow_cap: float | None = None,
@@ -174,7 +175,7 @@ class RouteMonitor:
 
         self._eval_plateau(
             now, temp, target, valve, heating, outdoor, flow_pinned,
-            flow_cap, valve_cap,
+            flow_cap, valve_cap, force_demand=force_demand,
         )
         self._eval_slow_rise(now, temp, target, valve, heating)
         self._eval_coast_idle(now, temp, target, valve, heating)
@@ -184,13 +185,21 @@ class RouteMonitor:
     # ------------------------------------------------------------- signatures
     def _eval_plateau(
         self, now, temp, target, valve, heating, outdoor, flow_pinned,
-        flow_cap, valve_cap,
+        flow_cap, valve_cap, force_demand: bool = False,
     ) -> None:
         below = (
             temp is not None and target is not None
             and (target - temp) >= PLATEAU_BELOW_C
         )
-        demanding = heating or (valve is not None and valve >= DEMAND_VALVE_PCT)
+        # Mode-aware: in valve-direct rooms the TRV's hvac_action is
+        # meaningless (HCC bypasses its brain) and the commanded position
+        # can sit below the smart-mode threshold while the room starves —
+        # the zone's own wants-heat verdict decides.
+        demanding = (
+            heating
+            or (valve is not None and valve >= DEMAND_VALVE_PCT)
+            or force_demand
+        )
         rise = rise_cph(self._ring, now, 60 * 60) if temp is not None else None
         flat = rise is not None and rise <= PLATEAU_FLAT_CPH
 
@@ -255,9 +264,9 @@ class RouteMonitor:
                 "id": "plateau_roomcap",
                 "title": "Plateau below target — the room's own valve throttle",
                 "detail": (
-                    f"Valve held at its {valve_cap:.0f} % opening limit while "
+                    f"Valve held at {valve_cap:.0f} % while "
                     f"the room sits {target - temp:.1f} °C under the dial "
-                    f"(flat {mins} min). The limit — not the boiler — is the "
+                    f"(flat {mins} min). The valve — not the boiler — is the "
                     "bottleneck. Raise it in small steps and watch the room."
                 ),
                 "evidence": dict(ev, valve_pct=round(valve, 1),

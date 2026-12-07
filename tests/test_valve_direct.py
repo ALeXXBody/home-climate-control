@@ -258,3 +258,59 @@ async def test_drift_pulls_the_recalibration_sweep_in():
     z.valve_apply(0.0, hass)
     assert z._valve_last_exercise == 0.0   # the sweep is scheduled early
     assert z._valve_motor_drift_pct == 0.0
+
+
+async def test_damper_never_throttles_a_room_below_target():
+    """The starvation bug: the TRV's own sensor sits by the hot water and
+    always reads warm — the overshoot damper backed the opening to the
+    floor on a room clearly BELOW the dial. The damper may only act when
+    the room is approaching the target."""
+    z, hass, _ = _zone(demand=0.23, cur_pct=0.0)
+    # room 0.7 °C under the dial, TRV internal reads 4 °C above the room
+    z._current_temp = 21.3
+    z.effective_setpoint = lambda: 22.0
+    z._trv_current_temp = lambda: 25.3
+    # no instance override — the real computation runs
+    # demand 0.23 → 23 + 10 headroom = 33 — the damper must NOT shave it
+    want = z.valve_want_pct()
+    assert want >= 30.0, f"the damper starved a calling room: {want}"
+
+
+async def test_damper_still_guards_a_room_near_target():
+    z, hass, _ = _zone(demand=0.03, cur_pct=0.0)
+    z._current_temp = 21.8
+    z.effective_setpoint = lambda: 22.0   # 0.2 °C short = near target
+    z._trv_current_temp = lambda: 26.0    # radiator pushing hard
+    want = z.valve_want_pct()
+    # demand ≤ threshold shuts fully; force a small demand instead
+    z.demand_level = lambda: 0.2
+    want = z.valve_want_pct()
+    # 0.2*100+10 = 30, damper: gap 4.2 → −44 → floored at 15
+    assert want == 15.0
+
+
+async def test_heatangel_auto_fix_raises_a_starving_valve_direct_room():
+    """The full chain, zone level: the room is starving in valve-direct
+    (below dial, valve pinned at 15, TRV idle) — HeatAngel's card with
+    the auto-fix enabled must command a HIGHER position."""
+    z, hass, coord = _zone(demand=0.6, cur_pct=0.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._trv_opening_limit = lambda: 15.0
+    z._trv_opening_entity = lambda: "number.office_trv_valve_opening_degree"
+    z._zone_name = lambda: "Office"
+    import time as _t
+    card = {"id": "plateau_roomcap", "auto_ok": True, "applied_auto": False}
+    coord.ha_log_add = MagicMock()
+    coord.auto_master = True
+    coord.route_autoapply = True
+
+    async def _noop(*a, **k):
+        return None
+
+    z.hass.async_create_task = lambda coro: coro.close() or None
+    z._raise_opening = _noop   # the write itself is HA-mocked elsewhere
+    z._route_auto_apply([card], 1000.0)
+    assert card["applied_auto"] is True
+    assert coord.ha_log_add.called
+    log_msg = coord.ha_log_add.call_args.args[1]
+    assert "15" in log_msg and "20" in log_msg   # 15 → 20 (+5)

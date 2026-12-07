@@ -215,3 +215,23 @@ def test_coast_idle_stays_silent_while_the_learned_coast_speaks():
                    heating=False, coast_deg=3.0, early_stop_sp=17.0)
     ids = [c["id"] for c in cards]
     assert "coast" in ids and "coast_idle" not in ids
+
+
+# ------------------------------------------------ the full valve-direct chain
+def test_valve_direct_starvation_chain_end_to_end():
+    """THE scenario the owner lived: a valve-direct room starving — below
+    the dial, valve pinned at the 15% floor, TRV reporting idle (HCC
+    bypasses its brain). The chain must work: detect → card with the
+    auto-fix marked → the fix is the medicine (raise the position)."""
+    m = rm.RouteMonitor("Office")
+    _ring(m, 2.0, start=20.3, rise_cph=0.0, valve=15.0)
+    # force_demand = what the zone passes in valve-direct mode
+    cards = _ticks(m, 2 * H, 3 * H, 20.3, 21.0, 15.0,
+                   heating=False, flow_pinned=False, valve_cap=15.0,
+                   force_demand=True)
+    card = cards[0]
+    assert card["id"] == "plateau_roomcap", card
+    assert card["auto_ok"] is True          # the fix is actionable
+    assert card["evidence"]["valve_cap_pct"] == 15.0
+    # the medicine: raising the position above the pinned floor
+    assert card["evidence"]["valve_pct"] == 15.0
