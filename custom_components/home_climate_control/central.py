@@ -89,6 +89,9 @@ class CentralController:
         balance_autocap: bool = False,
         route_guide: bool = True,
         route_autoapply: bool = False,
+        ai_enabled: bool = True,
+        ai_boiler: bool = False,
+        ai_room_exclusions: list | None = None,
         auto_master: bool = True,
         auto_flowcap: bool = True,
         rated_power_kw: float = 24.0,
@@ -152,6 +155,11 @@ class CentralController:
         self.balance_autocap = bool(balance_autocap)
         self.route_guide = bool(route_guide)
         self.route_autoapply = bool(route_autoapply)
+        # HeatAngel authority model: the master switch, the boiler
+        # capability, and rooms the user excluded from the AI entirely.
+        self.ai_enabled = bool(ai_enabled)
+        self.ai_boiler = bool(ai_boiler)
+        self.ai_room_exclusions = list(ai_room_exclusions or [])
         # Auto-Optimize master gate: verified healthy-writes-first-off.
         # Everything analysis-only runs regardless; the *writers* (currently
         # the balance auto-cap and the flow-cap trim) also require this flag.
@@ -649,7 +657,7 @@ class CentralController:
         # Route monitor: every room's trajectory watch, on the same tick.
         # flow_pinned lags one tick (the flow computation happens later in
         # this same tick) — a 1-cycle-old pin is fine for a 45-min signal.
-        if self.route_guide:
+        if self.route_guide and self.ai_enabled:
             route_outdoor = getattr(self, "outdoor_temp", None)
             route_pinned = (self.flow_setpoint or 0.0) >= self.max_flow - 1.0
             for z in self.zones:

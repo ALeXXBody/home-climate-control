@@ -72,6 +72,13 @@ CONF_BALANCE_AUTOCAP = "balance_autocap"
 # exactly like balance_autocap.
 CONF_ROUTE_GUIDE = "route_guide"
 CONF_ROUTE_AUTOAPPLY = "route_autoapply"
+# HeatAngel (the AI layer) authority model: the master switch, the
+# boiler capability, and the per-room exclusions. Rooms/boiler actions
+# are capability-gated; nothing writes unless the user turned it on
+# AND (for writers) the auto_master master gate is on.
+CONF_AI_ENABLED = "ai_enabled"
+CONF_AI_BOILER = "ai_boiler"
+CONF_AI_ROOM_EXCLUSIONS = "ai_room_exclusions"
 BALANCE_AUTOCAP_MIN_PCT = 15   # never cap a valve below this
 BALANCE_AUTOCAP_INTERVAL_S = 3600  # at most one adjustment per hour
 BALANCE_CAP_RELEASE_BELOW_PCT = 96  # a number entity below this holds an active cap

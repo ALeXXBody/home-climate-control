@@ -610,6 +610,14 @@ class HomeClimatePanel extends HTMLElement {
         this._setOptions({ [t.dataset.sopt]: t.checked });
         return;
       }
+      if (t.classList && t.classList.contains("ai-room")) {
+        // rebuild the exclusions list from every room checkbox's state
+        const boxes = [...this.shadowRoot.querySelectorAll("input.ai-room")];
+        const excl = boxes.filter((b) => !b.checked)
+          .map((b) => b.getAttribute("data-ai-room"));
+        this._setOptions({ ai_room_exclusions: excl });
+        return;
+      }
       if (t.classList && t.classList.contains("temp-input")) {
         // Enter already sent this exact value — skip the duplicate
         if (t.dataset.sentTemp === t.value) { delete t.dataset.sentTemp; return; }
@@ -2953,6 +2961,7 @@ class HomeClimatePanel extends HTMLElement {
         </header>
         <nav class="tabs">
           ${this._tabBtn("rooms", "Rooms")}
+          ${this._tabBtn("heatangel", "HeatAngel")}
           ${this._tabBtn("stats", "Energy")}
           ${this._tabBtn("system", "System")}
           ${this._tabBtn("settings", "Settings")}
@@ -3137,6 +3146,8 @@ class HomeClimatePanel extends HTMLElement {
         <p class="sub onb-after">Once configured, the <b>Setup &amp; suggestions</b> card on this page takes over — it ticks items off as you finish them.</p>`;
     }
     switch (this._tab) {
+      case "heatangel":
+        return `${this._soptMsg ? `<div class="so-root"><div class="card sopt-banner">${this._esc(this._soptMsg)}</div></div>` : ""}${this._heatAngelHtml(sys)}`;
       case "stats":
         return `<div id="hcc-stats-wrap">${this._statsHtml(this._statsData)}</div>`;
       case "system":
@@ -5260,6 +5271,50 @@ class HomeClimatePanel extends HTMLElement {
           ${dev.cfg_ts ? ` · synced ${this._ago(dev.cfg_ts)}` : " · pre-1.2.0 firmware: save works, live sync of board-side edits needs v1.2.0+"}</p>
         <button type="button" class="a" data-action="save-board">Save to board</button>
       </div>`;
+  }
+
+  _heatAngelHtml(sys) {
+    const o = sys?.options || {};
+    const rooms = (sys?.zones || []).map((z) => String(z.name || ""));
+    const excl = new Set(o.ai_room_exclusions || []);
+    const active = (sys?.zones || []).reduce(
+      (n, z) => n + ((z.guidance || []).length ? 1 : 0), 0);
+    const ck = (key, label, checked, note) => `
+      <div class="row" style="align-items:center;gap:10px">
+        <label class="sw" style="flex:0 0 auto"><input type="checkbox" class="sopt-live" data-sopt="${key}" ${checked ? "checked" : ""}><i></i></label>
+        <div><div><b>${this._esc(label)}</b></div><div class="sub" style="margin:0">${note}</div></div>
+      </div>`;
+    const gated = !o.auto_master
+      ? `<div class="sub" style="color:#ffb74d;margin-top:6px">⚠ Auto-Optimize master is OFF — HeatAngel can guide, but no adjust-rooms action will write. Settings tab → Auto on.</div>`
+      : "";
+    return `
+    <div class="card wide">
+      <h3 style="display:flex;align-items:center;gap:8px">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 21l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.18L12 21z"/></svg>
+        HeatAngel
+        ${active ? `<span class="badge heat" style="font-size:.72rem">${active} room${active > 1 ? "s" : ""} off-route</span>` : ""}
+      </h3>
+      <div class="sub" style="margin-bottom:12px">The keeper that watches every room's route against what the house itself has learned — and says why when a room leaves it. It acts only where you allow, and you can see every action it takes.</div>
+      ${ck("ai_enabled", "HeatAngel is on", o.ai_enabled !== false,
+           "Master switch — off silences the AI everywhere: no cards, no acting, no early-stop")}
+      <div style="height:10px"></div>
+      <div class="sub" style="margin:0 0 6px"><b>What HeatAngel may do</b></div>
+      ${ck("route_guide", "Guide — diagnosis cards on the rooms", o.route_guide !== false,
+           "Room cards show what left the route, the evidence, and the suggested fix")}
+      ${ck("route_autoapply", "Adjust rooms — the fixes it marks safe", o.route_autoapply === true,
+           "Bounded, logged writes: the early-stop push and the +5 %/day valve-limit raise. Needs Auto-Optimize on.")}
+      ${ck("ai_boiler", "Speak about the boiler", o.ai_boiler === true,
+           "Boiler-side diagnosis (e.g. the ceiling starving the house on cold days) shows on the rooms")}
+      ${gated}
+      <div style="height:10px"></div>
+      <div class="sub" style="margin:0 0 6px"><b>Where HeatAngel works</b></div>
+      ${rooms.length ? rooms.map((n) => `
+        <div class="row" style="align-items:center;gap:10px">
+          <label class="sw" style="flex:0 0 auto"><input type="checkbox" class="ai-room" data-ai-room="${this._esc(n)}" ${excl.has(n) ? "" : "checked"}><i></i></label>
+          <div>${this._esc(n)}${excl.has(n) ? ` <span class="sub" style="margin:0">— excluded, plain control</span>` : ""}</div>
+        </div>`).join("")
+      : `<div class="sub" style="margin:0">No rooms configured yet</div>`}
+    </div>`;
   }
 
   _settingsHtml(sys) {

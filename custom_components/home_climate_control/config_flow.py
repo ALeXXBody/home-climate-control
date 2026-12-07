@@ -22,6 +22,8 @@ from .const import (
     CONF_AUTO_OPTIMIZE,
     CONF_AUTO_FLOWCAP,
     CONF_BALANCE_AUTOCAP,
+    CONF_AI_BOILER,
+    CONF_AI_ENABLED,
     CONF_ROUTE_AUTOAPPLY,
     CONF_ROUTE_GUIDE,
     CONF_WIND_ENABLED,
@@ -437,6 +439,16 @@ class HomeClimateControlOptionsFlow(config_entries.OptionsFlow):
                     CONF_ROUTE_AUTOAPPLY,
                     default=opts.get(CONF_ROUTE_AUTOAPPLY, False),
                     description="route_autoapply",
+                ): bool,
+                vol.Required(
+                    CONF_AI_ENABLED,
+                    default=opts.get(CONF_AI_ENABLED, True),
+                    description="ai_enabled",
+                ): bool,
+                vol.Required(
+                    CONF_AI_BOILER,
+                    default=opts.get(CONF_AI_BOILER, False),
+                    description="ai_boiler",
                 ): bool,
                 vol.Optional(
                     CONF_OUTDOOR_SENSOR,

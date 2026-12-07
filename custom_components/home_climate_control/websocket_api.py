@@ -1212,6 +1212,11 @@ _OPTION_BOOLS = (
     "duty_cycle_enabled",
     "occupancy_enabled",
     "notify_warnings",
+    # HeatAngel authority toggles (the AI page writes these live)
+    "ai_enabled",
+    "ai_boiler",
+    "route_guide",
+    "route_autoapply",
 )
 _OPTION_ENTITY_SINGLE: dict[str, tuple[str, ...]] = {
     "outdoor_sensor": ("sensor.", "weather."),
@@ -1294,6 +1299,11 @@ def _options_view(opts: dict) -> dict:
     view["gas_price_per_kwh"] = opts.get("gas_price_per_kwh")
     view["balance_autocap"] = opts.get("balance_autocap", False)
     view["auto_master"] = opts.get("auto_master", True)
+    view["ai_enabled"] = opts.get("ai_enabled", True)
+    view["ai_boiler"] = opts.get("ai_boiler", False)
+    view["route_guide"] = opts.get("route_guide", True)
+    view["route_autoapply"] = opts.get("route_autoapply", False)
+    view["ai_room_exclusions"] = opts.get("ai_room_exclusions", [])
     view["notify_warnings"] = opts.get("notify_warnings", True)
     view["gas_price_bands"] = opts.get("gas_price_bands")
     view["auto_flowcap"] = opts.get("auto_flowcap", True)
@@ -1348,6 +1358,17 @@ def _hot_apply_bools(hass: HomeAssistant, entry, options: dict) -> None:
         return
     controller.auto_master = bool(options.get("auto_master", True))
     controller.balance_autocap = bool(options.get("balance_autocap", False))
+    # HeatAngel: live authority changes — the very next tick obeys them
+    controller.ai_enabled = bool(options.get("ai_enabled", True))
+    controller.ai_boiler = bool(options.get("ai_boiler", False))
+    controller.route_guide = bool(options.get("route_guide", True))
+    controller.route_autoapply = bool(options.get("route_autoapply", False))
+    try:
+        controller.ai_room_exclusions = [
+            str(x) for x in (options.get("ai_room_exclusions") or [])
+        ]
+    except (TypeError, ValueError):
+        controller.ai_room_exclusions = []
     controller.auto_flowcap = bool(options.get("auto_flowcap", True))
     w = getattr(controller, "warnings", None)
     if w is not None:
@@ -1406,7 +1427,7 @@ _SET_OPTIONS_SCHEMA = {
             | set(_OPTION_ENTITY_MULTI)
             | set(_OPTION_PRESETS)
             | set(_OPTION_DICTS)
-            | {"gas_price_bands"}
+            | {"gas_price_bands", "ai_room_exclusions"}
         )
     },
 }
@@ -1445,7 +1466,7 @@ async def ws_set_options(
             set(_OPTION_RANGES) | set(_OPTION_BOOLS)
             | set(_OPTION_ENTITY_SINGLE) | set(_OPTION_ENTITY_MULTI)
             | set(_OPTION_PRESETS) | set(_OPTION_DICTS)
-            | {"gas_price_bands"}
+            | {"gas_price_bands", "ai_room_exclusions"}
         ):
             _err("unknown_option", f"Key not editable: {key}")
             return
@@ -1462,6 +1483,15 @@ async def ws_set_options(
             patch[key] = val
         elif key in _OPTION_BOOLS:
             patch[key] = bool(raw)
+        elif key == "ai_room_exclusions":
+            if raw is None:
+                patch[key] = []
+            else:
+                if not isinstance(raw, list):
+                    _err("invalid_value", "ai_room_exclusions must be a list")
+                    return
+                patch[key] = [str(x).strip()[:40] for x in raw
+                              if str(x).strip()][:64]
         elif key in _OPTION_ENTITY_SINGLE:
             text = (str(raw) if raw is not None else "").strip()
             if not text:
@@ -1556,8 +1586,10 @@ async def ws_set_options(
 
     # Bool-only patches (Auto-Optimize master, occupancy, …) apply hot on
     # the running controller. Reloading the whole entry is what crashed the
-    # climate platform and deleted every room.
-    bool_only = set(patch) <= set(_OPTION_BOOLS) and not pop_keys
+    # climate platform and deleted every room. The HeatAngel exclusions
+    # list is hot-applicable too — it is read per tick by the zones.
+    bool_only = (set(patch) <= set(_OPTION_BOOLS)
+                 | {"ai_room_exclusions"}) and not pop_keys
     if bool_only:
         _hot_apply_bools(hass, entry, options)
     else:

@@ -1701,6 +1701,17 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if target is None:
             return
 
+        # HeatAngel gate: the early-stop is a room-side AI write. Without
+        # the adjust-rooms capability it must not fire — and if it was
+        # already out when the user switched the AI off, the dial's real
+        # target is restored at once.
+        if not self._ai_room_actions_ok():
+            if self._coast_pushed_sp is not None:
+                self._coast_pushed_sp = None
+                self._coast_rise_stopped_at = None
+                self.hass.async_create_task(
+                    self._push_setpoint_to_trv("HeatAngel disabled"))
+            return
         if self._coast_pushed_sp is None:
             # the approach: rising toward the target, inside the window
             pushed = early_stop_push(
@@ -1779,6 +1790,35 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             (st.attributes or {}).get("hvac_action", "")
         ).lower() in ("heat", "heating")
 
+    # ------------------------------------------------------- HeatAngel gates
+    def _ai_master_ok(self) -> bool:
+        """HeatAngel's master switch (the AI page's main toggle)."""
+        return bool(getattr(self.coordinator, "ai_enabled", True))
+
+    def _ai_room_ok(self) -> bool:
+        """The user may exclude individual rooms from the AI entirely."""
+        c = self.coordinator
+        if c is None:
+            return True
+        excl = getattr(c, "ai_room_exclusions", None) or []
+        return self._zone_name() not in [str(x) for x in excl]
+
+    def _ai_boiler_ok(self) -> bool:
+        """The boiler capability: HeatAngel may speak (and later act)
+        about boiler-side matters only when the user allowed it."""
+        return bool(getattr(self.coordinator, "ai_boiler", False))
+
+    def _ai_room_actions_ok(self) -> bool:
+        """Adjust-rooms capability: the early-stop push and the bounded
+        valve-limit fix are ROOM-side writes, so they need both the
+        capability flag and the auto_master master gate."""
+        c = self.coordinator
+        if c is None:
+            return False
+        return (self._ai_master_ok() and self._ai_room_ok()
+                and bool(getattr(c, "route_autoapply", False))
+                and bool(getattr(c, "auto_master", True)))
+
     def route_tick(self, now: float, outdoor: float | None = None,
                    flow_pinned: bool = False,
                    flow_cap: float | None = None) -> None:
@@ -1798,7 +1838,16 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             coast_deg=self._coast_deg,
             early_stop_sp=self._coast_pushed_sp,
         )
-        if cards and coord is not None and getattr(coord, "route_autoapply", False):
+        if cards:
+            if not self._ai_master_ok() or not self._ai_room_ok():
+                cards = []  # the AI is silent here: no cards, no acting
+            elif not getattr(coord, "route_guide", True):
+                cards = []  # guide capability off — cards suppressed
+            elif not self._ai_boiler_ok():
+                # boiler-side diagnosis suppressed: the user has not
+                # given the AI a voice about the boiler
+                cards = [c for c in cards if c.get("id") != "plateau_ceiling"]
+        if cards and self._ai_room_actions_ok():
             self._route_auto_apply(cards, now)
         self._route_guidance = cards
         self._safe_write_ha_state()
@@ -1807,8 +1856,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         """Apply the fixes the monitor marks safe — bounded, reversible,
         gated by the route monitor's own 24 h per-fix timer AND the
         auto_master master gate honoured by every other auto-writer."""
-        coord = self.coordinator
-        if coord is not None and not getattr(coord, "auto_master", True):
+        if not self._ai_room_actions_ok():
             return
         for g in cards:
             if not g.get("auto_ok") or g.get("applied_auto"):
