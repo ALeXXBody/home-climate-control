@@ -239,7 +239,7 @@ class UpdateChecker:
                 f"Firmware {tag} is available for "
                 f"{len(outdated)} device(s): "
                 + ", ".join(d["node_id"] for d in outdated)
-                + ". Open the Home Climate panel → Firmware to update.",
+                + ". Open the Home Climate panel → System to update.",
                 title="Home Climate Control — firmware update",
                 notification_id=f"{DOMAIN}_fw_{tag}",
             )

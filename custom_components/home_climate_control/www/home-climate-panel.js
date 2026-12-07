@@ -1025,7 +1025,7 @@ class HomeClimatePanel extends HTMLElement {
           // boiler strip (flow/return/outdoor/mod, today kWh, the week
           // forecast) + the alerts row live-update with the zones — they
           // used to freeze until an unrelated full render (audit M3)
-          bw.innerHTML = this._boilerStripHtml(sys) + this._alertsRow(sys);
+          bw.innerHTML = this._updateBannerHtml(sys) + this._boilerStripHtml(sys) + this._alertsRow(sys);
         }
         const w = root.getElementById("hcc-zones-wrap");
         if (w && !this._focusBlocked(w)) {
@@ -3262,7 +3262,7 @@ class HomeClimatePanel extends HTMLElement {
         return `<div id="hcc-debug-root">${this._debugHtml()}</div>`;
       default: // rooms — the main view: boiler strip, floor plan, room cards
         this._maybeFetchRoomHistory();
-        return `<div id="hcc-live"><div id="hcc-boiler-wrap">${this._boilerStripHtml(sys)}${this._alertsRow(sys)}</div>
+        return `<div id="hcc-live">${this._updateBannerHtml(sys)}<div id="hcc-boiler-wrap">${this._boilerStripHtml(sys)}${this._alertsRow(sys)}</div>
           <details class="fp-details e-fold" data-fold-key="floorplan">
             <summary>Floor plan</summary>
             ${this._floorplanHtml(sys)}
@@ -4322,26 +4322,30 @@ class HomeClimatePanel extends HTMLElement {
     const fs = sys?.boiler?.failsafe;
     if (fs && !["OFF", "connected"].includes(fs))
       alerts.push(`🚨 Failsafe ${this._esc(fs)}`);
-    if (sys?.update_info?.available) {
-      const ver = this._esc(sys.update_info.latest_version || "");
-      const outdated = (sys.update_info.outdated_devices || [])
-        .map((d) => this._esc(d.name || d.node_id)).join(", ");
-      updateBanner = `
+    if (!alerts.length) return "";
+    return `<div class="card wide" style="border-color:#a33;margin-bottom:12px;padding:10px 14px">
+      ${alerts.map((a) => `<div class="sub" style="margin:2px 0">${a}</div>`).join("")}
+    </div>`;
+  }
+
+  /** The firmware-update announcement: ABOVE the boiler card, in the
+      app's own type — same text colour/size as every other surface. */
+  _updateBannerHtml(sys) {
+    if (!sys?.update_info?.available) return "";
+    const ver = this._esc(sys.update_info.latest_version || "");
+    const outdated = (sys.update_info.outdated_devices || [])
+      .map((d) => this._esc(d.name || d.node_id)).join(", ");
+    return `
       <div class="card wide upd-banner">
         <div class="upd-ic">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 3l4 4h-3v6h-2V7H8l4-4zm-7 12h14v2H5v-2zm0 4h14v2H5v-2z"/></svg>
         </div>
         <div style="flex:1 1 auto;min-width:180px">
-          <div><b>Board firmware update</b>${ver ? ` — <b style="color:#67e1f7">v${ver}</b>` : ""} available${outdated ? ` for <span class="sub" style="margin:0">${outdated}</span>` : ""}</div>
+          <div><b>Board firmware update</b>${ver ? ` — <b>v${ver}</b>` : ""} available${outdated ? ` for <span class="sub" style="margin:0">${outdated}</span>` : ""}</div>
           <div class="sub" style="margin:2px 0 0">Signed image, verified on the board before it boots. The board restarts itself once — CH control pauses for about a minute.</div>
         </div>
         <button type="button" class="a" data-tab="system" style="flex:0 0 auto">Update →</button>
       </div>`;
-    }
-    if (!alerts.length && !updateBanner) return "";
-    return `${updateBanner}${alerts.length ? `<div class="card wide" style="border-color:#a33;margin-bottom:12px;padding:10px 14px">
-      ${alerts.map((a) => `<div class="sub" style="margin:2px 0">${a}</div>`).join("")}
-    </div>` : ""}`;
   }
 
   static FLOOR_LABEL = (f) =>
