@@ -179,3 +179,39 @@ def test_zone_symbol_surface():
     for name in ("CoastTracker", "early_stop_push", "restore_push",
                  "RouteMonitor", "CAP_STEP_PCT"):
         assert getattr(z, name, None) is not None, f"zone.py missing {name}"
+
+
+# ---------------------------------------------------------------- coast_idle
+def test_over_target_with_shut_valve_gets_explained():
+    """The state the owner fought for days: over the dial, valve shut,
+    no demand — the monitor EXPLAINS it instead of staying silent."""
+    m = rm.RouteMonitor("MBR")
+    _ring(m, 0.5, start=23.0, rise_cph=0.0, valve=0.0)
+    cards = _ticks(m, 0.5 * H, 0.6 * H, 23.0, 20.0, 0.0,
+                   heating=False, coast_deg=0.0)
+    assert [c for c in cards if c["id"] == "coast_idle"] == []   # < 10 min
+    cards = _ticks(m, 0.6 * H, 1.2 * H, 23.0, 20.0, 0.0,
+                   heating=False, coast_deg=0.0)
+    card = [c for c in cards if c["id"] == "coast_idle"][0]
+    assert "coasting down" in card["title"]
+    assert card["action"] == "none"
+
+
+def test_coast_idle_clears_when_back_on_target():
+    m = rm.RouteMonitor("MBR")
+    _ring(m, 0.5, start=23.0, rise_cph=0.0, valve=0.0)
+    _ticks(m, 0.5 * H, 1.2 * H, 23.0, 20.0, 0.0,
+           heating=False, coast_deg=0.0)
+    _ring(m, 1.0, start=20.0, rise_cph=0.0, valve=0.0, t0=1.4 * H)
+    cards = _ticks(m, 1.4 * H, 2.6 * H, 20.1, 20.0, 0.0,
+                   heating=False, coast_deg=0.0)
+    assert [c for c in cards if c["id"] == "coast_idle"] == []
+
+
+def test_coast_idle_stays_silent_while_the_learned_coast_speaks():
+    m = rm.RouteMonitor("MBR")
+    _ring(m, 0.5, start=23.0, rise_cph=0.0, valve=0.0)
+    cards = _ticks(m, 0.5 * H, 1.2 * H, 23.0, 20.0, 0.0,
+                   heating=False, coast_deg=3.0, early_stop_sp=17.0)
+    ids = [c["id"] for c in cards]
+    assert "coast" in ids and "coast_idle" not in ids

@@ -47,6 +47,8 @@ CAP_MIN_SAMPLES = 12        # capability needs at least this many rises
 
 COAST_INFO_DEG = 0.8        # learned coast worth explaining
 OVER_C = 0.3                # room over the dial by this = overshoot
+COAST_IDLE_MIN_S = 10 * 60  # over target + shut this long = explain it
+SHUT_VALVE_PCT = 5.0        # valve this closed = shut
 
 CAP_STEP_PCT = 5            # auto-fix: raise the throttle this much
 CAP_MAX_PCT = 100           # never past fully open
@@ -118,6 +120,7 @@ class RouteMonitor:
         self.name = name
         self._ring: deque = deque()
         self._plateau_since: float | None = None
+        self._idle_over_since: float | None = None
         self._flat_since: float | None = None
         self._wide_since: float | None = None
         self._active: dict[str, dict] = {}      # id -> card
@@ -174,6 +177,7 @@ class RouteMonitor:
             flow_cap, valve_cap,
         )
         self._eval_slow_rise(now, temp, target, valve, heating)
+        self._eval_coast_idle(now, temp, target, valve, heating)
         self._eval_coast(now, temp, target, coast_deg, early_stop_sp)
         return list(self._active.values())
 
@@ -322,6 +326,53 @@ class RouteMonitor:
                 }
         elif "slow_rise" in self._active and not wide:
             self._clear("slow_rise", now)
+
+    def _eval_coast_idle(self, now, temp, target, valve, heating) -> None:
+        """Over target + valve shut + no demand: the room is coasting
+        down on heat that is ALREADY in it — the one state the owner
+        kept asking about ('why is it not dropping?!'). Explain it, log
+        it, and stand down: there is nothing to act on."""
+        over = (
+            temp is not None and target is not None
+            and temp > target + OVER_C
+        )
+        shut = valve is not None and valve <= SHUT_VALVE_PCT
+        if over and shut and not heating:
+            if self._idle_over_since is None:
+                self._idle_over_since = now
+            if (
+                now - self._idle_over_since >= COAST_IDLE_MIN_S
+                and "coast_idle" not in self._active
+                and self._cooldown_ok("coast_idle", now)
+                and "coast" not in self._active   # the learned version wins
+            ):
+                mins = int((now - self._idle_over_since) / 60)
+                self._active["coast_idle"] = {
+                    "id": "coast_idle",
+                    "title": "Over target — the valve is shut, the room is coasting down",
+                    "detail": (
+                        f"Over the dial for {mins} min with the valve shut "
+                        "and no demand: the heat is ALREADY in the room — "
+                        "the radiator mass keeps radiating and the "
+                        "temperature decays on its own. Nothing to act "
+                        "on. The early-stop prevents the next overshoot "
+                        "once the room's coast is learned."
+                    ),
+                    "evidence": {
+                        "room": self.name,
+                        "over_c": round(temp - target, 1),
+                        "valve_pct": round(valve, 1),
+                    },
+                    "action": "none",
+                    "auto_ok": False,
+                    "since": now,
+                }
+        elif "coast_idle" in self._active and (
+                not over or not shut or heating):
+            self._idle_over_since = None
+            self._clear("coast_idle", now)
+        elif not (over and shut and not heating):
+            self._idle_over_since = None
 
     def _eval_coast(self, now, temp, target, coast_deg, early_stop_sp) -> None:
         over = (
