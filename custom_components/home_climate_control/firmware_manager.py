@@ -1296,6 +1296,7 @@ class FirmwareManager:
     # Instance-level: test suites patch this per-instance; a global class
     # attr assignment from one test leaked into every later test.
     MIRROR_DIR = Path(__file__).parent / "www" / "firmware"
+    mirror_withheld = False   # last manifest write had no proven pairs
 
     @staticmethod
     def _mirror_fname(url: str) -> str | None:
@@ -1799,11 +1800,13 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
                                 "will not advertise this board", fname, err)
 
         if not manifest_boards:
+            self.mirror_withheld = True
             _LOGGER.warning(
                 "latest.json withheld — no board image was pre-mirrored this "
                 "cycle; the boards keep their current firmware instead of "
                 "pulling a 404")
             return
+        self.mirror_withheld = False
 
         path = self.MIRROR_DIR / "latest.json"
         tmp = path.with_suffix(".tmp")
