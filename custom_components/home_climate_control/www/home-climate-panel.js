@@ -103,6 +103,15 @@ class HomeClimatePanel extends HTMLElement {
     if (HomeClimatePanel._isConnLost(err)) {
       this._error = "Connection lost — reconnecting…";
       this._showError(this._error);
+      // The 2 s retry normally recovers on its own. When the link stays
+      // down past the grace window (a stuck socket the frontend never
+      // re-fires), the page reloads itself — the same fix a manual
+      // refresh does, automated. Reset on every successful refresh.
+      if (!this._connLostSince) this._connLostSince = Date.now();
+      if (Date.now() - this._connLostSince > 20000) {
+        try { window.location.reload(); } catch (_e) { /* never brick */ }
+        return;
+      }
       if (!this._reconnTimer) {
         this._reconnTimer = setTimeout(() => {
           this._reconnTimer = null;
@@ -884,6 +893,7 @@ class HomeClimatePanel extends HTMLElement {
         type: "home_climate_control/get_status",
       });
       this._error = null;
+      this._connLostSince = null;
       if (this._reconnTimer) {
         clearTimeout(this._reconnTimer);
         this._reconnTimer = null;
