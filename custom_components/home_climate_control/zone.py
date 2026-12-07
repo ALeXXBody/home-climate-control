@@ -50,6 +50,10 @@ from .const import (
     VALVE_OPEN_DEMAND,
     VALVE_PIN_INTERVAL_S,
     VALVE_WRITE_INTERVAL_S,
+    VALVE_KICK_MAX_DELTA_PCT,  # closing steps this small need the kick
+    VALVE_KICK_OPEN_PCT,
+    VALVE_KICK_DWELL_S,
+    VALVE_DRIFT_RECAL_PCT,
     ZONE_PRESETS,
     PRESET_BOOST,
     PRESET_AWAY,
@@ -336,6 +340,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._opening_checked: bool = False
         self._closing_entity: str | None = None
         self._closing_checked: bool = False
+        # TRVZB motor health (valve-direct)
+        self._valve_last_cmd_pct: float | None = None
+        self._valve_motor_drift_pct: float = 0.0
         self._ha_logged: set = set()   # once-per-fire log keys
         self._calib_entity_checked: bool = False
         self._last_calib_written: float | None = None
@@ -1770,6 +1777,20 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             _LOGGER.debug("closing entity discovery failed", exc_info=True)
         return self._closing_entity
 
+    async def _valve_kick_close(self, target: float, last: float) -> None:
+        """The BT-proven workaround for a fine TRVZB closing step: the
+        motor loses its step count closing in small increments — command
+        a brief MORE-OPEN kick, then the target. The motor re-engages
+        and the position lands true."""
+        try:
+            await self._valve_set_pct(min(100.0, last + VALVE_KICK_OPEN_PCT))
+            import asyncio as _a
+            await _a.sleep(VALVE_KICK_DWELL_S)
+            await self._valve_set_pct(target)
+        finally:
+            import time as _t
+            self._valve_last_write = _t.monotonic()
+
     async def _valve_set_pct(self, opening: float) -> None:
         """THE valve write for every valve-direct path: the position to
         the position entity, and the complement to the TRVZB closing
@@ -2670,6 +2691,41 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if getattr(self, "_valve_failover", False):
             self._valve_failover_cmd = want
             self._valve_failover_cmd_at = now
+        # TRVZB motor health: every closing move wears the motor's step
+        # count (the documented failure — "closed" that isn't shut).
+        # FINE closing steps (within the kick window) get the open-kick:
+        # briefly command more open, then the target — the motor
+        # re-engages and the position lands true. Coarse moves close
+        # directly, and the cumulative drift pulls the full-travel
+        # recalibration sweep in early.
+        last_cmd = getattr(self, "_valve_last_cmd_pct", None)
+        cl_now = self._trv_closing_entity()
+        drift = getattr(self, "_valve_motor_drift_pct", 0.0)
+        if last_cmd is not None and want < last_cmd:
+            drift += min(VALVE_KICK_MAX_DELTA_PCT * 4.0, last_cmd - want)
+            if drift >= VALVE_DRIFT_RECAL_PCT:
+                drift = 0.0
+                self._valve_last_exercise = 0.0   # pull the full sweep in
+                _ha = getattr(self.coordinator, "ha_log_add", None)
+                if _ha:
+                    _ha(self._zone_name(),
+                        "valve motor drift crossed the recalibration "
+                        "threshold — full-travel sweep scheduled")
+            self._valve_motor_drift_pct = drift
+        if (
+            cl_now is not None and last_cmd is not None
+            and 0.5 < (last_cmd - want) <= VALVE_KICK_MAX_DELTA_PCT
+        ):
+            self._valve_last_cmd_pct = want
+            self.hass.async_create_task(
+                self._valve_kick_close(want, last_cmd))
+            self._debug(
+                "valve-drive",
+                f"{self._zone_name()}: fine closing step "
+                f"{last_cmd:.0f}% → {want:.0f}% — open-kick to re-seat "
+                "the motor",
+            )
+            return
         # TRVZB pair: opening = p, closing = 100−p (the complement makes
         # the valve a pure position actuator — the internal loop drops out)
         val = self._valve_write_pct(want)
@@ -2682,6 +2738,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                  "value": max(0.0, min(100.0, closing_val))},
                 blocking=False,
             ))
+        self._valve_last_cmd_pct = want
         self.hass.async_create_task(hass.services.async_call(
             "number", "set_value",
             {"entity_id": self._trv_position_entity,
@@ -2771,6 +2828,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         finally:
             self._valve_exercising = False
             self._valve_last_write = _t.monotonic()  # restart the rate window
+            self._valve_motor_drift_pct = 0.0        # full travel recalibrated
             self._debug(
                 "valve-drive",
                 f"{self._zone_name()}: valve exercise done (back to {restore:.0f}%)",

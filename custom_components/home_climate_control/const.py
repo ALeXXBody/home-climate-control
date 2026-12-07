@@ -193,6 +193,17 @@ HEAT_CONTROL_MANUAL = "manual"  # hand-turned valve: HCC observes only
 VALVE_MIN_PCT = 15.0            # smallest useful opening (motor + valve dead band)
 VALVE_HYST_PCT = 3.0            # re-write only when the target moves ≥ this
 VALVE_WRITE_INTERVAL_S = 600.0  # ≥ this between writes on the same motor
+
+# TRVZB motor-calibration health (valve-direct). Fine closing steps make
+# the valve motor lose its step count — the position "closed" then isn't
+# physically shut (rooms pinned above target for days, gas burning).
+# Three defences: a minimum step size, the open-kick (briefly command
+# more open, then the target — the motor re-engages), and a drift counter
+# that pulls the full-travel recalibration sweep in early.
+VALVE_KICK_MAX_DELTA_PCT = 15.0   # closing steps ≤ this get the open-kick
+VALVE_KICK_OPEN_PCT = 10.0        # the kick: how far past the last pos
+VALVE_KICK_DWELL_S = 4.0          # how long the kick holds before closing
+VALVE_DRIFT_RECAL_PCT = 400.0     # cumulative fine closing → recalibrate
 VALVE_PIN_INTERVAL_S = 1800.0   # how often to re-assert the TRV pin (mode/SP)
 VALVE_OPEN_DEMAND = 0.03        # demand fraction that justifies opening
 VALVE_CLOSE_DEMAND = 0.01       # demand fraction below which the valve shuts

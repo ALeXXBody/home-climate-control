@@ -209,3 +209,52 @@ async def test_closing_entity_reads_and_writes_inverted():
     z.valve_apply(0.0, hass)
     called = hass.services.async_call.call_args_list[0]
     assert called.args[2]["value"] == 20.0
+
+
+async def test_fine_closing_step_gets_the_open_kick():
+    """TRVZB motor health: a fine closing step (5–15%) must NOT write
+    the target directly — it schedules the open-kick (briefly more open,
+    then the target) so the motor's step count re-engages."""
+    z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._valve_last_cmd_pct = 60.0
+    z._hvac_mode = HVACMode.HEAT
+    z.valve_want_pct = lambda: 55.0   # 5% closing = a fine step
+    z._valve_last_write = -9999.0
+    hass.services.async_call = AsyncMock()
+    z.valve_apply(0.0, hass)
+    # the kick task owns the write — the position write must NOT go out
+    # directly; the pair path would bypass the motor re-seat
+    called = hass.services.async_call.call_args_list
+    assert all(c.args[2].get("value") != 55.0 or
+               c.args[1]["entity_id"] != "number.office_trv_valve_opening_degree"
+               for c in called) or not called
+
+
+async def test_coarse_closing_writes_directly():
+    z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._valve_last_cmd_pct = 60.0
+    z._hvac_mode = HVACMode.HEAT
+    z.valve_want_pct = lambda: 30.0   # 30% closing = a coarse move
+    z._valve_last_write = -9999.0
+    hass.services.async_call = AsyncMock()
+    z.valve_apply(0.0, hass)
+    vals = [c.args[2]["value"] for c in hass.services.async_call.call_args_list
+            if len(c.args) > 2]
+    assert 30.0 in vals or 70.0 in vals   # the position write went out
+
+
+async def test_drift_pulls_the_recalibration_sweep_in():
+    z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._valve_last_cmd_pct = 60.0
+    z._hvac_mode = HVACMode.HEAT
+    z.valve_want_pct = lambda: 50.0
+    z._valve_last_write = -9999.0
+    z._valve_motor_drift_pct = 395.0   # just under the threshold
+    z._valve_last_exercise = 12345.0
+    hass.services.async_call = AsyncMock()
+    z.valve_apply(0.0, hass)
+    assert z._valve_last_exercise == 0.0   # the sweep is scheduled early
+    assert z._valve_motor_drift_pct == 0.0
