@@ -29,3 +29,25 @@ and where it stands. Statuses: `planned → mocked → building → shipped`.
 | 11 | Weather-tagged learning — warm-rate samples carry their conditions (outdoor, flow setpoint); the setback depth uses condition-matched samples | backend | **shipped** | Gaussian condition-match, 60 d sample life; the learning tracks the changing world |
 | 12 | Week forecast on the boiler card — the week ahead outdoor curve + seven day cards, curve coloured by temperature | backend + panel | **shipped** | get_forecast verb: configured weather entity from setup (config flow / options / Policy Desk), auto-discovery fallback; demo backend synthesizes a week. Verified live on the bench |
 | 13 | Per-room device tracking — warning triangle on rooms whose linked devices have problems; hover lists them, click opens the devices-&-links card | backend + panel | **shipped** | zones expose linked_devices with live states; badge lives on the card wrapper (glow clipping untouched); room card layout unchanged |
+
+## Open items — firmware update UX (noted 2026-12-07)
+
+1. **The HCC app shows no firmware-update message.** With release
+   `v2.0.0b5` published on GitHub (full release, 16 signed assets) and
+   "Check updates" clicked in the panel, the board card still reads
+   "UP TO DATE · v2.0.0b4" — no pill, no banner, no card anywhere in
+   the app announces the update. The only update message the user sees
+   comes from Home Assistant itself (its own update surface), not from
+   the Home Climate app. Expected: the app's System page announces
+   "v2.0.0b5 available" on the board card (and/or a header pill) once
+   the checker has seen the release.
+2. **The board's own webpage shows no update-available message.** The
+   device UI (System tab) has OTA controls but never indicates that a
+   newer release exists; the board's 6-hour pull is silent. Expected:
+   the status page shows an "update available" line (version +
+   date), with the existing flash-from-URL path beneath it.
+
+Diagnosis so far: the checker's GitHub fetch works (API reachable,
+release visible, draft/prerelease both false) — the break is between
+the fetched release list and the per-device `update_info` the panel
+renders, or in the version comparison. Not yet root-caused.
