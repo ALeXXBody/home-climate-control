@@ -4950,6 +4950,7 @@ class HomeClimatePanel extends HTMLElement {
           ? { cls: "zc2-over", label: "Over target", color: "#4fc3f7" }
           : (z.demand_level === 0 ? { cls: "zc2-attgt", label: "At target", color: "#3ecf8e" }
             : { cls: "zc2-heating", label: "Heating", color: "#ffb469" }));
+    const histCtx = hist;
     const insightDetails = railHtml.match(/<details[\s\S]*?<\/details>/);
     const fPills = [];
     const fPill = (label, val, opts = {}) =>
