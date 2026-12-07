@@ -101,6 +101,7 @@ class HomeClimatePanel extends HTMLElement {
       friendly state, keep the last good data on screen, and retry. */
   _setError(err) {
     if (HomeClimatePanel._isConnLost(err)) {
+      this._lastErrConnLost = true;
       this._error = "Connection lost — reconnecting…";
       this._showError(this._error);
       // The 2 s retry normally recovers on its own. When the link stays
@@ -120,6 +121,7 @@ class HomeClimatePanel extends HTMLElement {
       }
       return;
     }
+    this._lastErrConnLost = false;
     this._error = HomeClimatePanel._errText(err);
     this._showError(this._error);
   }
@@ -984,6 +986,16 @@ class HomeClimatePanel extends HTMLElement {
      The static chrome (header/tabs/footer/forms) is left untouched. */
   _applyStatus() {
     const root = this.shadowRoot;
+    // The body can be in the "no status yet" state (the first load failed
+    // during an HA restart / link blip): the reconnecting card has NONE of
+    // the live regions, so patching would update the header pill while the
+    // body stayed "Reconnecting…" forever — the exact live incident. A
+    // successful refresh must rebuild the body once; from then on the
+    // normal live regions exist again.
+    if (root.getElementById("hcc-reconn")) {
+      this._render();
+      return;
+    }
     const systems = this._systems();
     if (!systems.some((s) => s.entry_id === this._hub)) {
       this._hub = systems[0]?.entry_id || "";
@@ -3219,8 +3231,26 @@ class HomeClimatePanel extends HTMLElement {
       // connection dropped) — a different state from "installed and
       // unconfigured": it must never show the onboarding
       if (this._status == null) {
+        // no status AT ALL — two different truths: a transient transport
+        // failure (HA restarting, connection dropped) returns by itself;
+        // a real error from the app must be shown verbatim, never dressed
+        // up as a self-healing reconnect. id="hcc-reconn" lets
+        // _applyStatus() detect this state: none of the live regions
+        // exist here, so the recovery refresh must REBUILD the body —
+        // patching it silently left the "Reconnecting…" card on screen
+        // forever while the header pill showed live data (the live
+        // reconnect-stuck incident).
+        if (this._error && this._lastErrConnLost === false) {
+          return `
+          <div class="card onb-hero" id="hcc-reconn">
+            <span class="onb-stat onb-cyan"><span class="onb-dot"></span>Home Climate Control is not answering</span>
+            <p class="onb-lede" style="margin-top:8px">${this._esc(String(this._error))}</p>
+            <p class="onb-lede" style="margin-top:4px">This does not recover on its own — check the HA log, or try again:</p>
+            <button class="ghost" type="button" data-action="refresh" style="margin-top:10px">Try again</button>
+          </div>`;
+        }
         return `
-          <div class="card onb-hero">
+          <div class="card onb-hero" id="hcc-reconn">
             <span class="onb-stat onb-cyan"><span class="onb-dot"></span>Reconnecting…</span>
             <p class="onb-lede" style="margin-top:8px">The connection to Home Climate Control is down — it returns by itself when the link is back.</p>
           </div>`;

@@ -1197,6 +1197,86 @@ if (failures.length) {
   el._render();
 }
 
+// ── Gate: the reconnecting card must heal itself when the link returns ──
+//
+// The live incident: the panel loaded during an HA restart window — the
+// first get_status failed, the body rendered the "Reconnecting…" card and
+// `_loading` was already consumed. When the link came back every refresh
+// SUCCEEDED — `_applyStatus()` updated the header pill ("Boiler
+// connected") but the rooms container #hcc-zones-wrap does not exist in
+// the reconnecting DOM, so the rooms update was skipped silently. The
+// body showed "Reconnecting…" forever while data flowed (the exact
+// contradictory screenshot). A successful refresh must rebuild the body.
+{
+  el._tab = "rooms";
+  el._status = null;
+  el._error = null;
+  el._connLostSince = null;
+  el._loading = true;
+  el._hass = { states: {} };
+  const realWs = el._ws.bind(el);
+  // first load during an HA blip: get_status fails with a conn-lost error
+  el._ws = async (msg) => {
+    if (msg && msg.type === "home_climate_control/get_status")
+      throw { error: { code: 3, message: "Connection lost" } };
+    return {};
+  };
+  await el._refresh();
+  const reconn = [...el.shadowRoot.querySelectorAll(".onb-hero")]
+    .find((n) => /Reconnecting/i.test(n.textContent || ""));
+  check(!!reconn, "a failed first load must show the reconnecting card");
+  // the link is back — the poll refreshes with real data, no user action
+  const payload = {
+    version: "2.0.0",
+    systems: [{
+      entry_id: "a",
+      boiler: { boiler_connected: true },
+      zones: [{ name: "Office", heat_control: "manual" }],
+    }],
+    devices: [],
+  };
+  el._ws = async (msg) => {
+    if (msg && msg.type === "home_climate_control/get_status") return payload;
+    return {};
+  };
+  await el._refresh();
+  const zonesWrap = el.shadowRoot.getElementById("hcc-zones-wrap");
+  check(!!zonesWrap && /Office/.test(zonesWrap.innerHTML || ""),
+    "the rooms must render BY THEMSELVES once the link is back (live reconnect-stuck incident)");
+  const stillStuck = [...el.shadowRoot.querySelectorAll(".onb-hero")]
+    .some((n) => /Reconnecting/i.test(n.textContent || ""));
+  check(!stillStuck, "the reconnecting card must be gone after recovery");
+  el._ws = realWs;
+  el._loading = false;
+}
+
+// ── Gate: when the app itself answers with a real error, the body must
+// say so — never the "it returns by itself" promise ──
+{
+  const realWs2 = el._ws.bind(el);
+  el._status = null;
+  el._error = null;
+  el._loading = true;
+  el._ws = async () => { throw { error: { code: "unknown_command", message: "unknown command home_climate_control/get_status" } }; };
+  await el._refresh();
+  const honest = [...el.shadowRoot.querySelectorAll(".onb-hero")]
+    .find((n) => /unknown command/i.test(n.textContent || ""));
+  check(!!honest, "a real app error must be shown verbatim, not as 'Reconnecting…'");
+  const fakePromise = [...el.shadowRoot.querySelectorAll(".onb-hero")]
+    .filter((n) => /returns by itself/i.test(n.textContent || ""));
+  check(fakePromise.length === 0, "a real app error must never promise 'it returns by itself'");
+  el._ws = async (msg) => {
+    if (msg && msg.type === "home_climate_control/get_status")
+      return { version: "2.0.0", systems: [{ entry_id: "a", boiler: {}, zones: [] }], devices: [] };
+    return {};
+  };
+  await el._refresh();
+  check(!!el.shadowRoot.getElementById("hcc-zones-wrap"),
+    "the body must rebuild on the next successful refresh even after a hard error");
+  el._ws = realWs2;
+  el._loading = false;
+}
+
 if (failures.length) {
   console.error("FAILURES:\n - " + failures.join("\n - "));
   process.exit(1);
