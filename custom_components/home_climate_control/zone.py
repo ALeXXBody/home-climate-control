@@ -1817,7 +1817,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     )
                 except Exception:  # noqa: BLE001
                     pass
-                await asyncio.sleep(2.0)
+                await _aio.sleep(2.0)
                 st = self.hass.states.get(cl)
                 try:
                     cur = float(st.state) if st else None
