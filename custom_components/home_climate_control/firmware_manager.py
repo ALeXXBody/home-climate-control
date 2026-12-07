@@ -137,14 +137,22 @@ def _firmware_asset_re():
     return _FIRMWARE_ASSET_RE
 
 
-def _ver_tuple(v: str) -> tuple[int, int, int]:
-    try:
-        parts = [int(x) for x in str(v).strip().lstrip("vV").split(".")]
-        while len(parts) < 3:
-            parts.append(0)
-        return tuple(parts[:3])
-    except (TypeError, ValueError):
-        return (0, 0, 0)
+def _ver_tuple(v: str) -> tuple:
+    """Beta-aware: '0b5' must not crash int() into (0,0,0) — that ranked
+    every beta release BELOW 1.5.37 and froze the mirror's latest.json
+    on the old stable. Same convention as update_checker.version_tuple:
+    chunk → (num, final, beta); 2.0.0b4 < 2.0.0b5 < 2.0.0 < 2.0.1."""
+    parts = []
+    for chunk in str(v).strip().lstrip("vV").split("."):
+        m = re.match(r"^(\d+)([A-Za-z]?)(\d*)", chunk)
+        if not m:
+            break
+        num = int(m.group(1))
+        if m.group(2):
+            parts.append((num, 0, int(m.group(3) or 0)))
+        else:
+            parts.append((num, 1, 0))
+    return tuple(parts)
 
 
 def catalog_from_releases(

@@ -52,7 +52,7 @@ def test_update_version_compare():
         version_tuple,
     )
 
-    assert version_tuple("v0.9.2") == (0, 9, 2)
+    assert version_tuple("v0.9.2") == ((0, 1, 0), (9, 1, 0), (2, 1, 0))
     assert is_newer("v0.10.0", "0.9.2")
     assert is_newer("1.0", "0.99.9")
     assert not is_newer("v0.9.2", "0.9.2")
@@ -100,3 +100,32 @@ def test_update_checker_fetch_path():
     assert info["available"] is True
     assert info["latest_version"] == "1.0.2"
     assert info["outdated_devices"][0]["node_id"] == "n1"
+
+
+def test_version_tuple_beta_aware():
+    """The beta suffix must count: 2.0.0b4 < 2.0.0b5 < 2.0.0 < 2.0.1.
+
+    The old parser dropped the suffix in update_checker (b5 == b4, so a
+    beta release was never 'available') and crashed int() in
+    firmware_manager ('0b5' → ValueError → (0,0,0), which ranked every
+    beta BELOW 1.5.37 and froze the mirror's latest.json)."""
+    from custom_components.home_climate_control.firmware_manager import (
+        _ver_tuple,
+    )
+    from custom_components.home_climate_control.update_checker import (
+        is_newer,
+        version_tuple,
+    )
+
+    assert version_tuple("2.0.0b4") < version_tuple("2.0.0b5")
+    assert version_tuple("2.0.0b5") < version_tuple("2.0.0")
+    assert version_tuple("2.0.0") < version_tuple("2.0.1")
+    assert is_newer("2.0.0b5", "2.0.0b4")
+    assert not is_newer("2.0.0b5", "2.0.0b5")
+    assert is_newer("2.0.0b4", "1.5.37")
+    assert not is_newer("1.5.37", "2.0.0b4")
+    # firmware_manager's copy (the mirror's newest-per-board pick)
+    assert _ver_tuple("2.0.0b4") < _ver_tuple("2.0.0b5")
+    assert _ver_tuple("2.0.0b5") < _ver_tuple("2.0.0")
+    assert _ver_tuple("1.5.37") < _ver_tuple("2.0.0b4")
+    assert _ver_tuple("v2.0.0b5") == _ver_tuple("2.0.0b5")

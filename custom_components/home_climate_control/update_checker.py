@@ -32,21 +32,37 @@ CHECK_INTERVAL = timedelta(hours=6)
 _STORE_VERSION = 1
 
 
-def version_tuple(v: str | None) -> tuple[int, ...]:
-    """'v0.9.2' -> (0, 9, 2); non-numeric parts are dropped."""
-    if not v:
-        return ()
+def version_tuple(v):
+    """(2,0,0b5) style versions: the beta suffix must count. Each dot
+    chunk becomes (num, final, beta) — final releases sort above betas
+    of the same number, and beta N+1 sorts above beta N:
+      2.0.0b4 < 2.0.0b5 < 2.0.0 < 2.0.1
+    The old parser dropped the suffix entirely, so b5 == b4 and the
+    checker never saw a beta update."""
     parts = []
-    for chunk in v.strip().lstrip("vV").split("."):
+    for chunk in (v or "").strip().lstrip("vV").split("."):
         digits = ""
+        i = 0
         for ch in chunk:
             if ch.isdigit():
                 digits += ch
+                i += 1
             else:
                 break
         if not digits:
             break
-        parts.append(int(digits))
+        num = int(digits)
+        tail = chunk[i:]
+        if tail and tail[0].isalpha():
+            bn = ""
+            for ch in tail[1:]:
+                if ch.isdigit():
+                    bn += ch
+                else:
+                    break
+            parts.append((num, 0, int(bn) if bn else 0))
+        else:
+            parts.append((num, 1, 0))
     return tuple(parts)
 
 
