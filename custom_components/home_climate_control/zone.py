@@ -1795,19 +1795,47 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         """THE valve write for every valve-direct path: the position to
         the position entity, and the complement to the TRVZB closing
         degree when the device exposes the pair (opening=p, closing=
-        100−p — the internal loop drops out)."""
+        100−p — the internal loop drops out).
+
+        The closing write is VERIFIED: a missed write leaves the valve's
+        closed endpoint at fully-closed, and the TRV's satisfied internal
+        thermostat then parks the valve shut while the room calls for
+        heat (the live Conservatory incident). Retries, then the failure
+        lands in the HeatAngel log."""
         val = self._valve_write_pct(opening)
         cl = self._trv_closing_entity()
         if cl:
-            closing_val = (100.0 - val) if not self._valve_entity_inverted() else val
-            try:
-                await self.hass.services.async_call(
-                    "number", "set_value",
-                    {"entity_id": cl, "value": max(0.0, min(100.0, closing_val))},
-                    blocking=False,
-                )
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("closing-degree write failed", exc_info=True)
+            closing_val = max(0.0, min(100.0,
+                (100.0 - val) if not self._valve_entity_inverted() else val))
+            for attempt in range(3):
+                try:
+                    await self.hass.services.async_call(
+                        "number", "set_value",
+                        {"entity_id": cl, "value": closing_val},
+                        blocking=False,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                await asyncio.sleep(2.0)
+                st = self.hass.states.get(cl)
+                try:
+                    cur = float(st.state) if st else None
+                except (TypeError, ValueError):
+                    cur = None
+                if cur is not None and abs(cur - closing_val) <= 2.0:
+                    break
+                if attempt == 2:
+                    _ha = getattr(getattr(self, "coordinator", None),
+                                  "ha_log_add", None)
+                    if _ha:
+                        _ha(self._zone_name(),
+                            f"the closing degree would not take {closing_val:.0f}% "
+                            f"(sits at {cur if cur is not None else '?'}%) — "
+                            "the valve cannot rest at the commanded position")
+                    _LOGGER.warning(
+                        "%s: closing degree stuck at %s (wanted %s)",
+                        self._zone_name(), cur, closing_val)
+                    break
         await self.hass.services.async_call(
             "number", "set_value",
             {"entity_id": self._trv_position_entity, "value": val},
