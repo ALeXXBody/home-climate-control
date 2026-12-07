@@ -34,10 +34,10 @@ def test_manifest_without_pre_mirror_is_withheld(tmp_path):
     mirror = P(tmp_path)
     mgr, hass = _build(mirror)
 
-    async def _fetch_bin(url):
-        raise RuntimeError("mirror failed (zombie/zombie/zombie from Oct)")
+    async def _verified(url, fname):
+        return False
 
-    mgr._async_fetch_bin = _fetch_bin
+    mgr._async_verified_pair = _verified
 
     async def _drive():
         await mgr._async_write_latest_manifest([
@@ -54,10 +54,13 @@ def test_manifest_with_served_bin_matches_and_lists(tmp_path):
     mirror = P(tmp_path)
     mgr, hass = _build(mirror)
 
-    async def _fetch_bin(url):
-        return FW
+    async def _verified(url, fname):
+        served = mirror / fname
+        served.write_bytes(FW)
+        (mirror / (fname + ".sig")).write_bytes(b"SIG" * 21)
+        return True
 
-    mgr._async_fetch_bin = _fetch_bin
+    mgr._async_verified_pair = _verified
 
     async def _drive():
         await mgr._async_write_latest_manifest([
@@ -80,10 +83,14 @@ def test_manifest_prefers_newest_signed_row(tmp_path):
     fw30 = b"fw-1.5.30"
     mgr, hass = _build(mirror)
 
-    async def _fetch_bin(url):
-        return fw28 if url.endswith("firmware-esp32_d1_mini28.bin") else fw30
+    async def _verified(url, fname):
+        data = fw28 if url.endswith("firmware-esp32_d1_mini28.bin") else fw30
+        served = mirror / fname
+        served.write_bytes(data)
+        (mirror / (fname + ".sig")).write_bytes(b"SIG" * 21)
+        return True
 
-    mgr._async_fetch_bin = _fetch_bin
+    mgr._async_verified_pair = _verified
 
     async def _drive():
         await mgr._async_write_latest_manifest([
