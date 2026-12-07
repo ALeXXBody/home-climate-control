@@ -29,6 +29,7 @@ class HomeClimatePanel extends HTMLElement {
     // The hub the panel is viewing (multi-hub houses: demo + real).
     // Every command carries it so acting lands on the displayed hub.
     this._hub = String(_lsGet("hcc_hub") || "");
+    this._hubMenuOpen = false;
     this._expandedZones = new Set(); // slim-by-default room cards
     this._loading = true;
     this._error = null;
@@ -201,6 +202,10 @@ class HomeClimatePanel extends HTMLElement {
     });
     root.addEventListener("click", (ev) => {
       const t = ev.target;
+      if (this._hubMenuOpen && !t.closest(".hubwrap")) {
+        this._hubMenuOpen = false;
+        this._render();
+      }
       // Advanced/ceiling folds: toggle SYNCHRONOUSLY on the summary click
       // and remember the state at once — the native async toggle could
       // otherwise fire after a re-render swapped the fold out
@@ -474,9 +479,15 @@ class HomeClimatePanel extends HTMLElement {
         this._refresh();
         return;
       }
+      if (t.closest('[data-action="hubmenu"]')) {
+        this._hubMenuOpen = !this._hubMenuOpen;
+        this._render();
+        return;
+      }
       const hubBtn = t.closest('[data-action="hub"]');
       if (hubBtn) {
         const hub = hubBtn.getAttribute("data-hub") || "";
+        this._hubMenuOpen = false;
         if (hub && hub !== this._hub) {
           this._hub = hub;
           _lsSet("hcc_hub", hub);
@@ -1147,6 +1158,34 @@ class HomeClimatePanel extends HTMLElement {
     if (!this._hass) return undefined;
     if (this._hub && !p.entry_id) p.entry_id = this._hub;
     return this._hass.callWS(p);
+  }
+
+  /** The hub switcher as a header chip: the current hub's name with a
+      chevron; opening it drops a small glass menu. Nothing renders at
+      all for single-hub houses — the header stays clean. */
+  _hubChipHtml() {
+    const labels = this._hubLabels();
+    if (labels.length <= 1) return "";
+    const cur = labels.find(([id]) => id === this._hub) || labels[0];
+    const onId = cur[0];
+    return `
+      <div class="hubwrap">
+        <button type="button" class="ghost hubchip ${this._hubMenuOpen ? "open" : ""}"
+          data-action="hubmenu" title="Switch hub">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M4 4h16v3H4zm0 5h16v3H4zm0 5h16v3H4z" opacity=".0"/><path d="M12 3a4 4 0 0 1 4 4c0 1.9-1.3 3.4-2.5 4.6L12 13.2l-1.5-1.6C9.3 10.4 8 8.9 8 7a4 4 0 0 1 4-4zm0 2.2A1.8 1.8 0 1 0 12 8.8 1.8 1.8 0 0 0 12 5.2zM5 15h14l-1.8 6H6.8L5 15z"/></svg>
+          <span>${this._esc(cur[1])}</span>
+          <svg class="chev" viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
+        </button>
+        ${this._hubMenuOpen ? `
+        <div class="hubmenu" role="menu">
+          ${labels.map(([id, label]) => `
+            <button type="button" role="menuitem" data-action="hub" data-hub="${this._esc(id)}"
+              class="${id === onId ? "on" : ""}">
+              <span style="flex:1 1 auto">${this._esc(label)}</span>
+              ${id === onId ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>` : ""}
+            </button>`).join("")}
+        </div>` : ""}
+      </div>`;
   }
 
   /** Deduped human labels for the hub switcher (two entries can share
@@ -2858,6 +2897,24 @@ class HomeClimatePanel extends HTMLElement {
         .so-root .mini input, .so-root .mini select { width: 86px; padding: 7px 9px; min-width: 0; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); color: #e8ecf1; border-radius: 10px; font-size: .891rem; }
         .so-root .mini.w input { width: 110px; }
         .so-root .flds { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 8px 0; }
+        .hubwrap { position: relative; display: inline-block; }
+        .hubchip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px;
+          border-radius: 999px; border: 1px solid rgba(255,255,255,.14);
+          background: rgba(255,255,255,.05); color: var(--primary-text-color,#eee);
+          font-size: .8rem; cursor: pointer; white-space: nowrap; }
+        .hubchip:hover { border-color: rgba(0,210,245,.45); color: #4fc3f7; }
+        .hubchip .chev { transition: .15s; opacity: .7; }
+        .hubchip.open .chev { transform: rotate(180deg); }
+        .hubmenu { position: absolute; top: calc(100% + 8px); right: 0; min-width: 250px;
+          background: linear-gradient(160deg, rgba(22,28,34,.98), rgba(10,14,18,.98));
+          border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 6px;
+          z-index: 80; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+        .hubmenu button { display: flex; width: 100%; align-items: center; gap: 8px;
+          padding: 9px 12px; border: 0; background: none;
+          color: var(--primary-text-color,#ddd); font-size: .85rem;
+          border-radius: 9px; cursor: pointer; text-align: left; }
+        .hubmenu button:hover { background: rgba(255,255,255,.06); }
+        .hubmenu button.on { color: #4fc3f7; }
         .so-root .sw { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; flex: 0 0 auto; }
         .so-root .sw input { position: absolute; opacity: 0; pointer-events: none; }
         .so-root .sw i { width: 34px; height: 20px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); position: relative; transition: .15s; flex: 0 0 auto; }
@@ -2974,6 +3031,7 @@ class HomeClimatePanel extends HTMLElement {
           <img class="hcc-logo" src="/home_climate_control_static/brand/icon.png" alt="Home Climate Control logo">
           <h1>Home Climate ${sys?.demo ? '<span class="badge heat" style="font-size:0.7rem;vertical-align:middle">DEMO</span>' : ""}</h1>
           <span id="hcc-pill">${this._boilerPillHtml(sys)}</span>
+          ${this._hubChipHtml()}
           <button class="ghost refresh" type="button" data-action="refresh">Refresh</button>
         </header>
         <nav class="tabs">
@@ -2984,15 +3042,6 @@ class HomeClimatePanel extends HTMLElement {
           ${this._tabBtn("settings", "Settings")}
           ${this._showDebug ? this._tabBtn("debug", "Debug") : ""}
         </nav>
-        ${this._systems().length > 1 ? `
-        <div class="hubbar" style="display:flex;gap:6px;align-items:center;margin:-4px 0 8px;flex-wrap:wrap">
-          <span class="sub" style="flex:0 0 auto">Hub:</span>
-          ${this._hubLabels().map(([id, label]) => `
-            <button type="button" class="ghost ${id === this._hub ? "hub-on" : ""}"
-              data-action="hub" data-hub="${this._esc(id)}"
-              title="${id === this._hub ? "Viewing this hub" : "Switch to this hub"}"
-              style="${id === this._hub ? "border-color:#4fc3f7;color:#4fc3f7" : ""}">${this._esc(label)}</button>`).join("")}
-        </div>` : ""}
         ${HomeClimatePanel.TAB_HINTS[this._tab] ? `<div class="sub" id="hcc-tab-hint" style="margin:-6px 0 8px">${this._esc(HomeClimatePanel.TAB_HINTS[this._tab])}</div>` : ""}
         <div id="hcc-error" class="error" ${this._error ? "" : "hidden"}>${this._esc(this._error || "")}</div>
         <div id="hcc-notice" class="notice" ${this._notice ? "" : "hidden"}>${this._esc(this._notice || "")}</div>

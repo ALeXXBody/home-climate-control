@@ -71,9 +71,16 @@ el._render = (...a) => {
   }
   el2._status = { systems: [{ entry_id: "a", zones: [] }, { entry_id: "b", zones: [] }] };
   el2._render();
-  const hubbar = el2.shadowRoot?.querySelector(".hubbar");
-  if (!hubbar || !hubbar.textContent.includes("Hub:")) {
-    console.error("hub switcher did not render with storage blocked");
+  const chip = el2.shadowRoot?.querySelector(".hubchip");
+  if (!chip || !chip.textContent.trim()) {
+    console.error("hub chip did not render with storage blocked");
+    process.exit(1);
+  }
+  el2._hubMenuOpen = true;
+  el2._render();
+  const menu = el2.shadowRoot?.querySelector(".hubmenu");
+  if (!menu || menu.querySelectorAll('[data-action="hub"]').length < 2) {
+    console.error("hub menu did not render with storage blocked");
     process.exit(1);
   }
   console.log("gate 0: panel mounts with storage blocked — passed");
