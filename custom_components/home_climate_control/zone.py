@@ -55,6 +55,8 @@ from .const import (
     VALVE_KICK_OPEN_PCT,
     VALVE_KICK_DWELL_S,
     VALVE_DRIFT_RECAL_PCT,
+    TRV_DRIVE_MIN_OFFSET,
+    TRV_DRIVE_MAX_OFFSET,
     ZONE_PRESETS,
     PRESET_BOOST,
     PRESET_AWAY,
@@ -1793,55 +1795,85 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             self._valve_last_write = _t.monotonic()
 
     async def _valve_set_pct(self, opening: float) -> None:
-        """THE valve write for every valve-direct path: the position to
-        the position entity, and the complement to the TRVZB closing
-        degree when the device exposes the pair (opening=p, closing=
-        100−p — the internal loop drops out).
+        """THE valve write for every valve-direct path.
 
-        The closing write is VERIFIED: a missed write leaves the valve's
-        closed endpoint at fully-closed, and the TRV's satisfied internal
-        thermostat then parks the valve shut while the room calls for
-        heat (the live Conservatory incident). Retries, then the failure
-        lands in the HeatAngel log."""
+        TRVZB (a closing-degree entity exists → per the OFFICIAL Sonoff
+        doc the two degrees are the valve's travel ENDPOINTS, never a
+        live position): HCC never writes the degrees. The travel guard
+        maintains the factory 100/100 (opens fully, SHUTS fully) and the
+        valve is driven through the TRV's own loop via the setpoint —
+        _trv_setpoint_drive. Writing the degrees as a position pair
+        (opening=p, closing=100−p) pins the valve inside contradictory
+        endpoints: commanding 'closed' pins it open, commanding 'open'
+        lets the TRV's own thermostat shut it — the live inversion the
+        owner watched for days.
+
+        A plain position actuator (no closing degree): the position is
+        written to the position entity directly."""
         val = self._valve_write_pct(opening)
-        cl = self._trv_closing_entity()
-        if cl:
-            closing_val = max(0.0, min(100.0,
-                (100.0 - val) if not self._valve_entity_inverted() else val))
-            for attempt in range(3):
-                try:
-                    await self.hass.services.async_call(
-                        "number", "set_value",
-                        {"entity_id": cl, "value": closing_val},
-                        blocking=False,
-                    )
-                except Exception:  # noqa: BLE001
-                    pass
-                await _aio.sleep(2.0)
-                st = self.hass.states.get(cl)
-                try:
-                    cur = float(st.state) if st else None
-                except (TypeError, ValueError):
-                    cur = None
-                if cur is not None and abs(cur - closing_val) <= 2.0:
-                    break
-                if attempt == 2:
-                    _ha = getattr(getattr(self, "coordinator", None),
-                                  "ha_log_add", None)
-                    if _ha:
-                        _ha(self._zone_name(),
-                            f"the closing degree would not take {closing_val:.0f}% "
-                            f"(sits at {cur if cur is not None else '?'}%) — "
-                            "the valve cannot rest at the commanded position")
-                    _LOGGER.warning(
-                        "%s: closing degree stuck at %s (wanted %s)",
-                        self._zone_name(), cur, closing_val)
-                    break
+        if self._trv_closing_entity():
+            await self._trv_setpoint_drive(val)
+            return
         await self.hass.services.async_call(
             "number", "set_value",
             {"entity_id": self._trv_position_entity, "value": val},
             blocking=False,
         )
+
+    async def _trv_setpoint_drive(self, val: float) -> None:
+        """TRVZB valve drive through the TRV's own loop: the commanded
+        position maps to a setpoint OFFSET from the TRV's local
+        temperature — the value its loop actually compares — so a warm
+        radiator-side sensor cannot invert the drive.
+          val 0   → setpoint below its sensor → the loop SHUTS the valve
+          val 100 → setpoint above it → the loop OPENS it wide
+        The degree entities are travel endpoints (kept at the factory
+        100/100 by the travel guard) and are never written here. Real
+        setpoint changes land in the HeatAngel log."""
+        st = self._trv_state()
+        attrs = (st.get("attributes") if isinstance(st, dict) else None) or {}
+
+        def _f(x, dflt):
+            try:
+                return float(x) if x is not None else dflt
+            except (TypeError, ValueError):
+                return dflt
+
+        local = _f(attrs.get("current_temperature"), None)
+        sp_now = _f(attrs.get("temperature"), None)
+        mn = _f(attrs.get("min_temp"), 4.0)
+        mx = _f(attrs.get("max_temp"), 35.0)
+        if local is None:
+            local = self.effective_setpoint() or 21.0
+        val = max(0.0, min(100.0, float(val)))
+        offset = TRV_DRIVE_MIN_OFFSET + (val / 100.0) * (
+            TRV_DRIVE_MAX_OFFSET - TRV_DRIVE_MIN_OFFSET)
+        sp = max(mn, min(mx, local + offset))
+        sp = round(sp * 2.0) / 2.0
+        # the commanded position lives here now — the panel, the balance
+        # monitor and the tick hysteresis all read these (the degree
+        # entities are endpoints, not positions)
+        self._valve_last_cmd_pct = val
+        self._valve_pct = val
+        if sp_now is not None and abs(sp - sp_now) < 0.5:
+            return   # already there — never disturb the TRV for nothing
+        await self.hass.services.async_call(
+            "climate", "set_temperature",
+            {"entity_id": self._trv_entity, "temperature": sp},
+            blocking=False,
+        )
+        prev_off = getattr(self, "_trv_drive_prev_off", None)
+        crossed = prev_off is None or (prev_off <= 0) != (offset <= 0)
+        self._trv_drive_prev_off = offset
+        if crossed or abs(sp - (sp_now if sp_now is not None else sp)) >= 2.0:
+            _ha = getattr(getattr(self, "coordinator", None),
+                          "ha_log_add", None)
+            if _ha:
+                _ha(self._zone_name(),
+                    f"valve {val:.0f}% → TRV setpoint {sp:.1f} °C — its "
+                    f"own loop {'opens' if offset > 0 else 'shuts'} the valve")
+        self._debug("valve-drive",
+                    f"{self._zone_name()}: drive {val:.0f}% → TRV sp {sp:.1f}")
 
     def _trv_opening_entity(self) -> str | None:
         """The TRV's valve opening-degree LIMIT number entity (TRVZB
@@ -2077,6 +2109,13 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
     @callback
     def on_valve_update(self, pct: float | None) -> None:
         """TRV valve position 0–100 — feeds the balance monitor."""
+        # TRVZB: the degree entities are travel ENDPOINTS (official
+        # Sonoff doc) — their state is never a valve position. The drive
+        # tracks the commanded position itself (_trv_setpoint_drive);
+        # letting an endpoint (pinned 100) flow in here would make the
+        # panel claim "HCC sets 100%" forever.
+        if self._trv_closing_entity():
+            return
         if pct is None:
             return
         try:
@@ -2756,9 +2795,16 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if self._hvac_mode != HVACMode.HEAT:
             return
         want = self.valve_want_pct()
-        cur = self.valve_current_pct(hass)
-        if cur is None:
-            return
+        if self._trv_closing_entity():
+            # TRVZB: the degree entities are endpoints, not a position —
+            # the drive tracks its own commanded percentage instead.
+            cur = getattr(self, "_valve_last_cmd_pct", None)
+            if cur is None:
+                cur = -1.0   # never driven → force the first drive
+        else:
+            cur = self.valve_current_pct(hass)
+            if cur is None:
+                return
         if self._window_open or self._hvac_mode != HVACMode.HEAT:
             want = 0.0  # paused: shut the valve regardless of demand
         closing = want <= 0.0   # safety closure: bypass the rate limiter
@@ -2789,7 +2835,27 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # directly, and the cumulative drift pulls the full-travel
         # recalibration sweep in early.
         last_cmd = getattr(self, "_valve_last_cmd_pct", None)
-        cl_now = self._trv_closing_entity()
+        cl = self._trv_closing_entity()
+        if cl:
+            # TRVZB (official Sonoff doc: the two degrees are the valve's
+            # travel ENDPOINTS, never a live position): HCC does not write
+            # the degrees — the travel guard keeps them at the factory
+            # 100/100 (opens fully, SHUTS fully) and the valve is driven
+            # through the TRV's own loop via the setpoint.
+            self._valve_last_cmd_pct = want
+            self.hass.async_create_task(self._trv_setpoint_drive(want))
+            self._debug(
+                "valve-drive",
+                f"{self._zone_name()}: valve → {want:.0f}% via the TRV's "
+                f"own loop (demand {self.demand_level():.2f})",
+            )
+            return
+        # plain position actuator: motor-health machinery + direct write.
+        # FINE closing steps (within the kick window) get the open-kick:
+        # briefly command more open, then the target — the motor
+        # re-engages and the position lands true. Coarse moves close
+        # directly, and the cumulative drift pulls the full-travel
+        # recalibration sweep in early.
         drift = getattr(self, "_valve_motor_drift_pct", 0.0)
         if last_cmd is not None and want < last_cmd:
             drift += min(VALVE_KICK_MAX_DELTA_PCT * 4.0, last_cmd - want)
@@ -2803,7 +2869,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                         "threshold — full-travel sweep scheduled")
             self._valve_motor_drift_pct = drift
         if (
-            cl_now is not None and last_cmd is not None
+            last_cmd is not None
             and 0.5 < (last_cmd - want) <= VALVE_KICK_MAX_DELTA_PCT
         ):
             self._valve_last_cmd_pct = want
@@ -2816,18 +2882,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 "the motor",
             )
             return
-        # TRVZB pair: opening = p, closing = 100−p (the complement makes
-        # the valve a pure position actuator — the internal loop drops out)
         val = self._valve_write_pct(want)
-        cl = self._trv_closing_entity()
-        if cl:
-            closing_val = (100.0 - val) if not self._valve_entity_inverted() else val
-            self.hass.async_create_task(hass.services.async_call(
-                "number", "set_value",
-                {"entity_id": cl,
-                 "value": max(0.0, min(100.0, closing_val))},
-                blocking=False,
-            ))
         self._valve_last_cmd_pct = want
         self.hass.async_create_task(hass.services.async_call(
             "number", "set_value",

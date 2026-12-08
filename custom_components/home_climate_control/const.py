@@ -204,6 +204,16 @@ VALVE_KICK_MAX_DELTA_PCT = 15.0   # closing steps ≤ this get the open-kick
 VALVE_KICK_OPEN_PCT = 10.0        # the kick: how far past the last pos
 VALVE_KICK_DWELL_S = 4.0          # how long the kick holds before closing
 VALVE_DRIFT_RECAL_PCT = 400.0     # cumulative fine closing → recalibrate
+
+# TRVZB setpoint drive (valve-direct). The two degree entities are the
+# valve's travel ENDPOINTS (official Sonoff doc: closing 100 = "fully
+# closed when it is closed"), never a live position — so the drive maps
+# the commanded position onto a setpoint OFFSET from the TRV's local
+# temperature and lets the TRV's own loop position the valve. The
+# endpoints stay at the factory 100/100 (the travel guard maintains
+# them); HCC never writes the degrees per-cycle.
+TRV_DRIVE_MIN_OFFSET = -2.0       # val 0 → below its sensor → the loop SHUTS
+TRV_DRIVE_MAX_OFFSET = 4.0        # val 100 → above its sensor → opens wide
 VALVE_PIN_INTERVAL_S = 1800.0   # how often to re-assert the TRV pin (mode/SP)
 VALVE_OPEN_DEMAND = 0.03        # demand fraction that justifies opening
 VALVE_CLOSE_DEMAND = 0.01       # demand fraction below which the valve shuts

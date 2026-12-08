@@ -211,29 +211,102 @@ async def test_closing_entity_reads_and_writes_inverted():
     assert called.args[2]["value"] == 20.0
 
 
-async def test_fine_closing_step_gets_the_open_kick():
-    """TRVZB motor health: a fine closing step (5–15%) must NOT write
-    the target directly — it schedules the open-kick (briefly more open,
-    then the target) so the motor's step count re-engages."""
+async def test_trvzb_fine_closing_step_drives_via_the_setpoint():
+    """TRVZB (official doc: the degrees are travel ENDPOINTS, never a
+    position): every move — fine or coarse — drives the TRV's own loop
+    through the setpoint. No degree writes, no kick machinery."""
     z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
     z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
     z._valve_last_cmd_pct = 60.0
     z._hvac_mode = HVACMode.HEAT
     z.valve_want_pct = lambda: 55.0   # 5% closing = a fine step
     z._valve_last_write = -9999.0
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 24.6, "temperature": 24.0,
+        "min_temp": 4.0, "max_temp": 35.0}}
     hass.services.async_call = AsyncMock()
+    tasks = []
+    z.hass.async_create_task = lambda coro: tasks.append(coro)
     z.valve_apply(0.0, hass)
-    # the kick task owns the write — the position write must NOT go out
-    # directly; the pair path would bypass the motor re-seat
-    called = hass.services.async_call.call_args_list
-    assert all(c.args[2].get("value") != 55.0 or
-               c.args[1]["entity_id"] != "number.office_trv_valve_opening_degree"
-               for c in called) or not called
+    for c in tasks:
+        await c
+    calls = hass.services.async_call.call_args_list
+    number_calls = [c for c in calls if c.args[0] == "number"]
+    assert number_calls == [], "TRVZB valve drive must never write the degrees"
+    climate_calls = [c for c in calls if c.args[0] == "climate"]
+    assert climate_calls, "the TRV setpoint must be driven"
+    sp = climate_calls[0].args[2]["temperature"]
+    # offset = −2 + 55% × 6 = +1.3 → 24.6 + 1.3 = 25.9 → step-rounded 26.0
+    assert abs(sp - 26.0) < 0.26
+    assert z._valve_last_cmd_pct == 55.0   # the commanded position tracked
+
+
+async def test_trvzb_drive_shuts_the_valve_at_zero():
+    """val 0 → the setpoint pulled BELOW the TRV's own sensor → its loop
+    shuts the valve. The degrees are never touched."""
+    z, hass, _ = _zone(demand=0.0, cur_pct=57.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._valve_last_cmd_pct = 57.0
+    z._hvac_mode = HVACMode.HEAT
+    z.valve_want_pct = lambda: 0.0
+    z._valve_last_write = -9999.0
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 24.6, "temperature": 26.5,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    hass.services.async_call = AsyncMock()
+    tasks = []
+    z.hass.async_create_task = lambda coro: tasks.append(coro)
+    z.valve_apply(0.0, hass)
+    for c in tasks:
+        await c
+    calls = hass.services.async_call.call_args_list
+    number_calls = [c for c in calls if c.args[0] == "number"]
+    assert number_calls == [], "no degree writes"
+    climate_calls = [c for c in calls if c.args[0] == "climate"]
+    assert climate_calls, "the shut command must go through the setpoint"
+    sp = climate_calls[0].args[2]["temperature"]
+    # offset −2 → 24.6 − 2 = 22.6 → step-rounded 22.5 → below its 24.6 sensor
+    assert abs(sp - 22.5) < 0.26
+    assert z._valve_last_cmd_pct == 0.0
+
+
+async def test_trvzb_drive_never_writes_the_degrees():
+    """The pair write (opening=p, closing=100−p) pinned the live valves
+    inside contradictory endpoints — commanding 'closed' left the valve
+    open (closing=0 = 'fully opened when it is closed'). The drive must
+    not touch either degree entity on ANY path."""
+    z, hass, _ = _zone(demand=0.6, cur_pct=0.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._hvac_mode = HVACMode.HEAT
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 24.2, "temperature": 21.0,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    hass.services.async_call = AsyncMock()
+    for pct in (0.0, 15.0, 50.0, 74.0, 100.0):
+        await z._valve_set_pct(pct)
+    calls = hass.services.async_call.call_args_list
+    assert all(c.args[0] == "climate" for c in calls), \
+        "TRVZB valve-direct writes only the TRV setpoint, never the degrees"
+
+
+async def test_trvzb_drive_skips_when_the_setpoint_is_already_there():
+    z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._hvac_mode = HVACMode.HEAT
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 24.6, "temperature": 26.0,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    hass.services.async_call = AsyncMock()
+    await z._valve_set_pct(55.0)   # → sp 26.0, already there
+    hass.services.async_call.assert_not_called()
+    assert z._valve_last_cmd_pct == 55.0   # the position is still tracked
 
 
 async def test_coarse_closing_writes_directly():
+    """A plain position actuator (NO closing degree): coarse moves write
+    the position entity directly."""
     z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
-    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._trv_closing_entity = lambda: None
     z._valve_last_cmd_pct = 60.0
     z._hvac_mode = HVACMode.HEAT
     z.valve_want_pct = lambda: 30.0   # 30% closing = a coarse move
@@ -246,8 +319,12 @@ async def test_coarse_closing_writes_directly():
 
 
 async def test_drift_pulls_the_recalibration_sweep_in():
+    """A plain position actuator (no closing degree): cumulative fine
+    closing steps wear the motor — the drift counter pulls the
+    recalibration sweep in early. (TRVZB rooms are driven through the
+    TRV's own loop and have no drift accounting.)"""
     z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
-    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._trv_closing_entity = lambda: None
     z._valve_last_cmd_pct = 60.0
     z._hvac_mode = HVACMode.HEAT
     z.valve_want_pct = lambda: 50.0
