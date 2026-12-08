@@ -680,6 +680,31 @@ async def test_trvzb_remote_feed_is_throttled_and_change_gated():
     assert number_calls[0].args[2]["value"] == 20.7
 
 
+async def test_trvzb_remote_feed_heartbeat_keeps_the_link_alive():
+    """The 6h watch review: a slowly-changing room (the Master: <0.1 °C
+    per hour) starved the feed — the TRVZB declared the external sensor
+    offline and fell back to its local sensor. A hard heartbeat (≤ 10
+    min) must keep the remote link alive even with an unchanged room."""
+    states = {
+        "select.office_trv_temperature_sensor_select":
+            MagicMock(state="remote_temperature"),
+        "number.office_trv_external_temperature_input":
+            MagicMock(state="20.5"),
+    }
+    z, hass = _ext_zone(states)
+    z.effective_setpoint = lambda: 22.0
+    z._trv_drive_ext_mode = "remote"
+    z._trv_ext_fed_val = 20.5
+    import time as _t
+    z._trv_ext_fed_ts = _t.time() - 610     # quiet for > 10 min
+    hass.services.async_call = AsyncMock()
+    await z._valve_set_pct(50.0)            # the room hasn't changed
+    number_calls = [c for c in hass.services.async_call.call_args_list
+                    if c.args[0] == "number"]
+    assert len(number_calls) == 1, "the heartbeat must feed on schedule"
+    assert number_calls[0].args[2]["value"] == 20.5
+
+
 async def test_calibration_push_skipped_while_remote_drive_active():
     """No duplication: with the remote feed owning the loop's feedback,
     the calibration offset write would only fight it."""

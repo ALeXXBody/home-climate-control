@@ -1907,9 +1907,17 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 fed = getattr(self, "_trv_ext_fed_val", None)
                 fed_ts = getattr(self, "_trv_ext_fed_ts", 0.0)
                 import time as _tt
+                # two reasons to feed: the room moved ≥ 0.1 °C (≥ 60 s
+                # apart), OR a hard heartbeat every 10 min — the TRVZB
+                # declares the external sensor OFFLINE when the feed
+                # goes quiet, even if the room barely changed (the
+                # Master Bedroom fell back at the 6 h watch review)
                 if (room_temp is not None and isinstance(room_temp, (int, float))
-                        and (fed is None or abs(float(fed) - float(room_temp)) >= 0.1)
-                        and (_tt.time() - fed_ts) >= 60.0):
+                        and (
+                            ((fed is None or abs(float(fed) - float(room_temp)) >= 0.1)
+                             and (_tt.time() - fed_ts) >= 60.0)
+                            or (_tt.time() - fed_ts) >= 600.0
+                        )):
                     self.hass.async_create_task(
                         self.hass.services.async_call(
                             "number", "set_value",
