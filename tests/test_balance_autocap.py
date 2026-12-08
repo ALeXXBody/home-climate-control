@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 from custom_components.home_climate_control.balancing import BalanceMonitor
 from custom_components.home_climate_control.central import CentralController
@@ -401,3 +401,35 @@ def test_dispatch_valve_direct_room_skips_autocap():
     asyncio.run(c._zone_dispatch_tick(z, NOW, healthy=True))
     z.valve_apply.assert_called()
     assert c.hass.services.async_call.await_count == 0
+
+
+def test_dispatch_drives_trvzb_room_without_board_supervision():
+    """The owner runs the house with the HCS board OFFLINE (their call).
+    The TRVZB setpoint drive writes a setpoint to an autonomous TRV — its
+    own loop is the safety layer, so it must fire even when healthy is
+    False. A plain position actuator stays board-gated: HCC holding a
+    motor position without supervision is the risk the gate exists for."""
+    c = _controller(True, current_val=40)
+
+    trvzb = _zone(entity="number.office_trv_valve_opening_degree")
+    trvzb.heater_control = "valve"
+    trvzb.valve_direct_active = lambda: True
+    trvzb._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    trvzb.valve_pin_tick = AsyncMock()
+    trvzb.valve_apply = Mock()
+    asyncio.run(c._zone_dispatch_tick(trvzb, NOW, healthy=False))
+    trvzb.valve_apply.assert_called_once()
+
+    plain = _zone(entity="number.kitchen_valve")
+    plain.heater_control = "valve"
+    plain.valve_direct_active = lambda: True
+    plain._trv_closing_entity = lambda: None   # a plain position actuator
+    plain.valve_pin_tick = AsyncMock()
+    plain.valve_apply = Mock()
+    asyncio.run(c._zone_dispatch_tick(plain, NOW, healthy=False))
+    plain.valve_apply.assert_not_called()
+
+    # with the board healthy both drive
+    plain.valve_apply.reset_mock()
+    asyncio.run(c._zone_dispatch_tick(plain, NOW, healthy=True))
+    plain.valve_apply.assert_called_once()

@@ -1525,9 +1525,25 @@ class HomeClimatePanel extends HTMLElement {
         .fday .dt { font-size: .68rem; color: #e8ecf1; font-variant-numeric: tabular-nums; }
         .fday .dt i { font-style: normal; font-size: .62rem; color: #8b98a5; }
         .fday svg { width: 20px; height: 20px; display: block; }
+        /* phone: the tall strip stacks — pill, boiler photo (capped),
+         * stats + forecast full width. The old override let the pill
+         * stretch into a full-height capsule and squeezed the stats
+         * column to 41 px (the owner's phone render). */
         @media (max-width: 640px) {
-          .hcc-boiler-strip.tall { flex-wrap: wrap; }
-          .hcc-boiler-strip .bl-gas-pill { position: static; display: inline-block; order: -1; margin-bottom: 6px; }
+          .hcc-boiler-strip.tall {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 10px;
+          }
+          .hcc-boiler-strip .bl-gas-pill {
+            position: static; order: -1;
+            align-self: flex-start;
+          }
+          .hcc-boiler-strip .bl-img.tall {
+            width: 180px; height: auto; aspect-ratio: 2 / 3;
+            align-self: center;
+          }
+          .hcc-boiler-strip .bl-col { width: 100%; }
         }
         .fp-details { margin: 6px 0 4px; }
         .fp-details summary {

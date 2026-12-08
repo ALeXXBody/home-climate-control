@@ -109,6 +109,14 @@ async def test_trv_battery_warning_fires(monkeypatch):
     active = await w.check(ctrl)
     # the helper received the TRVs, not a bare positional entity id
     assert called["trvs"] == ["climate.kitchen_trv"]
+    # a FIRST low reading does not warn yet: a TRVZB's reported % dips
+    # while its valve motor runs and recovers minutes later — the low
+    # must persist (the flap incident: the alert rode 19 ↔ 100)
+    assert not [x for x in active if x["key"] == "battery:climate.kitchen_trv"]
+    # the low has held for 31 minutes → it is a dying battery, warn
+    w._bat_low_since["battery:climate.kitchen_trv"] = time.time() - 31 * 60
+    w._last_run = 0
+    active = await w.check(ctrl)
     bat = [x for x in active if x["key"] == "battery:climate.kitchen_trv"]
     assert len(bat) == 1
     assert "17%" in bat[0]["message"]
@@ -127,10 +135,13 @@ async def test_battery_warning_cooldown(monkeypatch):
         lambda hass, *, trvs=(), temp_sensor=None: zone._batteries,
     )
     w = wmod.HccWarnings(None)
+    # sustained low → fires
+    w._bat_low_since["battery:climate.kitchen_trv"] = time.time() - 31 * 60
     active = await w.check(ctrl)
     assert len([x for x in active if x["key"].startswith("battery")]) == 1
 
-    # condition clears, then flaps back within the cooldown → no re-fire
+    # condition clears, then flaps back within the cooldown: the flap
+    # restarts the SUSTAIN clock (no immediate re-fire)…
     zone._batteries = [_batt("climate.kitchen_trv", 80)]
     w._last_run = 0
     await w.check(ctrl)
@@ -138,10 +149,79 @@ async def test_battery_warning_cooldown(monkeypatch):
     w._last_run = 0
     active = await w.check(ctrl)
     assert not [x for x in active if x["key"].startswith("battery")]
-    assert w.active == []
 
-    # after the cooldown passes, it fires again
+    # …and when the low SUSTAINS again inside the 6 h cooldown, the
+    # cooldown holds the notification back (no spam)
+    w._bat_low_since["battery:climate.kitchen_trv"] = time.time() - 31 * 60
+    w._last_run = 0
+    active = await w.check(ctrl)
+    assert not [x for x in active if x["key"].startswith("battery")]
+
+    # after the cooldown passes, the sustained low fires again
     w._fired_at["battery:climate.kitchen_trv"] = time.time() - 7 * 3600
     w._last_run = 0
     active = await w.check(ctrl)
     assert len([x for x in active if x["key"].startswith("battery")]) == 1
+
+
+@pytest.mark.asyncio
+async def test_battery_flap_never_warns(monkeypatch):
+    """The owner's live report: the battery read 19 %, then 100 % five
+    minutes later, then low again — the valve motor sags the cells while
+    it runs and they recover at rest. A dip that never PERSISTS must
+    never warn, no matter how many times it flaps."""
+    from custom_components.home_climate_control import warnings as wmod
+
+    zone = _BattZone("Kitchen", batteries=[_batt("climate.kitchen_trv", 19)])
+    ctrl = FakeController([zone])
+    monkeypatch.setattr(
+        wmod, "zone_batteries",
+        lambda hass, *, trvs=(), temp_sensor=None: zone._batteries,
+    )
+    w = wmod.HccWarnings(None)
+    for _ in range(6):
+        zone._batteries = [_batt("climate.kitchen_trv", 19)]   # sag
+        w._last_run = 0
+        await w.check(ctrl)
+        zone._batteries = [_batt("climate.kitchen_trv", 100)]  # recover
+        w._last_run = 0
+        await w.check(ctrl)
+    assert not [x for x in w.active if x["key"].startswith("battery")]
+
+
+@pytest.mark.asyncio
+async def test_battery_warning_holds_until_real_recovery(monkeypatch):
+    """Hysteresis at the boundary: once fired, a recovery to 21–29 %
+    (just above the 20 % fire line) must NOT clear the warning — only a
+    real recovery (≥ fire + 10) does. This is what kills the on/off
+    flapping the owner watched."""
+    from custom_components.home_climate_control import warnings as wmod
+
+    zone = _BattZone("Kitchen", batteries=[_batt("climate.kitchen_trv", 15)])
+    ctrl = FakeController([zone])
+    monkeypatch.setattr(
+        wmod, "zone_batteries",
+        lambda hass, *, trvs=(), temp_sensor=None: zone._batteries,
+    )
+    w = wmod.HccWarnings(None)
+    w._bat_low_since["battery:climate.kitchen_trv"] = time.time() - 31 * 60
+    active = await w.check(ctrl)
+    assert len([x for x in active if x["key"].startswith("battery")]) == 1
+
+    # 25 %: above the fire line, far below the clear line → HOLD
+    zone._batteries = [_batt("climate.kitchen_trv", 25)]
+    w._last_run = 0
+    active = await w.check(ctrl)
+    assert len([x for x in active if x["key"].startswith("battery")]) == 1
+
+    # 29 %: still inside the hysteresis band → HOLD
+    zone._batteries = [_batt("climate.kitchen_trv", 29)]
+    w._last_run = 0
+    active = await w.check(ctrl)
+    assert len([x for x in active if x["key"].startswith("battery")]) == 1
+
+    # 100 %: a real recovery → cleared
+    zone._batteries = [_batt("climate.kitchen_trv", 100)]
+    w._last_run = 0
+    active = await w.check(ctrl)
+    assert not [x for x in active if x["key"].startswith("battery")]

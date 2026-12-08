@@ -23,6 +23,8 @@ _LOGGER = logging.getLogger(__name__)
 WINDOW_OPEN_MIN = 30       # window open this long → warn
 SENSOR_DOWN_MIN = 10       # temp sensor unavailable this long → warn
 BATTERY_PCT = 20           # battery below this → warn
+BATTERY_LOW_SUSTAIN_S = 1800   # low must PERSIST this long → warn
+BATTERY_CLEAR_HYS = 10     # cleared only at BATTERY_PCT + this
 COOLDOWN_S = 6 * 3600      # same warning at most once per cooldown
 CHECK_EVERY_S = 60         # internal throttle
 
@@ -37,6 +39,12 @@ class HccWarnings:
         self._last_run = 0.0
         self._since: dict[str, float] = {}
         self._fired_at: dict[str, float] = {}
+        # battery flap control: a TRVZB's reported % dips while its valve
+        # motor runs (the cells sag under load) and recovers at rest —
+        # 19 % → 100 % → 19 % within minutes. The warning needs a low
+        # reading that PERSISTS, and clears only on a real recovery.
+        self._bat_low_since: dict[str, float] = {}
+        self._bat_warned: set[str] = set()
 
     # ------------------------------------------------------------- delivery
     async def _deliver(self, key: str, title: str, message: str) -> None:
@@ -130,7 +138,17 @@ class HccWarnings:
                 ) or []:
                     lvl = b.get("level")
                     bkey = f"battery:{b.get('entity') or name}"
-                    if isinstance(lvl, (int, float)) and lvl < BATTERY_PCT:
+                    low = isinstance(lvl, (int, float)) and lvl < BATTERY_PCT
+                    recovered = (isinstance(lvl, (int, float))
+                                 and lvl >= BATTERY_PCT + BATTERY_CLEAR_HYS)
+                    if low:
+                        # a motor-driven voltage sag dips the reported %
+                        # for minutes and recovers — only a low reading
+                        # that PERSISTS warns (the flap incident: the
+                        # alert rode 19 % ↔ 100 % motor cycles)
+                        since = self._bat_low_since.setdefault(bkey, now)
+                        if (now - since) < BATTERY_LOW_SUSTAIN_S:
+                            continue
                         true_keys.add(bkey)
                         if bkey in {w["key"] for w in self.active} or any(
                             k == bkey for k, _, _ in fired
@@ -143,8 +161,17 @@ class HccWarnings:
                                 f"{b.get('name') or name}: battery at {lvl}% — "
                                 "replace it before the valve stops reporting.",
                             ))
+                            self._bat_warned.add(bkey)
+                    elif recovered:
+                        # a real recovery: reset the flap state entirely
+                        self._bat_low_since.pop(bkey, None)
+                        self._bat_warned.discard(bkey)
+                    elif bkey in self._bat_warned:
+                        # between fire (20 %) and clear (30 %): HOLD the
+                        # warning — a boundary recovery is not a recovery
+                        true_keys.add(bkey)
                     else:
-                        self._since.pop(bkey, None)
+                        self._bat_low_since.pop(bkey, None)
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("battery check failed", exc_info=True)
 

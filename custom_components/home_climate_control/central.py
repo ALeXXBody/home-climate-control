@@ -1357,10 +1357,18 @@ class CentralController:
             # tick — the auto-cap must not fight the closed loop.
             try:
                 await z.valve_pin_tick(now)
+                # TRVZB setpoint drive: safe WITHOUT board supervision —
+                # it writes a setpoint to an autonomous TRV (its own loop
+                # and frost protection own the valve; HCC holds no motor,
+                # no position). A board outage only blinds HCC to the
+                # boiler — it never makes a TRV setpoint unsafe. Plain
+                # position actuators and the board-gated machinery
+                # (failover, keeper, exercise) still wait for healthy.
+                if getattr(z, "_trv_closing_entity", lambda: None)() or healthy:
+                    z.valve_apply(now, self.hass)
                 if healthy:
                     await z.valve_failover_tick(now, self.hass)
                     await z.trv_keeper_tick(now, self.hass)
-                    z.valve_apply(now, self.hass)
                     await z.maybe_exercise(now)
                 else:
                     # Supervision lost (backend diagnostics down,
