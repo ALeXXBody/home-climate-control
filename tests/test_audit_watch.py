@@ -43,6 +43,15 @@ def test_audit_watch_logs_the_evidence_line():
         assert field in msg, f"the evidence line misses '{field}': {msg}"
 
 
+def test_audit_watch_fires_on_the_first_tick_after_a_restart():
+    """The b22 bug: the throttle compared a fresh boot's monotonic clock
+    against 0 — the watch silently waited 15 minutes after every HA
+    restart. The throttle must run on wall clock: the first tick fires."""
+    c, _ = _controller_with_zone()
+    c._audit_watch_tick(5.0)      # 5 s of monotonic — a fresh restart
+    assert len(c.ha_log) == 1, "the first tick must log immediately"
+
+
 def test_audit_watch_is_throttled_to_15_minutes():
     c, _ = _controller_with_zone()
     c._audit_watch_tick(1000.0)

@@ -1536,11 +1536,18 @@ class CentralController:
         into the HeatAngel log — until the "Conservatory not reaching
         22 / Master Bedroom not dropping to 20" question is closed with
         12 h of data. Every field is what the chain actually holds at
-        that moment; failures log, never break the tick."""
-        last = getattr(self, "_audit_watch_last", 0.0)
-        if now - last < self.AUDIT_WATCH_PERIOD_S:
+        that moment; failures log, never break the tick.
+
+        The throttle runs on WALL CLOCK: the tick's `now` is monotonic
+        (it resets on every HA restart — the b22 first-tick delay) and
+        the drive's write timestamp is wall clock — mixing them
+        produced a throttled watch and garbage minutes."""
+        import time as _t
+        wnow = _t.time()
+        last = getattr(self, "_audit_watch_last", None)
+        if last is not None and wnow - last < self.AUDIT_WATCH_PERIOD_S:
             return
-        self._audit_watch_last = now
+        self._audit_watch_last = wnow
         be = getattr(self, "backend", None)
         flow = getattr(be, "flow_temp", None)
         mod = getattr(be, "modulation_level", None)
@@ -1555,7 +1562,7 @@ class CentralController:
                 op = self.hass.states.get(z._trv_opening_entity() or "")
                 cl = self.hass.states.get(z._trv_closing_entity() or "")
                 lw = getattr(z, "_trv_drive_last_write_ts", None)
-                lw_txt = f"{(now - lw) / 60:.0f} min ago" if lw else "never"
+                lw_txt = f"{(wnow - lw) / 60:.0f} min ago" if lw else "never"
                 msg = (
                     f"[audit] room {z._current_temp} → dial {z.effective_setpoint()} "
                     f"| want {z._valve_pct}% | drive sp {getattr(z, '_trv_drive_sp', None)} "
