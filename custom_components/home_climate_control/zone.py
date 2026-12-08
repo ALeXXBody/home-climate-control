@@ -1759,7 +1759,6 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         HCC owns the position exactly."""
         if getattr(self, "_closing_checked", False):
             return self._closing_entity
-        self._closing_checked = True
         self._closing_entity = None
         try:
             if not self._trv_entity or self.hass is None:
@@ -1778,6 +1777,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     break
         except Exception:  # noqa: BLE001
             _LOGGER.debug("closing entity discovery failed", exc_info=True)
+        if self._closing_entity:
+            # latch POSITIVE results only: a None during early boot (the
+            # entity registry fills in after the entities) must retry, or
+            # the zone silently degrades to the legacy actuator path for
+            # its whole lifetime (the b16 boot-race incident)
+            self._closing_checked = True
         return self._closing_entity
 
     async def _valve_kick_close(self, target: float, last: float) -> None:
@@ -1881,7 +1886,6 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         the 53 % that starved the Master Bedroom."""
         if getattr(self, "_opening_checked", False):
             return self._opening_entity
-        self._opening_checked = True
         self._opening_entity = None
         try:
             if not self._trv_entity or self.hass is None:
@@ -1900,6 +1904,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     break
         except Exception:  # noqa: BLE001
             _LOGGER.debug("opening entity discovery failed", exc_info=True)
+        if self._opening_entity:
+            # latch positives only — see _trv_closing_entity (boot race)
+            self._opening_checked = True
         return self._opening_entity
 
     def _trv_opening_limit(self) -> float | None:
@@ -2800,7 +2807,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             # the drive tracks its own commanded percentage instead.
             cur = getattr(self, "_valve_last_cmd_pct", None)
             if cur is None:
-                cur = -1.0   # never driven → force the first drive
+                # never driven since boot: the baseline drive must pass
+                # the hysteresis for ANY want — a satisfied room (want 0)
+                # would otherwise sit 1 % from a -1 sentinel and never
+                # fire, leaving the TRV on its stale pre-update setpoint
+                # (the b16 first-tick incident)
+                cur = -100.0
         else:
             cur = self.valve_current_pct(hass)
             if cur is None:
@@ -3209,7 +3221,6 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         once on the TRV's own device (Sonoff TRVZB exposes one)."""
         if getattr(self, "_calib_entity_checked", False):
             return self._calib_entity
-        self._calib_entity_checked = True
         self._calib_entity = None
         try:
             if not self._trv_entity or self.hass is None:
@@ -3233,6 +3244,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     break
         except Exception:  # noqa: BLE001
             _LOGGER.debug("calibration entity discovery failed", exc_info=True)
+        if self._calib_entity:
+            # latch positives only — see _trv_closing_entity (boot race)
+            self._calib_entity_checked = True
         return self._calib_entity
 
     async def _push_trv_calibration(self, reason: str = "") -> None:

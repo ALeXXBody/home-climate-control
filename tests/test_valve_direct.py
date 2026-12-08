@@ -302,6 +302,75 @@ async def test_trvzb_drive_skips_when_the_setpoint_is_already_there():
     assert z._valve_last_cmd_pct == 55.0   # the position is still tracked
 
 
+def test_device_entity_lookup_retries_until_the_registry_is_ready():
+    """The b16 boot race: the lookup latched a None taken BEFORE the
+    entity registry was populated — the zone stayed blind to its own
+    TRV for the app's whole lifetime (no closing writes, no travel
+    guard, no setpoint drive, HeatAngel empty). A None must retry; only
+    a positive find may latch."""
+    z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
+    z._trv_entity = "climate.office_trv"
+    z._closing_checked = False
+
+    import homeassistant.helpers.entity_registry as er
+
+    class _Entry:
+        device_id = "dev1"
+    class _Other:
+        def __init__(self, eid):
+            self.entity_id = eid
+            self.device_id = "dev1"
+            self.platform = "mqtt"
+    reg = type("R", (), {"entities": {}})()
+    reg.async_get = lambda eid: _Entry()   # the climate entity's own entry
+
+    real_get = er.async_get
+    er.async_get = lambda _hass: reg
+    try:
+        reg.entities = {}   # early boot: registry not populated yet
+        assert z._trv_closing_entity() is None
+        assert z._closing_checked is False, "a None must NOT latch"
+        reg.entities = {"x": _Other("number.office_trv_valve_closing_degree")}
+        assert z._trv_closing_entity() == "number.office_trv_valve_closing_degree"
+        assert z._closing_checked is True, "a positive find latches"
+        reg.entities = {}   # later churn must not un-latch
+        assert z._trv_closing_entity() == "number.office_trv_valve_closing_degree"
+    finally:
+        er.async_get = real_get
+
+
+async def test_drive_fires_for_a_satisfied_room_on_the_first_tick():
+    """The b16 first-tick incident: a never-driven satisfied room sat
+    1 % from the sentinel and the hysteresis blocked the baseline drive
+    forever — the TRV kept its stale pre-update setpoint. The first
+    drive must establish the baseline for ANY want."""
+    z, hass, _ = _zone(demand=0.0, cur_pct=0.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    assert getattr(z, "_valve_last_cmd_pct", None) is None   # never driven
+    z._hvac_mode = HVACMode.HEAT
+    z.valve_want_pct = lambda: 0.0
+    z._valve_last_write = 0.0
+    z._window_open = False
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 26.3, "temperature": 20.0,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    hass.services.async_call = AsyncMock()
+    tasks = []
+    z.hass.async_create_task = lambda coro: tasks.append(coro)
+    z.valve_apply(60.0, hass)
+    for c in tasks:
+        await c
+    climate_calls = [c for c in hass.services.async_call.call_args_list
+                     if c.args[0] == "climate"]
+    assert climate_calls, "the baseline drive must fire on the first tick"
+    sp = climate_calls[0].args[2]["temperature"]
+    # 26.3 − 2 = 24.3 → step-rounded 24.5 — below the TRV's warm sensor,
+    # so its own loop keeps the valve shut
+    assert abs(sp - 24.5) < 0.26
+    assert z._valve_last_cmd_pct == 0.0
+    assert z._valve_pct == 0.0
+
+
 async def test_coarse_closing_writes_directly():
     """A plain position actuator (NO closing degree): coarse moves write
     the position entity directly."""
