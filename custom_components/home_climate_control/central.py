@@ -1113,6 +1113,15 @@ class CentralController:
             else:
                 await self._zone_dispatch_tick(z, now, healthy)
 
+        # The owner-requested audit watch (2026-12-08): a compact evidence
+        # line per watched room every 15 min into the HeatAngel log,
+        # until the "Conservatory not reaching 22 / Master Bedroom not
+        # dropping to 20" question is closed with 12 h of data.
+        try:
+            self._audit_watch_tick(now)
+        except Exception:
+            _LOGGER.warning("audit watch failed", exc_info=True)
+
         # Auto-flow-cap feed: sample the hot-return signal each tick
         # (True only when the condensing pull was actually active), and
         # trim max_flow when a whole window agrees — behind the gate.
@@ -1517,6 +1526,51 @@ class CentralController:
         except (AttributeError, TypeError):
             pass
         return True
+
+    # ── The owner-requested audit watch (2026-12-08) ────────────────────
+    AUDIT_WATCH_ROOMS = ("Conservatory", "Master Bedroom")
+    AUDIT_WATCH_PERIOD_S = 900.0
+
+    def _audit_watch_tick(self, now: float) -> None:
+        """A compact evidence line per watched room, every 15 minutes,
+        into the HeatAngel log — until the "Conservatory not reaching
+        22 / Master Bedroom not dropping to 20" question is closed with
+        12 h of data. Every field is what the chain actually holds at
+        that moment; failures log, never break the tick."""
+        last = getattr(self, "_audit_watch_last", 0.0)
+        if now - last < self.AUDIT_WATCH_PERIOD_S:
+            return
+        self._audit_watch_last = now
+        be = getattr(self, "backend", None)
+        flow = getattr(be, "flow_temp", None)
+        mod = getattr(be, "modulation_level", None)
+        sp_cmd = getattr(self, "flow_setpoint", None)
+        for z in self.zones:
+            try:
+                name = z._zone_name()
+                if name not in self.AUDIT_WATCH_ROOMS:
+                    continue
+                trv = z._trv_state()
+                attrs = (trv.attributes if trv is not None else {}) or {}
+                op = self.hass.states.get(z._trv_opening_entity() or "")
+                cl = self.hass.states.get(z._trv_closing_entity() or "")
+                lw = getattr(z, "_trv_drive_last_write_ts", None)
+                lw_txt = f"{(now - lw) / 60:.0f} min ago" if lw else "never"
+                msg = (
+                    f"[audit] room {z._current_temp} → dial {z.effective_setpoint()} "
+                    f"| want {z._valve_pct}% | drive sp {getattr(z, '_trv_drive_sp', None)} "
+                    f"(TRV holds {attrs.get('temperature')}) "
+                    f"| TRV local {attrs.get('current_temperature')} {attrs.get('hvac_action')} "
+                    f"| endpoints {getattr(op, 'state', '?')}/{getattr(cl, 'state', '?')} "
+                    f"| boiler flow {flow} mod {mod} (app cmd {sp_cmd}) "
+                    f"| last drive write {lw_txt}"
+                )
+                self.ha_log_add(name, msg)
+            except Exception:
+                _LOGGER.warning(
+                    "audit watch line failed for %s",
+                    getattr(z, "name", "?"), exc_info=True,
+                )
 
     # ── Auto-flow-cap (condensing trim) ─────────────────────────────────
 

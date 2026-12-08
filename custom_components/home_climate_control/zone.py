@@ -15,6 +15,7 @@ import datetime
 import asyncio as _aio
 import logging
 import math
+import time
 from typing import Any
 
 from homeassistant.components.climate import (
@@ -1880,6 +1881,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             # BASELINE decision still gets logged once (the owner's
             # HeatAngel console must show the drive is alive)
             self._trv_drive_prev_off = offset
+            self._trv_drive_sp = sp
             if first:
                 _hb = getattr(getattr(self, "coordinator", None),
                               "ha_log_add", None)
@@ -1893,6 +1895,8 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             {"entity_id": self._trv_entity, "temperature": sp},
             blocking=False,
         )
+        self._trv_drive_last_write_ts = time.time()
+        self._trv_drive_sp = sp
         prev_off = getattr(self, "_trv_drive_prev_off", None)
         crossed = prev_off is None or (prev_off <= 0) != (offset <= 0)
         self._trv_drive_prev_off = offset
