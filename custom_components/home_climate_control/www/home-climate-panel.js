@@ -1512,10 +1512,13 @@ class HomeClimatePanel extends HTMLElement {
         .fcurve { padding: 4px 2px 0; }
         .fcurve svg { width: 100%; height: 44px; display: block; }
         .fhours { display: flex; margin-top: 1px; }
-        .fhours span { flex: 1; font-size: .58rem; color: #8b98a5; text-align: left; }
-        .fdays { display: flex; gap: 5px; padding: 5px 8px 3px; }
-        .fday { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
-          border-radius: 9px; padding: 5px 3px;
+        .fhours span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap;
+          font-size: .58rem; color: #8b98a5; text-align: left; }
+        /* 8 day chips never fit a phone-wide card in one row — wrap to a
+         * second row instead of running past the card edge */
+        .fdays { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px 8px 3px; }
+        .fday { flex: 1 1 64px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+          border-radius: 9px; padding: 5px 3px; box-sizing: border-box;
           background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.05); }
         .fday.on { background: rgba(0,210,245,.07); border-color: rgba(0,210,245,.3); }
         .fday .dn { font-size: .66rem; color: #c7d0d9; }
@@ -4262,7 +4265,10 @@ class HomeClimatePanel extends HTMLElement {
     const pts = (fc.hourly || []).filter((h) => Number.isFinite(h.t));
     const svg = this._forecastCurveSvg(fc);
     const n = pts.length;
-    const step = n > 8 ? 2 : 1;
+    // label density: 12+ hour stamps jam together on a phone-wide card
+    // (the "01:0003:0005:00…" render) — keep ≤ 7 labels so each keeps
+    // ~40 px on the narrowest card
+    const step = n > 20 ? 4 : n > 10 ? 3 : n > 8 ? 2 : 1;
     const spans = [];
     for (let i = 0; i < n; i += step) {
       const dt = pts[i]?.dt ? new Date(pts[i].dt) : null;

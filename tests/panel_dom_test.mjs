@@ -1277,6 +1277,24 @@ if (failures.length) {
   el._loading = false;
 }
 
+
+// ── Gate: the forecast hour labels must never jam on a phone-wide card ──
+//
+// The live screenshot: 12 hour stamps rendered back-to-back as
+// "01:0003:0005:0007:0009:0011:00" — one label per 2 h was still far too
+// dense for the narrow column. 24 hourly points must keep ≤ 7 labels.
+{
+  const hourly = [];
+  for (let i = 0; i < 24; i++) {
+    hourly.push({ t: 4 + Math.round(4 * Math.sin(i / 3)), dt: new Date(2026, 0, 1, i).toISOString() });
+  }
+  const html = el._forecastChartHtml({ hourly });
+  const m = html.match(/<div class="fhours">([\s\S]*?)<\/div>/);
+  const count = m ? (m[1].match(/<span>/g) || []).length : -1;
+  check(count >= 2 && count <= 7,
+    `24-hour forecast must keep 2–7 hour labels, got ${count}`);
+}
+
 if (failures.length) {
   console.error("FAILURES:\n - " + failures.join("\n - "));
   process.exit(1);
