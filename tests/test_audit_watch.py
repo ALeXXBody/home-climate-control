@@ -2,6 +2,7 @@
 from unittest.mock import MagicMock
 
 from custom_components.home_climate_control.central import CentralController
+import time
 
 
 def _controller_with_zone(name="Conservatory"):
@@ -55,9 +56,11 @@ def test_audit_watch_fires_on_the_first_tick_after_a_restart():
 def test_audit_watch_is_throttled_to_15_minutes():
     c, _ = _controller_with_zone()
     c._audit_watch_tick(1000.0)
-    c._audit_watch_tick(1000.0 + 600)      # +10 min: still throttled
+    c._audit_watch_last = time.time() - 600      # +10 min: still throttled
+    c._audit_watch_tick(1000.0)
     assert len(c.ha_log) == 1
-    c._audit_watch_tick(1000.0 + 901)      # +15 min: fires again
+    c._audit_watch_last = time.time() - 901      # +15 min: fires again
+    c._audit_watch_tick(1000.0)
     assert len(c.ha_log) == 2
 
 
