@@ -58,6 +58,7 @@ from .const import (
     VALVE_DRIFT_RECAL_PCT,
     TRV_DRIVE_MIN_OFFSET,
     TRV_DRIVE_MAX_OFFSET,
+    TRV_EXT_PULL_MAX,
     ZONE_PRESETS,
     PRESET_BOOST,
     PRESET_AWAY,
@@ -1863,13 +1864,85 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         sp_now = _f(attrs.get("temperature"), None)
         mn = _f(attrs.get("min_temp"), 4.0)
         mx = _f(attrs.get("max_temp"), 35.0)
-        if local is None:
-            local = self.effective_setpoint() or 21.0
         val = max(0.0, min(100.0, float(val)))
-        offset = TRV_DRIVE_MIN_OFFSET + (val / 100.0) * (
-            TRV_DRIVE_MAX_OFFSET - TRV_DRIVE_MIN_OFFSET)
-        sp = max(mn, min(mx, local + offset))
+
+        # ── THE EXTERNAL-SENSOR DRIVE ────────────────────────────────
+        # The TRVZB can control against the ROOM temperature instead of
+        # its radiator-side local sensor: select "remote_temperature"
+        # and feed the room's value into external_temperature_input
+        # every cycle. With the room as the loop's feedback, the
+        # setpoint is the room's own target — the local sensor (warm
+        # from the radiator body) can no longer shut the valve while
+        # the room is still short of dial (the 2h-watch oscillation:
+        # local 25.6 > sp 23.5 → idle → the room stalled at 20.5).
+        room_temp = self._current_temp
+        remote_ok = False
+        sel_ent = self._trv_ext_select_entity()
+        in_ent = self._trv_ext_input_entity()
+        if sel_ent and in_ent:
+            sel = self.hass.states.get(sel_ent)
+            mode = getattr(sel, "state", None)
+            if mode is not None and mode != "remote_temperature":
+                if mode not in ("remote_temperature", "remote_source_offline"):
+                    pass  # an unknown mode — still force the switch below
+                self.hass.async_create_task(
+                    self.hass.services.async_call(
+                        "select", "select_option",
+                        {"entity_id": sel_ent,
+                         "option": "remote_temperature"},
+                        blocking=False,
+                    )
+                )
+                mode = "remote_temperature"
+                _ha0 = getattr(getattr(self, "coordinator", None),
+                               "ha_log_add", None)
+                if _ha0 and not getattr(self, "_trv_ext_mode_logged", False):
+                    _ha0(self._zone_name(),
+                         "TRV switched to external-sensor control — "
+                         "its loop now follows the room temperature "
+                         "HCC feeds it (not the radiator-side sensor)")
+                    self._trv_ext_mode_logged = True
+            if mode == "remote_temperature":
+                remote_ok = True
+                fed = getattr(self, "_trv_ext_fed_val", None)
+                fed_ts = getattr(self, "_trv_ext_fed_ts", 0.0)
+                import time as _tt
+                if (room_temp is not None and isinstance(room_temp, (int, float))
+                        and (fed is None or abs(float(fed) - float(room_temp)) >= 0.1)
+                        and (_tt.time() - fed_ts) >= 60.0):
+                    self.hass.async_create_task(
+                        self.hass.services.async_call(
+                            "number", "set_value",
+                            {"entity_id": in_ent,
+                             "value": round(float(room_temp), 1)},
+                            blocking=False,
+                        )
+                    )
+                    self._trv_ext_fed_val = float(room_temp)
+                    self._trv_ext_fed_ts = _tt.time()
+                self._trv_drive_ext_mode = "remote"
+            else:
+                self._trv_drive_ext_mode = f"unavailable({mode})"
+
+        if remote_ok:
+            # the room is the feedback: the setpoint is the room's own
+            # target (schedule/coast-aware) — shut-pull when the demand
+            # is zero, a light positive pull at full demand.
+            base = self.effective_setpoint() or 21.0
+            offset = TRV_DRIVE_MIN_OFFSET if val <= 0.0 else (
+                (val / 100.0) * TRV_EXT_PULL_MAX)
+            sp = max(mn, min(mx, base + offset))
+        else:
+            # no external control available — the legacy local-sensor
+            # offsets keep the valve moving in the right direction
+            if local is None:
+                local = self.effective_setpoint() or 21.0
+            offset = TRV_DRIVE_MIN_OFFSET + (val / 100.0) * (
+                TRV_DRIVE_MAX_OFFSET - TRV_DRIVE_MIN_OFFSET)
+            sp = max(mn, min(mx, local + offset))
         sp = round(sp * 2.0) / 2.0
+        self._trv_drive_ext_mode = getattr(self, "_trv_drive_ext_mode",
+                                           "unavailable(no entities)")
         # the commanded position lives here now — the panel, the balance
         # monitor and the tick hysteresis all read these (the degree
         # entities are endpoints, not positions)
@@ -3249,6 +3322,60 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         except Exception:  # noqa: BLE001
             _LOGGER.debug("TRV setpoint push failed for %s", self._trv_entity)
 
+    def _trv_ext_select_entity(self) -> str | None:
+        """The TRV's temperature-source select (TRVZB: local_temperature
+        | remote_temperature | remote_source_offline)."""
+        if getattr(self, "_ext_select_checked", False):
+            return self._ext_select_entity
+        self._ext_select_entity = None
+        try:
+            if not self._trv_entity or self.hass is None:
+                return None
+            from homeassistant.helpers import entity_registry as _er
+
+            ent_reg = _er.async_get(self.hass)
+            entry = ent_reg.async_get(self._trv_entity)
+            if entry is None or not entry.device_id:
+                return None
+            for other in ent_reg.entities.values():
+                if (other.device_id == entry.device_id
+                        and other.entity_id.startswith("select.")
+                        and "temperature_sensor" in other.entity_id):
+                    self._ext_select_entity = other.entity_id
+                    break
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("ext select discovery failed", exc_info=True)
+        if self._ext_select_entity:
+            self._ext_select_checked = True   # latch positives only
+        return self._ext_select_entity
+
+    def _trv_ext_input_entity(self) -> str | None:
+        """The TRV's external-temperature input number entity (TRVZB:
+        HCC feeds the room temperature here every cycle)."""
+        if getattr(self, "_ext_input_checked", False):
+            return self._ext_input_entity
+        self._ext_input_entity = None
+        try:
+            if not self._trv_entity or self.hass is None:
+                return None
+            from homeassistant.helpers import entity_registry as _er
+
+            ent_reg = _er.async_get(self.hass)
+            entry = ent_reg.async_get(self._trv_entity)
+            if entry is None or not entry.device_id:
+                return None
+            for other in ent_reg.entities.values():
+                if (other.device_id == entry.device_id
+                        and other.entity_id.startswith("number.")
+                        and "external_temperature_input" in other.entity_id):
+                    self._ext_input_entity = other.entity_id
+                    break
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("ext input discovery failed", exc_info=True)
+        if self._ext_input_entity:
+            self._ext_input_checked = True   # latch positives only
+        return self._ext_input_entity
+
     def _trv_calibration_entity(self) -> str | None:
         """The TRV's local-temperature-calibration number entity, found
         once on the TRV's own device (Sonoff TRVZB exposes one)."""
@@ -3296,6 +3423,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         never a no-op write — the offset must have moved ≥ 0.05 °C since
         the last one."""
         import time as _time
+
+        # The remote-temperature drive feeds the room DIRECTLY into the
+        # TRV (external_temperature_input): no offset exists there to
+        # correct, and a calibration write would only fight the feed.
+        if getattr(self, "_trv_drive_ext_mode", None) == "remote":
+            return
 
         calib = self._trv_calibration_entity()
         if not calib or not self._temp_sensor:

@@ -214,6 +214,12 @@ VALVE_DRIFT_RECAL_PCT = 400.0     # cumulative fine closing → recalibrate
 # them); HCC never writes the degrees per-cycle.
 TRV_DRIVE_MIN_OFFSET = -2.0       # val 0 → below its sensor → the loop SHUTS
 TRV_DRIVE_MAX_OFFSET = 4.0        # val 100 → above its sensor → opens wide
+
+# The remote-temperature drive (TRVZB): with the room temperature fed
+# into the TRV's external input, its own loop controls against the ROOM
+# — the setpoint is the room's target, with a light positive pull at
+# high demand (never the warm local sensor, which cannot invert it).
+TRV_EXT_PULL_MAX = 1.0            # val 100 → dial + 1 °C at most
 VALVE_PIN_INTERVAL_S = 1800.0   # how often to re-assert the TRV pin (mode/SP)
 VALVE_OPEN_DEMAND = 0.03        # demand fraction that justifies opening
 VALVE_CLOSE_DEMAND = 0.01       # demand fraction below which the valve shuts

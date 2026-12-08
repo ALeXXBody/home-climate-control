@@ -1569,6 +1569,8 @@ class CentralController:
                     f"(TRV holds {attrs.get('temperature')}) "
                     f"| TRV local {attrs.get('current_temperature')} {attrs.get('hvac_action')} "
                     f"| endpoints {getattr(op, 'state', '?')}/{getattr(cl, 'state', '?')} "
+                    f"| ext mode {getattr(z, '_trv_drive_ext_mode', '?')} "
+                    f"fed {getattr(z, '_trv_ext_fed_val', '?')} "
                     f"| boiler flow {flow} mod {mod} (app cmd {sp_cmd}) "
                     f"| last drive write {lw_txt}"
                 )

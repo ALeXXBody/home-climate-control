@@ -596,3 +596,103 @@ def test_valve_direct_adoption_guard_is_mode_based_not_registry_based():
     # a valve room whose registry lookup is still warming up must ALSO
     # not adopt: heater_control="valve" is the decisive signal
     assert z._target_temp == 21.0
+
+
+def _ext_zone(states):
+    """A valve zone whose hass serves a states dict (select/input/…)."""
+    z, hass, coord = _zone(demand=0.6, cur_pct=0.0)
+    z._current_temp = 20.5
+    z._temp_sensor = "sensor.office_sensor_temperature"
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._trv_opening_entity = lambda: "number.office_trv_valve_opening_degree"
+    z._trv_ext_select_entity = lambda: "select.office_trv_temperature_sensor_select"
+    z._trv_ext_input_entity = lambda: "number.office_trv_external_temperature_input"
+    z._hvac_mode = "heat"
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 24.6, "temperature": 23.5,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    hass.states.get = lambda eid: states.get(eid)
+    z.hass = hass
+    z._hass = hass
+    return z, hass
+
+
+async def test_trvzb_remote_mode_switches_and_feeds_the_room():
+    """THE design the owner asked for: the TRV's loop follows the ROOM
+    temperature HCC feeds it — never the radiator-side local sensor.
+    The drive selects remote_temperature and writes the room's value
+    into the external input; the setpoint becomes the room's target."""
+    states = {
+        "select.office_trv_temperature_sensor_select":
+            MagicMock(state="local_temperature"),
+        "number.office_trv_external_temperature_input":
+            MagicMock(state="18.0"),
+    }
+    z, hass = _ext_zone(states)
+    z.effective_setpoint = lambda: 22.0
+    tasks = []
+    z.hass.async_create_task = lambda coro: tasks.append(coro)
+    await z._valve_set_pct(80.0)
+    for c in tasks:
+        await c
+    calls = hass.services.async_call.call_args_list
+    sel = [c for c in calls if c.args[0] == "select"]
+    assert sel, "the drive must switch the TRV to remote_temperature"
+    assert sel[0].args[2]["option"] == "remote_temperature"
+    feed = [c for c in calls if c.args[0] == "number"]
+    assert feed, "the room temperature must be fed to the TRV"
+    assert feed[0].args[2]["value"] == 20.5
+    climate = [c for c in calls if c.args[0] == "climate"]
+    assert climate, "the setpoint must be written"
+    sp = climate[0].args[2]["temperature"]
+    # dial-based: 22.0 + (80% × the 1 ° pull) — NOT local+offset (24.6+…)
+    assert abs(sp - 22.8) < 0.26
+    assert z._trv_drive_ext_mode == "remote"
+
+
+async def test_trvzb_remote_feed_is_throttled_and_change_gated():
+    """One feed per minute, only when the room moved ≥ 0.1 — the TRV
+    must not be spammed with an unchanged room temperature."""
+    states = {
+        "select.office_trv_temperature_sensor_select":
+            MagicMock(state="remote_temperature"),
+        "number.office_trv_external_temperature_input":
+            MagicMock(state="20.5"),
+    }
+    z, hass = _ext_zone(states)
+    z.effective_setpoint = lambda: 22.0
+    z._trv_drive_ext_mode = "remote"   # already switched + fed at boot
+    z._trv_ext_fed_val = 20.5
+    import time as _t
+    z._trv_ext_fed_ts = _t.time()      # fed seconds ago
+    hass.services.async_call = AsyncMock()
+    await z._valve_set_pct(50.0)
+    number_calls = [c for c in hass.services.async_call.call_args_list
+                    if c.args[0] == "number"]
+    assert number_calls == [], "no feed when the room value is unchanged"
+    # the room moves → exactly one feed (past the 60 s throttle)
+    z._current_temp = 20.7
+    z._trv_ext_fed_ts = _t.time() - 61
+    await z._valve_set_pct(50.0)
+    number_calls = [c for c in hass.services.async_call.call_args_list
+                    if c.args[0] == "number"]
+    assert len(number_calls) == 1
+    assert number_calls[0].args[2]["value"] == 20.7
+
+
+async def test_calibration_push_skipped_while_remote_drive_active():
+    """No duplication: with the remote feed owning the loop's feedback,
+    the calibration offset write would only fight it."""
+    from custom_components.home_climate_control.zone import ZoneClimateEntity
+    z = object.__new__(ZoneClimateEntity)
+    z._trv_drive_ext_mode = "remote"
+    z.hass = MagicMock()
+    z._trv_calibration_entity = lambda: "number.x_local_temperature_calibration"
+    z._temp_sensor = "sensor.x"
+    z._trv_state = lambda: MagicMock(attributes={"current_temperature": 25.0})
+    z._current_temp = 20.5
+    z.hass.states.get = lambda eid: MagicMock(state="0.0", attributes={
+        "min": -12.7, "max": 12.7})
+    z.hass.services.async_call = AsyncMock()
+    await z._push_trv_calibration("test")
+    z.hass.services.async_call.assert_not_called()
