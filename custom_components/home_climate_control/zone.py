@@ -2070,6 +2070,53 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 and bool(getattr(c, "route_autoapply", False))
                 and bool(getattr(c, "auto_master", True)))
 
+    def _seep_watch(self, now: float) -> None:
+        """The seep detector: a SATISFIED room (demand 0, the TRV shut)
+        whose temperature RISES while the house's heating circuit is
+        active — the shut valve is passing heat (seat seep or body
+        conduction). One bounded response: pull the full-travel
+        recalibration sweep in — its own 7-day cooldown caps the motor
+        work. If the signature returns within 48 h of a sweep, the
+        sweep did not hold: report the valve seat for physical service
+        and stop retrying (never drain batteries on a lost cause)."""
+        if not self.valve_direct_active() or self.wants_heat():
+            self._seep_start = None
+            return
+        coord = self.coordinator
+        if coord is None or getattr(coord, "flow_setpoint", None) is None:
+            self._seep_start = None   # no heat call anywhere: not seep
+            return
+        temp = self._current_temp
+        if temp is None:
+            return
+        st = getattr(self, "_seep_start", None)
+        if st is None or now - st[0] > 7200:
+            self._seep_start = (now, temp)
+            return
+        elapsed = now - st[0]
+        rise = temp - st[1]
+        if elapsed < 2700 or rise < 0.5:
+            return
+        self._seep_start = None
+        sweep_done = getattr(self, "_seep_sweep_ts", None)
+        _ha = getattr(getattr(self, "coordinator", None), "ha_log_add", None)
+        if sweep_done is not None and now - sweep_done < 48 * 3600:
+            if _ha:
+                _ha(self._zone_name(),
+                    "the room climbed again right after a full-travel "
+                    "sweep — the valve seat is passing heat despite a "
+                    "fresh calibration; the TRV needs physical service")
+            return
+        self._valve_last_exercise = 0.0   # the 7-day clock → sweep now
+        self._seep_sweep_ts = now
+        if _ha:
+            _ha(self._zone_name(),
+                f"the room rose {rise:.1f} °C in {elapsed / 60:.0f} min "
+                "with the demand at zero and the valve shut — the shut "
+                "valve is passing heat; a full-travel recalibration "
+                "sweep starts now (once per cooldown — no battery drain "
+                "on a lost cause)")
+
     def route_tick(self, now: float, outdoor: float | None = None,
                    flow_pinned: bool = False,
                    flow_cap: float | None = None) -> None:
@@ -2138,6 +2185,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     ha(self._zone_name(), f'{g["id"]} cleared — route resumed')
             self._ha_logged.clear()
         self._route_guidance = cards
+        self._seep_watch(now)
         self._safe_write_ha_state()
 
     def _route_auto_apply(self, cards: list[dict], now: float) -> None:
