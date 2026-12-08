@@ -289,6 +289,29 @@ async def test_trvzb_drive_never_writes_the_degrees():
         "TRVZB valve-direct writes only the TRV setpoint, never the degrees"
 
 
+async def test_trvzb_drive_logs_its_baseline_when_already_there():
+    """The b20 silence: the drive was working (holding the setpoints) but
+    its early-return swallowed the baseline log — HeatAngel stayed empty
+    while the machinery ran. The first evaluation must log the held
+    state, then stay quiet."""
+    z, hass, _ = _zone(demand=0.0, cur_pct=0.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._hvac_mode = "heat"
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 26.3, "temperature": 24.5,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    z.coordinator = MagicMock(); z.coordinator.ha_log_add = MagicMock()
+    hass.services.async_call = AsyncMock()
+    await z._valve_set_pct(0.0)   # sp 24.3 → rounds to 24.5 — already there
+    hass.services.async_call.assert_not_called()          # no write ✓
+    assert z.coordinator.ha_log_add.called                # but it LOGS
+    assert "valve drive active" in z.coordinator.ha_log_add.call_args.args[1]
+    # the second evaluation stays quiet (no spam)
+    z.coordinator.ha_log_add.reset_mock()
+    await z._valve_set_pct(0.0)
+    z.coordinator.ha_log_add.assert_not_called()
+
+
 async def test_trvzb_drive_skips_when_the_setpoint_is_already_there():
     z, hass, _ = _zone(demand=0.6, cur_pct=60.0)
     z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
@@ -486,8 +509,10 @@ async def test_heatangel_auto_fix_restores_full_travel():
     assert data["entity_id"] == ["number.office_trv_valve_opening_degree",
                                  "number.office_trv_valve_closing_degree"]
     # full travel per the OFFICIAL Sonoff doc: BOTH endpoints 100 —
-    # opens fully when it opens, closes FULLY when it closes
-    assert data["value"] == [100, 100]
+    # opens fully when it opens, closes FULLY when it closes.
+    # SCALAR value: a list was rejected by the service schema and the
+    # whole auto-fix silently no-oped (the audit's silent-no-op finding)
+    assert data["value"] == 100
     assert "full valve travel" in coord.ha_log_add.call_args.args[1]
 
 

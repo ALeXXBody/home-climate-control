@@ -1874,8 +1874,20 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # entities are endpoints, not positions)
         self._valve_last_cmd_pct = val
         self._valve_pct = val
+        first = getattr(self, "_trv_drive_prev_off", None) is None
         if sp_now is not None and abs(sp - sp_now) < 0.5:
-            return   # already there — never disturb the TRV for nothing
+            # already there — never disturb the TRV for nothing, but the
+            # BASELINE decision still gets logged once (the owner's
+            # HeatAngel console must show the drive is alive)
+            self._trv_drive_prev_off = offset
+            if first:
+                _hb = getattr(getattr(self, "coordinator", None),
+                              "ha_log_add", None)
+                if _hb:
+                    _hb(self._zone_name(),
+                        f"valve drive active — holding {val:.0f}% "
+                        f"(TRV setpoint {sp:.1f} °C)")
+            return
         await self.hass.services.async_call(
             "climate", "set_temperature",
             {"entity_id": self._trv_entity, "temperature": sp},
@@ -2071,8 +2083,11 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     self.hass.services.async_call(
                         "number", "set_value",
                         # full travel per the official Sonoff doc: BOTH
-                        # endpoints 100 — opens fully, SHUTS fully
-                        {"entity_id": [ent, cl], "value": [100, 100]},
+                        # endpoints 100 — opens fully, SHUTS fully.
+                        # SCALAR value + an entity list: number.set_value
+                        # takes a float — a list value was rejected by the
+                        # schema and the whole auto-fix silently no-oped
+                        {"entity_id": [ent, cl], "value": 100},
                         blocking=False,
                     )
                 )
