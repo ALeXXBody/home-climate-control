@@ -2074,11 +2074,17 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         """The seep detector: a SATISFIED room (demand 0, the TRV shut)
         whose temperature RISES while the house's heating circuit is
         active — the shut valve is passing heat (seat seep or body
-        conduction). One bounded response: pull the full-travel
-        recalibration sweep in — its own 7-day cooldown caps the motor
-        work. If the signature returns within 48 h of a sweep, the
-        sweep did not hold: report the valve seat for physical service
-        and stop retrying (never drain batteries on a lost cause)."""
+        conduction).
+
+        The response scales with the failure rate (the owner's
+        correction: a weekly-gated sweep left a failed valve drifting
+        for a week):
+          * the sweep repeats when the signature re-asserts — minimum
+            2 h apart, at most 4 per day (≈ 8 min of motor travel/day,
+            what the TRV spends on a dozen normal control strokes)
+          * escalation only with evidence: if the signature survives 4
+            sweeps in one day, the seat is mechanically done — report
+            physical service and stop. Never a battery-draining loop."""
         if not self.valve_direct_active() or self.wants_heat():
             self._seep_start = None
             return
@@ -2098,24 +2104,39 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if elapsed < 2700 or rise < 0.5:
             return
         self._seep_start = None
-        sweep_done = getattr(self, "_seep_sweep_ts", None)
-        _ha = getattr(getattr(self, "coordinator", None), "ha_log_add", None)
-        if sweep_done is not None and now - sweep_done < 48 * 3600:
-            if _ha:
+        now_day = int(now // self.SEEP_DAY_S)
+        count = getattr(self, "_seep_sweeps_today", 0)
+        day = getattr(self, "_seep_sweeps_day", None)
+        if day != now_day:
+            count, day = 0, now_day
+        last = getattr(self, "_seep_sweep_ts", None)
+        if last is not None and now - last < 7200:
+            return   # inside the 2 h minimum gap — wait, don't act
+        if count >= self.SEEP_SWEEPS_PER_DAY:
+            _ha = getattr(getattr(self, "coordinator", None), "ha_log_add", None)
+            if _ha and not getattr(self, "_seep_escalated", False):
                 _ha(self._zone_name(),
-                    "the room climbed again right after a full-travel "
-                    "sweep — the valve seat is passing heat despite a "
-                    "fresh calibration; the TRV needs physical service")
+                    "the room kept climbing through 4 full-travel sweeps "
+                    "today — the valve seat is mechanically passing heat "
+                    "and needs physical service; HCC stops retrying so "
+                    "the batteries are not drained on a lost cause")
+                self._seep_escalated = True
             return
+        count += 1
+        self._seep_sweeps_today = count
+        self._seep_sweeps_day = day
         self._valve_last_exercise = 0.0   # the 7-day clock → sweep now
         self._seep_sweep_ts = now
+        _ha = getattr(getattr(self, "coordinator", None), "ha_log_add", None)
         if _ha:
             _ha(self._zone_name(),
                 f"the room rose {rise:.1f} °C in {elapsed / 60:.0f} min "
                 "with the demand at zero and the valve shut — the shut "
-                "valve is passing heat; a full-travel recalibration "
-                "sweep starts now (once per cooldown — no battery drain "
-                "on a lost cause)")
+                "valve is passing heat; recalibration sweep "
+                f"{count}/{self.SEEP_SWEEPS_PER_DAY} today starts now")
+
+    SEEP_SWEEPS_PER_DAY = 4
+    SEEP_DAY_S = 86400.0
 
     def route_tick(self, now: float, outdoor: float | None = None,
                    flow_pinned: bool = False,
