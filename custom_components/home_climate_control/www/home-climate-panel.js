@@ -1443,8 +1443,7 @@ class HomeClimatePanel extends HTMLElement {
           flex: 0 0 56px; height: 46px; display: flex;
           align-items: center; justify-content: center;
           border-radius: 10px; padding: 3px; box-sizing: border-box;
-          background: rgba(255,255,255,.05);
-          border: 1px solid rgba(255,255,255,.07);
+          background: transparent; border: none;
         }
         .hcc-boiler-strip .bl-img img {
           max-width: 100%; max-height: 100%; object-fit: contain;
@@ -1483,13 +1482,13 @@ class HomeClimatePanel extends HTMLElement {
           padding: 14px 18px; position: relative;
         }
         .hcc-boiler-strip .bl-img.tall {
-          width: 110px; aspect-ratio: 2/3; height: auto; flex: 0 0 auto;
-          border-radius: 14px; padding: 6px;
-          background: linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.02) 55%,rgba(0,0,0,.12));
+          width: auto; height: auto; flex: 0 0 auto;
+          border-radius: 0; padding: 0; box-sizing: border-box;
+          background: transparent; border: none;
         }
         .hcc-boiler-strip .bl-img.tall img {
-          width: 100%; max-width: none; height: 100%;
-          object-fit: contain;
+          width: 98px; max-width: none; max-height: none; height: auto;
+          object-fit: contain; display: block;
         }
         .hcc-boiler-strip .bl-col { flex: 1; min-width: 0; }
         .hcc-boiler-strip .bl-col .bl-name { white-space: normal; max-width: none; }
