@@ -507,3 +507,67 @@ async def test_travel_auto_fix_holds_the_gate_when_autoapply_off():
     assert card["applied_auto"] is False
     z.hass.services.async_call.assert_not_called()
     coord.ha_log_add.assert_not_called()
+
+
+def test_valve_direct_never_adopts_the_trv_setpoint_into_the_dial():
+    """The dial incident: the drive/coast setpoint written to the TRV
+    echoed back through the smart-mode bidirectional sync and OVERWROTE
+    the room's dial (Conservatory 22 → 24.5, Master 20 → 18.0 — the
+    owner watched their targets change with nobody touching them). In
+    valve-direct the TRV setpoint is HCC's OUTPUT and must never be
+    adopted as the room's target."""
+    from unittest.mock import MagicMock
+    from custom_components.home_climate_control.zone import ZoneClimateEntity
+
+    z = object.__new__(ZoneClimateEntity)
+    z._trv_entity = "climate.office_trv"
+    z.heater_control = "valve"
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._target_temp = 21.0          # the owner's dial — must survive
+    z._preset = "none"
+    z._preset_source = "user"
+    z._last_pushed_sp = None       # not our smart-mode push
+    z.effective_setpoint = lambda: 21.0
+    z._zone_name = lambda: "Office"
+    z._safe_write_ha_state = lambda: None
+    z._debug = MagicMock()
+    z._trv_state = lambda: MagicMock(
+        attributes={"temperature": 24.5, "target_temp_step": 0.5}
+    )
+    z._align_preset_to_manual = MagicMock()
+    z.coordinator = MagicMock(); z.coordinator.debug_log = MagicMock()
+    z._sync_target_from_trv()
+    assert z._target_temp == 21.0, \
+        f"the drive's own TRV setpoint leaked into the dial: {z._target_temp}"
+    z._align_preset_to_manual.assert_not_called()
+
+
+def test_valve_direct_adoption_guard_is_mode_based_not_registry_based():
+    """The guard must hold even while the registry is still warming up
+    (the closing lookup returns None during early boot): heater_control
+    "valve" is the decisive signal, so a boot-order race can never
+    corrupt the dial through the adoption path."""
+    from unittest.mock import MagicMock
+    from custom_components.home_climate_control.zone import ZoneClimateEntity
+
+    z = object.__new__(ZoneClimateEntity)
+    z._trv_entity = "climate.office_trv"
+    z.heater_control = "valve"
+    z._trv_closing_entity = lambda: None   # registry not ready yet
+    z._target_temp = 21.0
+    z._preset = "none"
+    z._preset_source = "user"
+    z._last_pushed_sp = None
+    z.effective_setpoint = lambda: 21.0
+    z._zone_name = lambda: "Office"
+    z._safe_write_ha_state = lambda: None
+    z._debug = MagicMock()
+    z._trv_state = lambda: MagicMock(
+        attributes={"temperature": 24.5, "target_temp_step": 0.5}
+    )
+    z._align_preset_to_manual = MagicMock()
+    z.coordinator = MagicMock(); z.coordinator.debug_log = MagicMock()
+    z._sync_target_from_trv()
+    # a valve room whose registry lookup is still warming up must ALSO
+    # not adopt: heater_control="valve" is the decisive signal
+    assert z._target_temp == 21.0

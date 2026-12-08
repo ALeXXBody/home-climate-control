@@ -1579,6 +1579,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
     def _sync_target_from_trv(self) -> None:
         """Accept a setpoint changed AT the TRV (bidirectional sync).
 
+        * valve-direct (TRVZB): NEVER. The TRV setpoint is HCC's own
+          OUTPUT there — the valve drive commands it, and the coast
+          machinery pushes it. Letting it flow back into the room dial
+          let the app overwrite the owner's targets by itself (the
+          24.5/18.0 dial incident: the owner watched their dials change
+          with nobody touching them).
         * An echo of our own push (value equals `_last_pushed_sp`) is
           absorbed silently — that keeps the no-op suppression intact.
         * A genuinely different target was set by a person on the TRV
@@ -1587,6 +1593,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
           values drop the preset and stick as user-manual until the next
           schedule window).
         """
+        # valve-direct (TRVZB): the TRV setpoint is HCC's own OUTPUT —
+        # the valve drive commands it and the coast machinery pushes it.
+        # It must never flow back into the room dial (the 24.5/18.0 dial
+        # incident: the app changed the owner's targets by itself).
+        # heater_control is the decisive signal — no registry dependency
+        # (the closing lookup can still be None during early boot).
+        if self.heater_control == "valve":
+            return
         st = self._trv_state()
         if st is None:
             return
