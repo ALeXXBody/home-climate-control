@@ -2070,7 +2070,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 and bool(getattr(c, "route_autoapply", False))
                 and bool(getattr(c, "auto_master", True)))
 
-    def _seep_watch(self, now: float) -> None:
+    def _seep_watch(self, now: float, outdoor: float | None = None) -> None:
         """The seep detector: a SATISFIED room (demand 0, the TRV shut)
         whose temperature RISES while the house's heating circuit is
         active — the shut valve is passing heat (seat seep or body
@@ -2101,8 +2101,43 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             return
         elapsed = now - st[0]
         rise = temp - st[1]
-        if elapsed < 2700 or rise < 0.5:
+        if elapsed < 2700:
             return
+        hours = elapsed / 3600.0
+        rate = rise / hours
+        # THE PHYSICS REFERENCE (the owner's spec): a shut room decays
+        # at ≈ k × (indoor − outdoor) per hour — the learned,
+        # weather-normalized loss factor. The UNEXPLAINED heat = the
+        # measured trend + the decay it owed − the sun's contribution.
+        # Above the margin → heat is entering through something that
+        # claims to be closed. Without k or the outdoor reference the
+        # legacy rule stands (an outright rise ≥ 0.5 K).
+        expected = None
+        scorer = getattr(coord, "insulation", None)
+        k_for = getattr(scorer, "k_for", None)
+        if callable(k_for):
+            try:
+                k = k_for(self._zone_name())
+            except Exception:
+                k = None
+            if isinstance(k, (int, float)) and outdoor is not None \
+                    and temp > outdoor:
+                expected = float(k) * (temp - outdoor)
+        sun = 0.0
+        solar = getattr(self, "solar", None)
+        contrib = getattr(solar, "offset_contribution", None)
+        if isinstance(contrib, (int, float)):
+            sun = max(0.0, float(contrib))
+        if expected is not None:
+            unexplained = rate + expected - sun
+            if unexplained < 0.25:
+                self._seep_start = (now, temp)   # within physics — refresh
+                return
+            anomaly = unexplained
+        else:
+            if rise < 0.5:
+                return
+            anomaly = rate
         self._seep_start = None
         now_day = int(now // self.SEEP_DAY_S)
         count = getattr(self, "_seep_sweeps_today", 0)
@@ -2115,11 +2150,15 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if count >= self.SEEP_SWEEPS_PER_DAY:
             _ha = getattr(getattr(self, "coordinator", None), "ha_log_add", None)
             if _ha and not getattr(self, "_seep_escalated", False):
+                pre = getattr(self, "_seep_pre_rate", None)
+                cmp_txt = (f" (no improvement: {pre:.2f} → {anomaly:.2f} °C/h)"
+                           if pre is not None else "")
                 _ha(self._zone_name(),
                     "the room kept climbing through 4 full-travel sweeps "
                     "today — the valve seat is mechanically passing heat "
-                    "and needs physical service; HCC stops retrying so "
-                    "the batteries are not drained on a lost cause")
+                    f"and needs physical service{cmp_txt}; HCC stops "
+                    "retrying so the batteries are not drained on a "
+                    "lost cause")
                 self._seep_escalated = True
             return
         count += 1
@@ -2127,13 +2166,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         self._seep_sweeps_day = day
         self._valve_last_exercise = 0.0   # the 7-day clock → sweep now
         self._seep_sweep_ts = now
+        self._seep_pre_rate = anomaly     # compared at the next re-fire
         _ha = getattr(getattr(self, "coordinator", None), "ha_log_add", None)
         if _ha:
             _ha(self._zone_name(),
-                f"the room rose {rise:.1f} °C in {elapsed / 60:.0f} min "
-                "with the demand at zero and the valve shut — the shut "
-                "valve is passing heat; recalibration sweep "
-                f"{count}/{self.SEEP_SWEEPS_PER_DAY} today starts now")
+                f"unexplained heat {anomaly:.2f} °C/h (room {temp:.1f}, "
+                f"outdoor {outdoor if outdoor is not None else '?'}) with "
+                "the demand at zero and the valve shut — recalibration "
+                f"sweep {count}/{self.SEEP_SWEEPS_PER_DAY} today starts now")
 
     SEEP_SWEEPS_PER_DAY = 4
     SEEP_DAY_S = 86400.0
@@ -2206,7 +2246,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     ha(self._zone_name(), f'{g["id"]} cleared — route resumed')
             self._ha_logged.clear()
         self._route_guidance = cards
-        self._seep_watch(now)
+        self._seep_watch(now, outdoor)
         self._safe_write_ha_state()
 
     def _route_auto_apply(self, cards: list[dict], now: float) -> None:
