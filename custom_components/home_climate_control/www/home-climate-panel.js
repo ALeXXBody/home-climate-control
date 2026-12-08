@@ -1958,6 +1958,17 @@ class HomeClimatePanel extends HTMLElement {
         }
         #hcc-zones-wrap .zc2-icobtn:hover { background: rgba(255,255,255,.1); color: #fff; }
         #hcc-zones-wrap .zc2-icobtn.red:hover { color: #ff8a80; border-color: #ef535055; }
+        /* The insights fold, collapsed to its icon button: the fold's
+           card chrome (the .e-fold tile + border + padding) painted a
+           SQUARE BOX around the round icon while its siblings are
+           circles. Shed the chrome while closed; the open fold keeps
+           the card look for the insights panel. */
+        #hcc-zones-wrap .zc2 details.zc-ins.e-fold:not([open]) {
+          background: none; border: none; padding: 0;
+        }
+        #hcc-zones-wrap .zc2 details.zc-ins.e-fold:not([open]) summary {
+          width: 34px; height: 34px;
+        }
 
         #hcc-zones-wrap .card.zone {
           display: block;
