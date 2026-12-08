@@ -1380,10 +1380,10 @@ class HomeClimatePanel extends HTMLElement {
           margin: 4px 0 18px;
         }
         .hcc-logo {
-          width: 44px; height: 44px; flex: none;
-          border-radius: 14px; padding: 8px; box-sizing: border-box;
-          background: rgba(255,255,255,.06);
-          border: 1px solid rgba(255,255,255,.09);
+          width: 54px; height: 54px; flex: none;
+          border-radius: 12px;
+          background: transparent; border: none;
+          padding: 0; box-sizing: border-box;
         }
         h1 {
           font-size: 1.28em;
