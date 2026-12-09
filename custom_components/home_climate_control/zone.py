@@ -11,6 +11,13 @@ in the room (and temperature source when no wall sensor is present).
 
 from __future__ import annotations
 
+def _f_attr(x, dflt):
+    try:
+        return float(x) if x is not None else dflt
+    except (TypeError, ValueError):
+        return dflt
+
+
 import datetime
 import asyncio as _aio
 import logging
@@ -2144,8 +2151,13 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 k = k_for(self._zone_name())
             except Exception:
                 k = None
-            if isinstance(k, (int, float)) and outdoor is not None \
-                    and temp > outdoor:
+            if not isinstance(k, (int, float)) or k <= 0:
+                # an unlearned room: a conservative default loss factor —
+                # the physics reference must work from day one (the
+                # Master had no cooldown history and the detector was
+                # silent on it); the room's own k refines it later
+                k = self.SEEP_FALLBACK_K
+            if outdoor is not None and temp > outdoor:
                 expected = float(k) * (temp - outdoor)
         sun = 0.0
         solar = getattr(self, "solar", None)
@@ -2201,6 +2213,51 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
 
     SEEP_SWEEPS_PER_DAY = 4
     SEEP_DAY_S = 86400.0
+    SEEP_FALLBACK_K = 0.3   # K/h per K of indoor-outdoor, unlearned rooms
+
+    def _sp_landing_watch(self, now: float) -> None:
+        """The setpoint-landing watch — runs EVERY tick for every valve
+        room (the drive's own path never reaches satisfied rooms, and
+        the Master degraded exactly there): the drive's intent is
+        recomputed fresh from the same formula the drive uses and
+        compared against what the TRV HOLDS. A ≥1 °C mismatch across
+        three consecutive ticks means the writes are not landing — the
+        room cannot be commanded. Reported once per episode."""
+        if not self.valve_direct_active():
+            self._sp_landing_cnt = 0
+            return
+        st = self._trv_state()
+        attrs = (st.get("attributes") if isinstance(st, dict) else None) or {}
+        sp_now = attrs.get("temperature")
+        if not isinstance(sp_now, (int, float)):
+            self._sp_landing_cnt = 0
+            return
+        try:
+            want = max(0.0, min(100.0, float(self.valve_want_pct())))
+        except Exception:
+            return
+        base = self.effective_setpoint() or 21.0
+        offset = TRV_DRIVE_MIN_OFFSET if want <= 0.0 else (
+            (want / 100.0) * TRV_EXT_PULL_MAX)
+        mn = _f_attr(attrs.get("min_temp"), 4.0)
+        mx = _f_attr(attrs.get("max_temp"), 35.0)
+        intent = max(mn, min(mx, base + offset))
+        intent = round(intent * 2.0) / 2.0
+        if abs(float(sp_now) - intent) < 1.0:
+            self._sp_landing_cnt = 0
+            return
+        self._sp_landing_cnt = getattr(self, "_sp_landing_cnt", 0) + 1
+        if self._sp_landing_cnt < 3:
+            return
+        self._sp_landing_cnt = 0
+        _ha = getattr(getattr(self, "coordinator", None), "ha_log_add", None)
+        if _ha:
+            _ha(self._zone_name(),
+                f"the TRV is not accepting setpoint writes — it holds "
+                f"{float(sp_now):.1f} while the drive commands "
+                f"{intent:.1f} °C (3 checks in a row). Wake the device "
+                "(a button press) or check the Zigbee bridge — the room "
+                "cannot be commanded until it responds")
 
     def route_tick(self, now: float, outdoor: float | None = None,
                    flow_pinned: bool = False,
@@ -2271,6 +2328,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             self._ha_logged.clear()
         self._route_guidance = cards
         self._seep_watch(now, outdoor)
+        self._sp_landing_watch(now)
         self._safe_write_ha_state()
 
     def _route_auto_apply(self, cards: list[dict], now: float) -> None:

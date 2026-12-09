@@ -33,7 +33,11 @@ def _zone_now(temp, wants=False, flow=60.0):
     z._trv_closing_limit = lambda: 100.0
     z._coast_deg = 0.0
     z._coast_pushed_sp = None
+    z._trv_entity = "climate.master_bedroom_trv"
+    z._trv_position_entity = "number.master_bedroom_trv_valve_opening_degree"
+    z._trv_climates = ["climate.master_bedroom_trv"]
     z.hass = MagicMock()
+    z.hass.states.get = lambda eid: None
     return z
 
 
@@ -169,3 +173,49 @@ def test_seep_verdict_compares_before_and_after():
     # the sweep fires again (the budget allows); the verdict text lives
     # in the escalation path — here only the sweep line is expected
     assert f"{pre:.2f}" in log2 or "unexplained heat" in log2
+
+
+def test_seep_fallback_k_convinces_without_a_learned_k():
+    """The Master's exact case: no learned insulation k, the room owed
+    ~4.8 K/h of decay and CLIMBED — the detector must convict on the
+    fallback k alone (it stayed silent for 11 hours without this)."""
+    z = _zone_physics(20.8, k=None, outdoor=5.0)   # k_for → None
+    z._seep_start = (0.0, 20.2)
+    z.route_tick(3000.0, outdoor=5.0)
+    assert z._valve_last_exercise == 0.0, \
+        "the fallback k must let the detector convict an unlearned room"
+    log = z.coordinator.ha_log_add.call_args.args[1]
+    assert "unexplained heat" in log
+
+
+def test_sp_landing_watch_reports_the_master_pattern():
+    """The live 13:20 state: the drive commands 18.0, the TRV holds
+    20.0 — a satisfied room the drive never visits. The watch must
+    catch it in three ticks, outside the drive's own path."""
+    z = _zone_now(22.0)
+    z._trv_closing_entity = lambda: "number.master_bedroom_trv_valve_closing_degree"
+    z._trv_opening_entity = lambda: "number.master_bedroom_trv_valve_opening_degree"
+    z._trv_state = lambda: {"attributes": {
+        "temperature": 20.0, "current_temperature": 21.6,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    z.effective_setpoint = lambda: 20.0
+    z.valve_want_pct = lambda: 0.0
+    z._current_temp = 22.0
+    for _ in range(3):
+        z.route_tick(1000.0)
+    log = z.coordinator.ha_log_add.call_args.args[1]
+    assert "not accepting setpoint writes" in log, \
+        "the uncommandable TRV must surface outside the drive's path"
+    assert "holds 20.0" in log and "commands 18.0" in log
+
+
+def test_sp_landing_watch_stays_silent_when_setpoint_lands():
+    z = _zone_now(20.2)
+    z._trv_state = lambda: {"attributes": {
+        "temperature": 18.0, "current_temperature": 21.9,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    z.effective_setpoint = lambda: 20.0
+    z.valve_want_pct = lambda: 0.0
+    for _ in range(4):
+        z.route_tick(1000.0)
+    z.coordinator.ha_log_add.assert_not_called()
