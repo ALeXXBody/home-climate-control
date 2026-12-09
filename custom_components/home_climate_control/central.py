@@ -704,8 +704,19 @@ class CentralController:
                     z.route_tick(_hist_now, outdoor=route_outdoor,
                                  flow_pinned=route_pinned,
                                  flow_cap=self.max_flow)
-                except Exception:  # noqa: BLE001
-                    _LOGGER.debug("route tick failed", exc_info=True)
+                except Exception as exc:
+                    # THE READABLE FAILURE: a route-tick abort kills the
+                    # seep + landing watches for that room, silently, at
+                    # debug level — the Master's overnight climb went
+                    # unwitnessed behind it. The owner reads THIS ring.
+                    _ha = getattr(self, "ha_log_add", None)
+                    if _ha:
+                        _ha(getattr(z, "_zone_name", lambda: "?")(),
+                            f"the fault finder failed to run: "
+                            f"{type(exc).__name__}: {exc}")
+                    _LOGGER.warning("route tick failed for %s",
+                                    getattr(z, "_zone_name", lambda: "?")(),
+                                    exc_info=True)
         demanding = [z for z in self.zones if snap[z][0]]
         raw_demand = sum(snap[z][1] for z in demanding) if demanding else 0.0
 
