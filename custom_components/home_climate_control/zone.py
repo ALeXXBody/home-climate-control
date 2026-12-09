@@ -2215,7 +2215,9 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
     SEEP_DAY_S = 86400.0
     SEEP_FALLBACK_K = 0.3   # K/h per K of indoor-outdoor, unlearned rooms
 
-    def _sp_landing_watch(self, now: float) -> None:
+    def _sp_landing_watch(self, now: float, outdoor: float | None = None) -> None:
+        """The setpoint-landing watch — the outdoor reference is accepted
+        for the uniform dispatch signature and ignored."""
         """The setpoint-landing watch — runs EVERY tick for every valve
         room (the drive's own path never reaches satisfied rooms, and
         the Master degraded exactly there): the drive's intent is
@@ -2243,7 +2245,18 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         mx = _f_attr(attrs.get("max_temp"), 35.0)
         intent = max(mn, min(mx, base + offset))
         intent = round(intent * 2.0) / 2.0
-        if abs(float(sp_now) - intent) < 1.0:
+        # legitimate writers: the drive's intent, the coast's last push,
+        # or the last recorded setpoint push — the DIAL alone is NOT
+        # evidence (the Master's incident: the drive commanded 18.0 for
+        # hours while the TRV held the dial's 20.0, with no push behind
+        # it — the writes were landing nowhere)
+        coast_sp = getattr(self, "_coast_pushed_sp", None)
+        last_push = getattr(self, "_last_pushed_sp", None)
+        obeying = any(
+            v is not None and isinstance(v, (int, float))
+            and abs(float(sp_now) - float(v)) < 1.0
+            for v in (intent, coast_sp, last_push))
+        if obeying:
             self._sp_landing_cnt = 0
             return
         self._sp_landing_cnt = getattr(self, "_sp_landing_cnt", 0) + 1
@@ -2327,8 +2340,26 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     ha(self._zone_name(), f'{g["id"]} cleared — route resumed')
             self._ha_logged.clear()
         self._route_guidance = cards
-        self._seep_watch(now, outdoor)
-        self._sp_landing_watch(now)
+        # THE WATCH DISPATCH: both watches take the same signature — a
+        # bound method creates a NEW object on every attribute access,
+        # so an `is` comparison here always failed and the seep watch
+        # ran WITHOUT the outdoor reference (the field bug the stack
+        # trace named: `watch(now)` instead of `watch(now, outdoor)`).
+        for watch in (self._seep_watch, self._sp_landing_watch):
+            try:
+                watch(now, outdoor)
+            except Exception as exc:
+                # the fault finder must never die silently: the owner
+                # reads THIS ring — an invisible failure is a repeat of
+                # the 11-hour uncommanded-room incident
+                _ha = getattr(getattr(self, "coordinator", None),
+                              "ha_log_add", None)
+                if _ha:
+                    _ha(self._zone_name(),
+                        f"the fault finder failed to run: "
+                        f"{type(exc).__name__}: {exc}")
+                _LOGGER.warning("route-tick watch failed for %s",
+                                self._zone_name(), exc_info=True)
         self._safe_write_ha_state()
 
     def _route_auto_apply(self, cards: list[dict], now: float) -> None:

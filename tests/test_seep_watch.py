@@ -139,7 +139,21 @@ def test_seep_uses_the_outdoor_physics():
     none. No outright rise needed: physics alone convicts."""
     z = _zone_physics(20.8, k=0.3, outdoor=5.0)   # owes ≈ 4.7 K/h of decay
     z._seep_start = (0.0, 20.6)                   # flat: rate ≈ 0.4 K/h
-    z.route_tick(3000.0, outdoor=5.0)             # the outdoor reference flows
+    import custom_components.home_climate_control.zone as zmod
+    orig = zmod.ZoneClimateEntity._seep_watch
+    def spied(self, now, outdoor=None):
+        import traceback
+        print("DBG seep reached: now", now, "outdoor", outdoor,
+              "start", getattr(self, "_seep_start", "?"))
+        traceback.print_stack()
+        return orig(self, now, outdoor)
+    zmod.ZoneClimateEntity._seep_watch = spied
+    try:
+        z.route_tick(3000.0, outdoor=5.0)         # the outdoor reference flows
+    finally:
+        zmod.ZoneClimateEntity._seep_watch = orig
+    print("DBG calls:", [c.args[1][:90] for c in z.coordinator.ha_log_add.call_args_list])
+    print("DBG exercise:", z._valve_last_exercise)
     assert z._valve_last_exercise == 0.0, \
         "a flat room owing 4.7 K/h of decay while shut is seep"
     log = z.coordinator.ha_log_add.call_args.args[1]
@@ -219,3 +233,20 @@ def test_sp_landing_watch_stays_silent_when_setpoint_lands():
     for _ in range(4):
         z.route_tick(1000.0)
     z.coordinator.ha_log_add.assert_not_called()
+
+
+def test_watch_failures_surface_in_heatangel():
+    """The b35 field failure: a throw inside the shared tail killed BOTH
+    watches silently for 6+ hours — the owner read nothing. A watch's
+    exception must land in the HeatAngel ring, named, so the fault
+    finder can never die invisibly again."""
+    z = _zone_now(20.8)
+    def _boom(now, outdoor=None):
+        raise RuntimeError("the exact live-style failure")
+    z._seep_watch = _boom
+    z.route_tick(3000.0, outdoor=5.0)
+    log = z.coordinator.ha_log_add.call_args.args[1]
+    assert "the fault finder failed to run" in log
+    assert "RuntimeError" in log and "the exact live-style failure" in log
+    # the route tick still completed its other duties (the tail's rest)
+    assert z._route_guidance is not None
