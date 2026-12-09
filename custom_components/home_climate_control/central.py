@@ -157,6 +157,21 @@ class CentralController:
         # gates that blocked an action, actions taken — lands here so
         # the HeatAngel page can show WHY it did (or didn't) act.
         self.ha_log: list = []
+        # HeatAngel's persistent memory: the append-only trace file; the
+        # ring is restored from its tail so the panel's history survives
+        # restarts (the owner asked: trace any action, a source of
+        # debug and improvement).
+        try:
+            from .heatangel_store import HeatAngelPersist
+            self.ha_persist = HeatAngelPersist(hass)
+            for e in self.ha_persist.tail(200):
+                self.ha_log.append({
+                    "ts": float(e.get("ts", 0.0)),
+                    "room": str(e.get("room", "")),
+                    "msg": str(e.get("msg", ""))[:300],
+                })
+        except Exception:
+            _LOGGER.debug("heatangel restore failed", exc_info=True)
         self._ha_warn_seen: set = set()      # warnings already logged
         self._ha_link_state: str | None = None   # HCS link, deduped
         self.route_guide = bool(route_guide)
@@ -549,14 +564,18 @@ class CentralController:
             self._tick_running = False
 
     def ha_log_add(self, room: str, msg: str) -> None:
-        """One HeatAngel decision, timestamped — capped ring, UI-facing."""
+        """One HeatAngel decision, timestamped — capped ring, UI-facing,
+        and PERSISTED: the append-only file is the trace the owner asked
+        for; the ring restores from its tail across restarts."""
         import time as _t
 
-        self.ha_log.append(
-            {"ts": _t.time(), "room": room, "msg": str(msg)[:300]}
-        )
+        ts = _t.time()
+        self.ha_log.append({"ts": ts, "room": room, "msg": str(msg)[:300]})
         if len(self.ha_log) > 200:
             del self.ha_log[: len(self.ha_log) - 200]
+        persist = getattr(self, "ha_persist", None)
+        if persist is not None:
+            persist.append(ts, room, msg)
 
     def ha_log_clear(self) -> None:
         self.ha_log = []
