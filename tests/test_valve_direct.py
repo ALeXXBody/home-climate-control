@@ -721,3 +721,29 @@ async def test_calibration_push_skipped_while_remote_drive_active():
     z.hass.services.async_call = AsyncMock()
     await z._push_trv_calibration("test")
     z.hass.services.async_call.assert_not_called()
+
+
+async def test_trvzb_drive_reports_setpoint_writes_not_landing():
+    """The Master Bedroom incident: the drive commanded 18.0, the TRV
+    held 20.0 — the writes landed nowhere, nothing warned for 11 hours.
+    A persistent ≥1 °C mismatch across 3 evaluations must surface in
+    HeatAngel once per episode."""
+    z, hass, coord = _zone(demand=0.5, cur_pct=0.0)
+    z._trv_closing_entity = lambda: "number.office_trv_valve_closing_degree"
+    z._hvac_mode = "heat"
+    coord.ha_log_add = MagicMock()
+    # the TRV holds 20.0 while the drive computes 18.0 — three ticks
+    z._trv_state = lambda: {"attributes": {
+        "current_temperature": 26.3, "temperature": 20.0,
+        "min_temp": 4.0, "max_temp": 35.0}}
+    for _ in range(3):
+        await z._valve_set_pct(0.0)
+    logs = [c.args[1] for c in coord.ha_log_add.call_args_list]
+    assert any("not accepting setpoint writes" in x for x in logs), \
+        "the not-accepting-writes state must surface"
+    assert any("holds 20.0" in x and "commands 24.5" in x for x in logs)
+    # the episode reported once — a fourth identical check stays quiet
+    coord.ha_log_add.reset_mock()
+    await z._valve_set_pct(0.0)
+    logs = [c.args[1] for c in coord.ha_log_add.call_args_list]
+    assert not any("not accepting setpoint writes" in x for x in logs)

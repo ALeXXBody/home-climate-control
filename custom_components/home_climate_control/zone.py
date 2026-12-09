@@ -1956,6 +1956,22 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         # entities are endpoints, not positions)
         self._valve_last_cmd_pct = val
         self._valve_pct = val
+        # the landing check: what the TRV holds vs what was commanded
+        mismatch = (sp_now is not None and abs(sp - sp_now) >= 1.0)
+        cnt = getattr(self, "_trv_sp_mismatch_cnt", 0)
+        cnt = cnt + 1 if mismatch else 0
+        self._trv_sp_mismatch_cnt = cnt
+        if cnt >= 3:
+            self._trv_sp_mismatch_cnt = 0   # one report per episode
+            _ml = getattr(getattr(self, "coordinator", None),
+                          "ha_log_add", None)
+            if _ml:
+                _ml(self._zone_name(),
+                    f"the TRV is not accepting setpoint writes — it holds "
+                    f"{sp_now:.1f} °C while the drive commands {sp:.1f} °C "
+                    "(3 checks in a row). Wake the device (a button press) "
+                    "or check the Zigbee bridge — the room cannot be "
+                    "commanded until it responds")
         first = getattr(self, "_trv_drive_prev_off", None) is None
         if sp_now is not None and abs(sp - sp_now) < 0.5:
             # already there — never disturb the TRV for nothing, but the
