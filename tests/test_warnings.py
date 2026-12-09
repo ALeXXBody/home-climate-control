@@ -225,3 +225,46 @@ async def test_battery_warning_holds_until_real_recovery(monkeypatch):
     w._last_run = 0
     active = await w.check(ctrl)
     assert not [x for x in active if x["key"].startswith("battery")]
+
+
+@pytest.mark.asyncio
+async def test_trv_not_responding_warns(monkeypatch):
+    """The Master Bedroom incident: the TRV degraded silently (no
+    setpoint attribute, the writes landing nowhere) for 11 hours while
+    the room climbed. A TRV that cannot accept control must warn."""
+    from custom_components.home_climate_control import warnings as wmod
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    zone = _BattZone("Master Bedroom")
+    zone._batteries = []
+    ctrl = FakeController([zone])
+
+    dead = SimpleNamespace(state="heat",
+                           attributes={"current_temperature": 21.9})
+    # the TRV climate entity: alive but with NO setpoint to hold
+    monkeypatch.setattr(
+        wmod.HccWarnings, "_trv_state_get",
+        lambda self, eid: dead if eid == "climate.kitchen_trv" else None,
+        raising=False)
+
+    w = wmod.HccWarnings(None)
+    w.hass = MagicMock()
+    w.hass.states.get = lambda eid: (dead if eid == "climate.kitchen_trv"
+                                     else None)
+    active = await w.check(ctrl)
+    assert not [x for x in active if x["key"].startswith("trvdown")], \
+        "below the 15-minute threshold → no warning yet"
+    w._since["trvdown:climate.kitchen_trv"] = time.time() - 16 * 60
+    w._last_run = 0
+    active = await w.check(ctrl)
+    warn = [x for x in active if x["key"] == "trvdown:climate.kitchen_trv"]
+    assert len(warn) == 1
+    assert "not accepted a setpoint" in warn[0]["message"]
+    # the TRV recovers (a setpoint present again) → the warning clears
+    alive = SimpleNamespace(state="heat", attributes={"temperature": 18.0})
+    w.hass.states.get = lambda eid: (alive if eid == "climate.kitchen_trv"
+                                     else None)
+    w._last_run = 0
+    active = await w.check(ctrl)
+    assert not [x for x in active if x["key"].startswith("trvdown")]

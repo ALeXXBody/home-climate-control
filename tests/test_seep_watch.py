@@ -71,12 +71,20 @@ def test_seep_resets_when_the_room_calls():
     z.coordinator.ha_log_add.assert_not_called()
 
 
-def test_seep_needs_a_heat_call_in_the_house():
-    z = _zone_now(20.8, flow=None)
-    z._seep_start = (0.0, 20.2)
-    z.route_tick(3000.0)
-    assert z._seep_start is None
-    z.coordinator.ha_log_add.assert_not_called()
+def test_seep_fires_even_when_no_room_calls():
+    """The b32 overnight blindness: the detector reset behind a
+    "no heat call anywhere" gate — the seep climbed all night
+    unwitnessed. The physics reference (the outdoor temperature) is
+    the judge; the house's demand state must not gate it."""
+    z = _zone_now(20.8, flow=None)     # flow_setpoint None: nobody calls
+    z.coordinator.insulation = MagicMock()
+    z.coordinator.insulation.k_for = lambda name: 0.3
+    z._seep_start = (0.0, 20.2)        # the room owes ~4.7 K/h of decay
+    z.route_tick(3000.0, outdoor=5.0)  # …and is RISING instead
+    assert z._valve_last_exercise == 0.0, \
+        "the overnight seep must be caught without a heat call anywhere"
+    log = z.coordinator.ha_log_add.call_args.args[1]
+    assert "unexplained heat" in log
 
 
 def test_seep_escalates_only_after_four_failed_sweeps():

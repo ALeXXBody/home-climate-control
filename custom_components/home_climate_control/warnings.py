@@ -22,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 
 WINDOW_OPEN_MIN = 30       # window open this long → warn
 SENSOR_DOWN_MIN = 10       # temp sensor unavailable this long → warn
+TRV_DOWN_MIN = 15          # TRV not accepting control this long → warn
 BATTERY_PCT = 20           # battery below this → warn
 BATTERY_LOW_SUSTAIN_S = 1800   # low must PERSIST this long → warn
 BATTERY_CLEAR_HYS = 10     # cleared only at BATTERY_PCT + this
@@ -121,6 +122,46 @@ class HccWarnings:
                         ))
             else:
                 self._since.pop(key, None)
+            # 2b. a TRV that stopped accepting control: the room is
+            # flying blind — heat cannot be commanded into it (the
+            # Master Bedroom degraded silently at 23:28; its select
+            # vanished, its setpoint writes stopped landing — nothing
+            # warned for hours). Detected by the TRV climate entity
+            # being unavailable or having no setpoint to hold.
+            try:
+                trv_ent = getattr(z, "trv_entity", None)
+                if not trv_ent:
+                    trvs2 = list(getattr(z, "trv_entities", None) or [])
+                    trv_ent = trvs2[0] if trvs2 else None
+                if trv_ent:
+                    tst = self.hass.states.get(trv_ent) if self.hass else None
+                    tstate = getattr(tst, "state", None)
+                    tsp = (getattr(tst, "attributes", {}) or {}).get("temperature") \
+                        if tst is not None else None
+                    dead = (tst is None or tstate in ("unavailable", "unknown")
+                            or tsp is None)
+                    tkey = f"trvdown:{trv_ent}"
+                    if dead:
+                        true_keys.add(tkey)
+                        since = self._since.setdefault(tkey, now)
+                        down_min = int((now - since) / 60)
+                        if (down_min >= TRV_DOWN_MIN
+                                and tkey not in {w["key"] for w in self.active}
+                                and not any(k == tkey for k, _, _ in fired)
+                                and self._cooldown_ok(tkey, now)):
+                            fired.append((
+                                tkey,
+                                f"Home Climate — {name} TRV not responding",
+                                f"The TRV for {name} ({trv_ent}) has not "
+                                f"accepted a setpoint for {down_min} minutes "
+                                "— the room cannot be commanded. Wake the "
+                                "device (a button press) or check the "
+                                "Zigbee bridge.",
+                            ))
+                    else:
+                        self._since.pop(tkey, None)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("trv-down check failed", exc_info=True)
             # 3. dying TRV batteries — the batteries helper is keyword-only;
             # it must be fed the room's TRVs and temp sensor, not a bare
             # positional entity id (the old call raised on every cycle and
@@ -189,7 +230,7 @@ class HccWarnings:
         # a warning whose cause is gone leaves the active list
         self.active = [
             w for w in self.active
-            if w["key"].split(":", 1)[0] not in ("window", "sensor", "battery")
+            if w["key"].split(":", 1)[0] not in ("window", "sensor", "battery", "trvdown")
             or w["key"] in true_keys
         ]
         return self.active

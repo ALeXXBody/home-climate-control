@@ -2088,9 +2088,17 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if not self.valve_direct_active() or self.wants_heat():
             self._seep_start = None
             return
+        # THE OWNER'S SPEC: the physics reference is the OUTDOOR
+        # temperature — the house's demand state must never blind the
+        # detector (the overnight seep went unwitnessed behind a
+        # "no heat call anywhere" gate that reset the window every
+        # tick). A calling room is still excluded (it is being served).
+        if self.wants_heat():
+            self._seep_start = None
+            return
         coord = self.coordinator
-        if coord is None or getattr(coord, "flow_setpoint", None) is None:
-            self._seep_start = None   # no heat call anywhere: not seep
+        if coord is None:
+            self._seep_start = None
             return
         temp = self._current_temp
         if temp is None:
