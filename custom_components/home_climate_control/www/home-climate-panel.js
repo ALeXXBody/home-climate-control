@@ -2906,6 +2906,13 @@ class HomeClimatePanel extends HTMLElement {
           color: #5a6570;
         }
         .e-fold summary:hover { color: #9aa7b5; }
+        .ha-offroute {
+          border: 1px solid rgba(255,255,255,.07); border-radius: 12px;
+          padding: 8px 12px; margin-bottom: 8px;
+          background: rgba(255,255,255,.02);
+        }
+        .ha-or-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+        .ha-or-card { padding: 6px 0 6px 2px; border-top: 1px solid rgba(255,255,255,.05); }
         .e-fold[open] summary { color: #9aa7b5; margin-bottom: 8px; }
         .e-table { width: 100%; font-size: .8rem; border-collapse: collapse; }
         .e-table th {
@@ -5538,6 +5545,28 @@ class HomeClimatePanel extends HTMLElement {
       ${ck("ai_boiler", "Speak about the boiler", o.ai_boiler === true,
            "Boiler-side diagnosis (e.g. the ceiling starving the house on cold days) shows on the rooms")}
       ${gated}
+      ${(sys?.zones || []).filter((z) => (z.guidance || []).length).length
+        ? `<div style="height:12px"></div>
+      <div class="sub" style="margin:0 0 6px"><b>What is happening — the off-route rooms</b></div>
+      ${(sys?.zones || []).filter((z) => (z.guidance || []).length).map((z) => `
+        <div class="ha-offroute">
+          <div class="ha-or-head"><b>${this._esc(z.name || "Room")}</b>
+            <span class="sub" style="margin:0">${(z.current_temperature ?? "?")} °C → dial ${(z.target_temperature ?? "?")}</span></div>
+          ${(z.guidance || []).map((g) => `
+            <div class="ha-or-card">
+              <div style="display:flex;align-items:center;gap:6px">
+                <span style="color:${g.id === "coast" ? "#4fc3f7" : "#ffb74d"};flex:0 0 auto">◈</span>
+                <b style="font-size:.82rem">${this._esc(g.title || g.id || "off-route")}</b>
+                ${g.auto_ok ? (o.auto_master && o.route_autoapply
+                  ? `<span class="badge" style="font-size:.62rem">auto-fix ${g.applied_auto ? "applied" : "allowed"}</span>`
+                  : `<span class="badge" style="font-size:.62rem;color:#ffb74d;border-color:#ffb74d55">suggestion — auto is off</span>`)
+                  : `<span class="badge" style="font-size:.62rem">needs your decision</span>`}
+              </div>
+              ${g.detail ? `<div class="sub" style="margin:3px 0 0 20px">${g.detail}</div>` : ""}
+              ${g.evidence ? `<div class="sub" style="margin:2px 0 0 20px;color:#8b98a5">${Object.entries(g.evidence).map(([k, v]) => `${this._esc(k)}: ${this._esc(String(v))}`).join(" · ")}</div>` : ""}
+            </div>`).join("")}
+        </div>`).join("")}`
+        : ""}
       <div style="height:10px"></div>
       <div class="sub" style="margin:0 0 6px"><b>Where HeatAngel works</b></div>
       ${rooms.length ? rooms.map((n) => `

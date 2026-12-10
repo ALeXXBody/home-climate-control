@@ -961,6 +961,28 @@ check(el.shadowRoot.getElementById("hcc-otlog-pre") === before,
   check(/HA up 42 min/.test(txt), "the uptime stays in the footer line");
 }
 
+// ── Gate: the HeatAngel tab shows the off-route rooms' actual details ──
+{
+  el._tab = "heatangel";
+  el._status = { ...(el._status || {}),
+    systems: [{ ...(el._status?.systems?.[0] || {}),
+      zones: [{ name: "Master Bedroom", current_temperature: 22.1,
+        target_temperature: 20.0,
+        guidance: [{ id: "travel", title: "The TRV's valve travel is restricted",
+          detail: "The valve opens at most 40% and only closes to 60%.",
+          evidence: { room: "Master Bedroom", opening_limit: 40 },
+          auto_ok: true }] }] }] };
+  el._render();
+  const block = el.shadowRoot.querySelector(".ha-offroute");
+  check(!!block, "the off-route rooms must render with their details");
+  check(/Master Bedroom/.test(block?.textContent || "") &&
+        /restricted/.test(block?.textContent || ""),
+    "the room name and the card title must be visible");
+  check(/opening_limit/.test(block?.textContent || ""),
+    "the evidence values must be visible");
+  el._tab = "rooms";
+}
+
 if (failures.length) {
   console.error("FAILURES:\n - " + failures.join("\n - "));
   process.exit(1);
