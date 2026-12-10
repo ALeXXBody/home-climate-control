@@ -2198,6 +2198,19 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         if day != now_day:
             count, day = 0, now_day
         last = getattr(self, "_seep_sweep_ts", None)
+        # THE SHADOW GATE: the conviction always logs (the owner sees
+        # the verdict in the trace), but the sweep ACTS only under the
+        # same authorization as every other HeatAngel action — the
+        # owner's switches hold the valve, not a detector's clock.
+        if not self._ai_room_actions_ok():
+            _ha = getattr(getattr(self, "coordinator", None),
+                          "ha_log_add", None)
+            if _ha:
+                _ha(self._zone_name(),
+                    f"seep convicted ({anomaly:.2f} °C/h unexplained) — "
+                    "the recalibration sweep is a suggestion only: "
+                    "adjust-rooms is off")
+            return
         if last is not None and now - last < 7200:
             return   # inside the 2 h minimum gap — wait, don't act
         if count >= self.SEEP_SWEEPS_PER_DAY:

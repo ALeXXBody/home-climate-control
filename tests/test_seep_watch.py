@@ -265,3 +265,16 @@ def test_zone_has_the_methods_route_tick_calls():
                  "_sp_landing_watch", "effective_setpoint"):
         assert callable(getattr(ZoneClimateEntity, attr, None)), \
             f"route_tick needs {attr} — it must be DEFINED on the class"
+
+
+def test_seep_conviction_logs_when_the_gates_hold_the_valve():
+    """The shadow gate: with adjust-rooms OFF the conviction is logged —
+    the owner sees the verdict — but the valve is not touched."""
+    z = _zone_physics(20.8, k=0.3, outdoor=5.0)
+    z.coordinator.auto_master = False          # the master gate OFF
+    z._seep_start = (0.0, 20.2)
+    z.route_tick(3000.0, outdoor=5.0)
+    log = z.coordinator.ha_log_add.call_args.args[1]
+    assert "seep convicted" in log and "suggestion only" in log
+    assert z._valve_last_exercise == 12345.0, \
+        "the gate holds the valve — no sweep without authorization"

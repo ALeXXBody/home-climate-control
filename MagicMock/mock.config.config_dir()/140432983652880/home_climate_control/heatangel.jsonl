@@ -1,0 +1,2 @@
+{"ts": 1796912175.568869, "room": "?", "msg": "the fault finder failed to run: AttributeError: 'Z' object has no attribute 'route_tick'"}
+{"ts": 1796912175.5707345, "room": "app", "msg": "HCS board link restored"}
