@@ -697,7 +697,11 @@ class CentralController:
         # flow_pinned lags one tick (the flow computation happens later in
         # this same tick) — a 1-cycle-old pin is fine for a 45-min signal.
         if self.route_guide and self.ai_enabled:
-            route_outdoor = getattr(self, "outdoor_temp", None)
+            # CALL the method — getattr alone handed route_tick the
+            # bound METHOD object, and the seep watch's `temp > outdoor`
+            # died on it: the fault finder was dead for the three
+            # first-floor rooms (the ring named the TypeError)
+            route_outdoor = self.outdoor_temp()
             route_pinned = (self.flow_setpoint or 0.0) >= self.max_flow - 1.0
             for z in self.zones:
                 try:
