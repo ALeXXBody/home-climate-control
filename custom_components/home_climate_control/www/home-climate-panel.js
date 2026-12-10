@@ -1018,7 +1018,7 @@ class HomeClimatePanel extends HTMLElement {
       // rebuild the whole footer line so the "code not loaded — restart
       // HA" badge appears without waiting for an unrelated full render
       // (audit M4: it was only rendered in the footer template)
-      ver.innerHTML = `Home Climate Control${this._status?.process_uptime_min != null ? ` <span class="sub">· HA up ${this._esc(String(Math.round(this._status.process_uptime_min)))} min</span>` : ""}`;
+      ver.innerHTML = `Home Climate Control${this._status?.version ? ` <span class="sub">· v${this._esc(this._status.version)}</span>` : ""}${this._status?.process_uptime_min != null ? ` <span class="sub">· HA up ${this._esc(String(Math.round(this._status.process_uptime_min)))} min</span>` : ""}`;
     }
 
     // Per-tab live region
@@ -3133,7 +3133,7 @@ class HomeClimatePanel extends HTMLElement {
         <div id="hcc-notice" class="notice" ${this._notice ? "" : "hidden"}>${this._esc(this._notice || "")}</div>
         ${this._loading ? `<div class="empty">Loading…</div>` : this._body(sys, systems)}
         <footer>
-          <span id="hcc-ver">Home Climate Control${this._status?.process_uptime_min != null ? ` <span class="sub">· HA up ${this._esc(String(Math.round(this._status.process_uptime_min)))} min</span>` : ""}</span>
+          <span id="hcc-ver">Home Climate Control${this._status?.version ? ` <span class="sub">· v${this._esc(this._status.version)}</span>` : ""}${this._status?.process_uptime_min != null ? ` <span class="sub">· HA up ${this._esc(String(Math.round(this._status.process_uptime_min)))} min</span>` : ""}</span>
           <a href="https://github.com/ALeXXBody/home-climate-control" target="_blank" rel="noopener">Software</a>
           <a href="https://github.com/ALeXXBody/home-climate-system" target="_blank" rel="noopener">Hardware</a>
           <a href="https://buymeacoffee.com/alexxbody" target="_blank" rel="noopener">Buy me a coffee</a>

@@ -427,11 +427,12 @@ check(
 // offline devices are not shown on board tab
 check(!h.includes("hcs-offline"), "offline board leaked onto board tab");
 
-// footer: plain — no version number, no badge (the user retired both)
+// footer: the running version IS shown now (the owner's 2026-12-09
+// request — it had been retired before; HA's loader reports it)
 const foot = el.shadowRoot.querySelector("footer");
 check(!!foot, "footer missing");
-check(!/v\d+\.\d+/.test(foot.textContent),
-  "footer must NOT show a version number");
+check(/v\d+\.\d+/.test(foot.textContent),
+  "footer must show the running version");
 check(foot.textContent.includes("Home Climate Control"),
   "footer must carry the app name");
 
@@ -948,6 +949,16 @@ check(el.shadowRoot.getElementById("hcc-otlog-pre") === before,
   await new Promise((r) => setTimeout(r, 10));
   check(!el.shadowRoot.querySelector(".modal-back"), "cancel did not close the edit popup");
   el._status.systems[0].zones = saved_zones_for_modal;
+}
+
+// ── Gate: the footer shows the running version from HA's loader ──
+{
+  el._status = { ...(el._status || {}), version: "2.0.0b37", process_uptime_min: 42 };
+  el._applyStatus();
+  const ver = el.shadowRoot.getElementById("hcc-ver");
+  const txt = (ver && ver.textContent || "");
+  check(/v2\.0\.0b37/.test(txt), `the footer must show the running version; got "${txt.trim().slice(0, 60)}"`);
+  check(/HA up 42 min/.test(txt), "the uptime stays in the footer line");
 }
 
 if (failures.length) {
