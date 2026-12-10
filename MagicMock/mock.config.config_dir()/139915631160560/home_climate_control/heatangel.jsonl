@@ -1,3 +1,0 @@
-{"ts": 1796911754.6632442, "room": "?", "msg": "the fault finder failed to run: AttributeError: 'FakeZone' object has no attribute 'route_tick'"}
-{"ts": 1796911754.6639428, "room": "?", "msg": "the fault finder failed to run: AttributeError: 'FakeZone' object has no attribute 'route_tick'"}
-{"ts": 1796911754.6652863, "room": "app", "msg": "HCS board link restored"}
