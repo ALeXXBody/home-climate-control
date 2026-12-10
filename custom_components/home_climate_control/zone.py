@@ -2057,6 +2057,23 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             return None
         return max(0.0, min(100.0, v))
 
+    def _trv_closing_limit(self) -> float | None:
+        """The closing-degree endpoint's current value (0-100), or None
+        when unbound. THE missing-method incident: route_tick referenced
+        this for a day without it existing — every room's fault finder
+        died at the feed, silently, behind stubbed tests."""
+        ent = self._trv_closing_entity()
+        if not ent or self.hass is None:
+            return None
+        st = self.hass.states.get(ent)
+        if st is None:
+            return None
+        try:
+            v = float(st.state)
+        except (TypeError, ValueError):
+            return None
+        return max(0.0, min(100.0, v))
+
     def _trv_heating(self) -> bool:
         """The TRV's own heating action, when it reports one."""
         st = self._trv_state()

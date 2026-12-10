@@ -29,8 +29,10 @@ def _zone_now(temp, wants=False, flow=60.0):
     z._route_guidance = []
     z._valve_pct = None
     z._trv_heating = lambda: False
-    z._trv_opening_limit = lambda: 100.0
-    z._trv_closing_limit = lambda: 100.0
+    # the REAL _trv_closing_limit/_trv_opening_limit run — the stubs
+    # once masked a missing method definition for a whole day
+    z._trv_closing_entity = lambda: None
+    z._trv_opening_entity = lambda: None
     z._coast_deg = 0.0
     z._coast_pushed_sp = None
     z._trv_entity = "climate.master_bedroom_trv"
@@ -250,3 +252,16 @@ def test_watch_failures_surface_in_heatangel():
     assert "RuntimeError" in log and "the exact live-style failure" in log
     # the route tick still completed its other duties (the tail's rest)
     assert z._route_guidance is not None
+
+
+def test_zone_has_the_methods_route_tick_calls():
+    """THE structural gate for the missing-method incident: route_tick
+    referenced _trv_closing_limit for a day without it existing — every
+    room's fault finder died silently while stubbed tests stayed green.
+    Every attribute route_tick touches must exist on the class."""
+    from custom_components.home_climate_control.zone import ZoneClimateEntity
+    for attr in ("_trv_closing_limit", "_trv_opening_limit", "_trv_state",
+                 "_trv_heating", "valve_want_pct", "_seep_watch",
+                 "_sp_landing_watch", "effective_setpoint"):
+        assert callable(getattr(ZoneClimateEntity, attr, None)), \
+            f"route_tick needs {attr} — it must be DEFINED on the class"
