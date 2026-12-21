@@ -11,6 +11,10 @@ import pytest
 
 
 def _make_hass():
+    """DEAD scaffolding (flagged by the 2026-12-21 audit): a generator
+    that yields once under a patch context, half-broken (`gen.__anext__()
+    if False` at the old call site) — every test builds its hass manually
+    below. Kept only until the next cleanup pass removes it."""
     hass = MagicMock()
 
     # mqtt component capture

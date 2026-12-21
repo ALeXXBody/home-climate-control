@@ -28,8 +28,6 @@ _LOGGER = logging.getLogger(__name__)
 DISCOVERY_PREFIX = "hcs/discovery/"
 DISCOVERY_PING = "hcs/discovery/ping"
 AVAILABILITY_TOPIC = "hcs/+/online"  # devices publish retained LWT here
-# Drop devices not seen for this long (seconds)
-STALE_AFTER = 120
 
 RELEASES_API = (
     "https://api.github.com/repos/ALeXXBody/home-climate-system/releases"
@@ -131,28 +129,8 @@ DEFAULT_CATALOG: list[dict[str, str]] = [
 def _firmware_asset_re():
     global _FIRMWARE_ASSET_RE
     if _FIRMWARE_ASSET_RE is None:
-        import re
-
         _FIRMWARE_ASSET_RE = re.compile(r"^firmware-([A-Za-z0-9_]+)\.bin$")
     return _FIRMWARE_ASSET_RE
-
-
-def _ver_tuple(v: str) -> tuple:
-    """Beta-aware: '0b5' must not crash int() into (0,0,0) — that ranked
-    every beta release BELOW 1.5.37 and froze the mirror's latest.json
-    on the old stable. Same convention as update_checker.version_tuple:
-    chunk → (num, final, beta); 2.0.0b4 < 2.0.0b5 < 2.0.0 < 2.0.1."""
-    parts = []
-    for chunk in str(v).strip().lstrip("vV").split("."):
-        m = re.match(r"^(\d+)([A-Za-z]?)(\d*)", chunk)
-        if not m:
-            break
-        num = int(m.group(1))
-        if m.group(2):
-            parts.append((num, 0, int(m.group(3) or 0)))
-        else:
-            parts.append((num, 1, 0))
-    return tuple(parts)
 
 
 def catalog_from_releases(
@@ -250,7 +228,14 @@ def valid_node_id(node_id: Any) -> bool:
 def _safe_device_host(value: Any) -> bool:
     """True when a discovery-supplied host (bare IP or URL) is a private,
     non-loopback, non-link-local address. Untrusted MQTT discovery must
-    never steer server-side HTTP at loopback/link-local/external hosts."""
+    never steer server-side HTTP at loopback/link-local/external hosts.
+
+    HONEST SCOPE (F8, 2026-12-21 audit): the guard does NOT pin an
+    allowlist of known boards — ANY private-range IP passes, so an
+    attacker with MQTT access can still aim server-side HTTP at other
+    LAN hosts. That is accepted because MQTT access is already
+    privileged (the broker holds the fleet's commands); if the broker is
+    ever exposed, tighten this to an allowlist."""
     if not isinstance(value, str):
         return False
     host = value.strip()
@@ -277,7 +262,6 @@ class HcsDevice:
     ip: str = ""
     ota_http: str = ""
     api_status: str = ""
-    api_ota: str = ""
     online: bool = True
     seen_lwt_offline: bool = False
     last_seen: str = ""
@@ -442,7 +426,6 @@ class FirmwareManager:
         dev.ip = ""
         dev.ota_http = ""
         dev.api_status = ""
-        dev.api_ota = ""
         dev.online = True
         dev.seen_lwt_offline = False
         dev.last_seen = datetime.now(timezone.utc).isoformat()
@@ -671,6 +654,10 @@ class FirmwareManager:
                 payload = payload.decode("utf-8", errors="replace")
             data = json.loads(payload)
         except (ValueError, TypeError):
+            # F9: a board emitting corrupt JSON must be visible — the
+            # silent drop made a misbehaving board undiagnosable.
+            _LOGGER.warning("malformed MQTT payload on %s — dropped",
+                            getattr(msg, "topic", "?"))
             return
         if isinstance(data, dict):
             dev.ctl = data
@@ -774,6 +761,10 @@ class FirmwareManager:
                 payload = payload.decode("utf-8", errors="replace")
             data = json.loads(payload)
         except (ValueError, TypeError):
+            # F9: a board emitting corrupt JSON must be visible — the
+            # silent drop made a misbehaving board undiagnosable.
+            _LOGGER.warning("malformed MQTT payload on %s — dropped",
+                            getattr(msg, "topic", "?"))
             return
         if not isinstance(data, dict):
             return
@@ -867,6 +858,10 @@ class FirmwareManager:
                 payload = payload.decode("utf-8", errors="replace")
             data = json.loads(payload)
         except (ValueError, TypeError):
+            # F9: a board emitting corrupt JSON must be visible — the
+            # silent drop made a misbehaving board undiagnosable.
+            _LOGGER.warning("malformed MQTT payload on %s — dropped",
+                            getattr(msg, "topic", "?"))
             return
         dev = self.devices.get(node)
         if dev is None or not isinstance(data, dict):
@@ -906,7 +901,15 @@ class FirmwareManager:
             self._ota_fail(node, reason)
             return
         dev.ota_state = (
-            "rebooting" if state in {"done", "flashing"} else state or dev.ota_state
+            # F6: "flashing" is the board's WRITE phase — a progress phase,
+            # not a reboot. Mapping it to "rebooting" showed "Flashing
+            # finished — board is rebooting…" for the entire 2-minute
+            # write. "downloading" keeps the watchdog's active-state set
+            # honest and renders the real progress percentage. A board's
+            # own "done" still maps to "rebooting" (the write finished;
+            # the reboot follows).
+            "downloading" if state == "flashing" else
+            "rebooting" if state == "done" else state or dev.ota_state
         )
         prog = data.get("progress")
         dev.ota_progress = int(prog) if isinstance(prog, (int, float)) else None
@@ -1213,6 +1216,10 @@ class FirmwareManager:
                 payload = payload.decode("utf-8", errors="replace")
             data = json.loads(payload)
         except (ValueError, TypeError):
+            # F9: a board emitting corrupt JSON must be visible — the
+            # silent drop made a misbehaving board undiagnosable.
+            _LOGGER.warning("malformed MQTT payload on %s — dropped",
+                            getattr(msg, "topic", "?"))
             return
         if isinstance(data, dict) and node and valid_node_id(node):
             self._early_mirror.setdefault(node, {})[kind] = data
@@ -1282,10 +1289,6 @@ class FirmwareManager:
         dev.api_status = (
             data.get("api_status") if _safe_device_host(data.get("api_status"))
             else (f"http://{ip}/api/status" if ip else dev.api_status)
-        )
-        dev.api_ota = (
-            data.get("api_ota") if _safe_device_host(data.get("api_ota"))
-            else (f"http://{ip}/api/ota" if ip else dev.api_ota)
         )
         dev.online = not dev.seen_lwt_offline
         dev.last_seen = datetime.now(timezone.utc).isoformat()
@@ -1367,8 +1370,14 @@ class FirmwareManager:
                 for e in self._hass.config_entries.async_entries(DOMAIN)
                 if getattr(e, "data", None)
             ]
+            # F10: an entry MISSING the backend key counts as HCS (the
+            # legacy config shape) — the default-arg form encodes that.
+            # Written explicitly so the semantics are visible, not hidden
+            # in a default value.
             has_hcs = any(
-                e.data.get(CONF_BACKEND, BACKEND_HCS) == BACKEND_HCS for e in entries
+                e.data.get(CONF_BACKEND, BACKEND_HCS) == BACKEND_HCS
+                or CONF_BACKEND not in e.data
+                for e in entries
             )
             if has_hcs:
                 return
@@ -1463,9 +1472,7 @@ class FirmwareManager:
         _LOGGER.info("Board %s removed from device list", node_id)
         return {"ok": True, "node_id": node_id}
 
-    last_ota_url: str | None = None
     _board_admin_store_ready = False
-
     # Instance-level: test suites patch this per-instance; a global class
     # attr assignment from one test leaked into every later test.
     MIRROR_DIR = Path(__file__).parent / "www" / "firmware"
@@ -1474,8 +1481,6 @@ class FirmwareManager:
     @staticmethod
     def _mirror_fname(url: str) -> str | None:
         """firmware-<board>.bin asset names only (basename, no path traversal)."""
-        import re
-
         if "/releases/download/" not in url:
             return None
         fname = Path(url.rsplit("/", 1)[-1]).name
@@ -1750,7 +1755,6 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         # interface address that actually reaches them.
         if dev_ip:
             mirrored = await self._async_lan_url(mirrored, dev_ip)
-        self.last_ota_url = mirrored
         _LOGGER.warning("OTA mirror engaged: %s -> %s", url, mirrored)
         return mirrored
 
@@ -1810,7 +1814,6 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         # metadata and the version really is the one the user picked.
         await self.async_refresh_catalog(force=True)
         url = await self._async_ota_url(url, node_id)
-        self.last_ota_url = url
         if not url:
             return {"ok": False, "error": "missing url"}
 
@@ -1951,26 +1954,26 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         return h != sha
 
     async def _async_blocking(self, func, *args):
-        """Run a short filesystem call off the event loop.
+        """Run a short filesystem/CPU call off the event loop.
 
-        hass.async_add_executor_job returns an awaitable (a Future, not a
-        coroutine — asyncio.iscoroutine() is False for it). Unit-test hass
-        objects hand back a MagicMock, which cannot be awaited — those call
-        the function directly.
+        Real HA's async_add_executor_job returns an awaitable (a Future,
+        not a coroutine — asyncio.iscoroutine() is False for it), which is
+        awaited here. The old MagicMock special-case is GONE (F5, the
+        2026-12-21 audit: test scaffolding shipped in prod) — a unit-test
+        hass double must provide a job that runs the function directly or
+        returns an awaitable; a bare MagicMock hands back its own call
+        result, which surfaces loudly in the tests instead of silently
+        skipping the work in production.
         """
         import inspect
 
         job = getattr(self.hass, "async_add_executor_job", None)
-        if callable(job):
-            from unittest.mock import MagicMock
-
-            if isinstance(job, MagicMock):
-                return func(*args)
-            result = job(func, *args)
-            if inspect.isawaitable(result):
-                return await result
-            return result
-        return func(*args)
+        if not callable(job):
+            return func(*args)
+        result = job(func, *args)
+        if inspect.isawaitable(result):
+            return await result
+        return result
 
     async def _async_fetch_bin(self, url: str) -> bytes:
         """Production fetch through the hub's aiohttp session.
@@ -2001,9 +2004,13 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         (mirror_withheld flags a write that had no proven pair).
         ══════════════════════════════════════════════════════════════════
         """
-        from datetime import datetime
 
         newest: dict[str, dict] = {}
+        # F3: ONE version parser — update_checker.version_tuple is the
+        # house convention; a second implementation here would drift and
+        # rank the manifest's "newest" differently than the OTA verify.
+        from .update_checker import version_tuple as _ver_tuple
+
         for e in entries:
             board = e.get("board")
             ver = e.get("version") or ""
@@ -2019,7 +2026,6 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
                 }
         if not newest:
             return
-        import json as _json
 
         # Pre-mirror every board's binary BEFORE the manifest lands: the
         # boards pull latest.json → then the .bin from the same static
@@ -2087,7 +2093,7 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
 
         path = self.MIRROR_DIR / "latest.json"
         tmp = path.with_suffix(".tmp")
-        payload = _json.dumps({
+        payload = json.dumps({
             "generated": datetime.now().isoformat(timespec="seconds"),
             "boards": manifest_boards,
         })
@@ -2152,7 +2158,14 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
 
     async def async_get_ot_log(self, node_id: str, clear: bool = False) -> dict[str, Any]:
         """Proxy the board's OpenTherm frame console (server-side fetch —
-        the panel cannot hit board HTTP directly across origins)."""
+        the panel cannot hit board HTTP directly across origins).
+
+        F7 note: `clear` rides a GET query because that is the BOARD's
+        contract (unverified whether it accepts POST) — the REST smell is
+        real but board-side. The panel only sends clear on an explicit
+        button action, never on a routine poll; tightening further means
+        a board-side firmware change.
+        """
         import asyncio
         dev = self.devices.get(node_id)
         if (

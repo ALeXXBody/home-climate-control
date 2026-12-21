@@ -72,8 +72,8 @@ async def test_push_settings_rejects_bad_node():
 async def test_trigger_ota_rejects_bad_node():
     res = await _mgr().async_trigger_ota("a/b", "http://x/firmware-d1_mini.bin")
     assert not res["ok"] and "invalid node" in res["error"]
-    # mirror side effects must not have run for a bad node
-    assert _mgr().last_ota_url is None
+    # a rejected node must not touch any board state
+    assert not _mgr()._ota_rt
 
 
 @pytest.mark.asyncio

@@ -56,9 +56,13 @@ def test_async_blocking_awaits_coroutine_result():
     asyncio.run(main())
 
 
-def test_async_blocking_magicmock_runs_inline():
-    """Unit-test hass double (MagicMock job): direct call, unchanged behaviour."""
-    mgr = _mgr_with_job(MagicMock())
+def test_async_blocking_without_a_real_job_falls_back_inline():
+    """No executor job on hass (a stub double): the function runs inline.
+    A BARE MagicMock job is NOT this case — it returns its own call result
+    and the function never runs; unit tests must provide a real-shaped job
+    (the F5 contract: no mock-awareness shipped in production)."""
+    hass = MagicMock(spec=["non_executor_attr"])  # no executor job attr
+    mgr = FirmwareManager(hass)
     assert asyncio.run(mgr._async_blocking(lambda: 42)) == 42
 
 

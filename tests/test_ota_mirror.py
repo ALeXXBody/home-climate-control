@@ -64,6 +64,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(FirmwareManager, "MIRROR_DIR", tmp_path)
     monkeypatch.setattr(fm.FirmwareManager, "OTA_PUBLIC_KEY_PEM", _TEST_KEY_PEM)
     hass = MagicMock()
+    # the F5 contract: no mock-awareness in prod — provide a real-shaped job
+    hass.async_add_executor_job = lambda f, *a: f(*a)
     m = FirmwareManager(hass)
     m.catalog = [
         {

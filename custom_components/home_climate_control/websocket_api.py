@@ -2638,9 +2638,11 @@ def _selected_hcs_entry(hass, entry_id: str | None):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/link_board",
+        # entry_id declared ONCE — the duplicated key shadowed itself and
+        # which declaration won was vol-implementation-dependent
+        # (adjacent-drift flag, 2026-12-21 audit).
         vol.Optional("entry_id"): str,
         vol.Required("node_id"): str,
-        vol.Optional("entry_id"): str,
     }
 )
 @websocket_api.async_response

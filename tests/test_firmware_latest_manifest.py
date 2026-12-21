@@ -25,6 +25,8 @@ DIGEST = hashlib.sha256(FW).hexdigest()
 
 def _build(mirror: P):
     hass = MagicMock()
+    # the F5 contract: no mock-awareness in prod — provide a real-shaped job
+    hass.async_add_executor_job = lambda f, *a: f(*a)
     mgr = FirmwareManager(hass)
     mgr.MIRROR_DIR = mirror
     return mgr, hass

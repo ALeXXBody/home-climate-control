@@ -109,13 +109,11 @@ def test_version_tuple_beta_aware():
     beta release was never 'available') and crashed int() in
     firmware_manager ('0b5' → ValueError → (0,0,0), which ranked every
     beta BELOW 1.5.37 and froze the mirror's latest.json)."""
-    from custom_components.home_climate_control.firmware_manager import (
-        _ver_tuple,
-    )
     from custom_components.home_climate_control.update_checker import (
         is_newer,
         version_tuple,
     )
+    _ver_tuple = version_tuple  # the F3 consolidation: one parser house-wide
 
     assert version_tuple("2.0.0b4") < version_tuple("2.0.0b5")
     assert version_tuple("2.0.0b5") < version_tuple("2.0.0")

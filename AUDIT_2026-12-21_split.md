@@ -95,39 +95,69 @@ FIXED and gated the same day. 862 tests green.
 | M10 | The cooldown probe's except path bypassed the cooldown and fired an update check | fails CLOSED: logs and stays quiet |
 | H2(a) | `async_forget` left the retained `hcs/<node>/ota` blob — a ghost "downloading" replaying on reconnect | the ota topic joins the wipe list |
 
-### Remaining queue (found, NOT yet fixed — next batch)
+### H1 + the remaining queue — ALL RESOLVED (the owner's "do them all")
 
 - **H1 — RESOLVED (owner decision, 2026-12-21): KEEP and DOCUMENT.** The
-  fleet self-flash channel stays (the owner approved it explicitly).
-  Shipped: the behavior is documented in `_async_write_latest_manifest`
-  (owner-approved block), and the channel is now observable —
-  `mirror_state()` (withheld flag, catalog age/size, the boards+versions
-  the last manifest advertised) rides `get_status` as
-  `firmware_mirror` for the panel.
-- **H2(b)(c)**: the grace window replays retained `hcs/+/ota` (ghost
-  attempts → ghost failure notifications); partial fix shipped (the
-  forget wipe + per-attempt generations); the watchdog's display-only
-  handling for board-initiated attempts is queued.
-- **H3**: the flash WS command blocks minutes (catalog refresh + image
-  download + ECDSA verify inline before the board is told anything).
-- **M2** catalog fetch failure is invisible (debug-only) + two WS
-  handlers can hang 20 s on it; **M3** full-body read before the 10 MB
-  cap (OOM vector); **M4** mirror URL built from an arbitrary online
-  board's IP; **M8** `_purge_mirror_pair` ignores instance MIRROR_DIR;
-  **M9** on-loop hashing/ECDSA/stat/socket work; **M11** `async_stop`
-  orphans the debounced check + verifiers + post-grace ping; **M12**
-  retained cfg/ctl replays dropped during grace (cockpit starts empty).
-- **Cleanup**: F1 dead bookkeeping (`STALE_AFTER`, `api_ota`,
-  `last_ota_url`, `mirror_withheld` write-only); F2 16 function-local
-  re-imports; F3 two version parsers (`_ver_tuple` vs
-  update_checker.version_tuple); F5 MagicMock test shim in prod; F6
-  "flashing" displayed as "rebooting"; F7 GET with a clearing side
-  effect; F8 the SSRF docstring oversells the guard (any private-range
-  IP passes — acceptable given MQTT privilege, but say so); F9 malformed
-  MQTT payloads dropped silently; F10 `has_hcs` default-arg semantics.
-- **Adjacent drift (flagged)**: `websocket_api.py:2633-2639`
-  `ws_link_board`'s vol schema declares `entry_id` twice;
-  `tests/test_ota_trigger.py` `_make_hass` is broken/dead scaffolding.
+  fleet self-flash channel stays. Shipped: the behavior documented in
+  `_async_write_latest_manifest` (owner-approved block) and made
+  observable — `mirror_state()` (withheld, catalog age/size/error, the
+  boards+versions the last manifest advertised) rides `get_status` as
+  `firmware_mirror`.
+- **H2(b)(c)**: grace now DROPS retained `hcs/+/ota` replays; entries
+  created by a board-published payload (nobody started an attempt) are
+  stamped `board_initiated` — display-only: the watchdog never fails
+  them and never notifies from them, and they expire quietly at the
+  hard timeout instead of pinning the node forever.
+- **H3**: the device check runs FIRST (a typo'd node id no longer pays
+  the download); mirror-first: a pair the manifest already placed and
+  proved is re-proven LOCALLY (catalog sha256 + pinned ECDSA over the
+  exact disk bytes) in milliseconds — only an absent/stale pair
+  downloads. `test_stateless_every_flash_redownloads` rewritten to pin
+  the new contract + a new test pins that a STALE pair still
+  re-downloads (the staleness concern of the old stateless design is
+  answered: reality is checked every flash; only the transfer is
+  skipped).
+- **M2**: catalog fetch failures are visible (`catalog_error` rides
+  `mirror_state`); the two poll handlers use `refresh_catalog_soon()`
+  (background when the TTL expired) and never stall 20 s inline; the
+  explicit check-updates keeps `force=True`.
+- **M3**: the cap applies BEFORE materialization — content-length
+  check + streamed `iter_chunked` read with a running cap.
+- **M4**: the mirror URL is built from the TARGET board's interface
+  (falling back to any online board only when the target has none);
+  the silent lan-url fallback now warns.
+- **M8**: `_purge_mirror_pair` is an instance method on `self.MIRROR_DIR`
+  (the class-attr version would unlink real firmware files under the
+  instance-shadow test convention).
+- **M9**: the ECDSA proof runs via `_async_blocking`; the sha256 fail-fast
+  stays on-loop (cheap, and it preserves the old fail-before-sig order).
+- **M11**: `async_stop` cancels the debounced check, the OTA verifiers
+  and the post-grace ping; in-flight attempts read "integration
+  reloaded during the update" (the old text blamed HA restarts).
+- **M12**: retained cfg/ctl replays that arrive BEFORE discovery creates
+  the device are buffered (`_early_mirror`) and applied at discovery —
+  the controls cockpit starts with the board's real state.
+- **Cleanup (F1–F10, all done)**: dead bookkeeping deleted
+  (`STALE_AFTER`, `api_ota`, `last_ota_url` — the panel used none);
+  16 function-local re-imports removed (module top already imports
+  them); `_ver_tuple` deleted — ONE parser house-wide
+  (update_checker.version_tuple, aliased at the manifest ranking);
+  the `_async_blocking` MagicMock shim removed from prod — the F5
+  contract is now "a test hass double must provide a real-shaped job",
+  fixtures migrated, the pinning test rewritten; "flashing" maps to
+  "downloading" (the board's write phase is a progress phase — it kept
+  showing "rebooting" for the whole 2-minute write) while "done" still
+  maps to "rebooting" (load-bearing for the watchdog's active set);
+  the ot-log GET-clear documented as board-side contract (the panel
+  only clears on an explicit button); the `_safe_device_host` docstring
+  states its honest scope (any private-range IP passes — accepted
+  because MQTT access is already privileged); malformed MQTT payloads
+  warn by topic in all four parse sites; the `has_hcs` semantics are
+  explicit (a legacy entry missing the backend key still counts as HCS).
+- **Adjacent drift (fixed)**: `ws_link_board`'s vol schema declared
+  `entry_id` twice (which one won was vol-implementation-dependent) —
+  declared once; `tests/test_ota_trigger.py`'s dead `_make_hass`
+  scaffolding documented as dead.
 
 ### Verdict honored
 
