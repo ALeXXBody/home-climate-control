@@ -959,15 +959,6 @@ class CentralController:
             )
             target_flow = clamp(base_flow + worst_pid_extra, self.min_flow, self.max_flow)
 
-            # THE DEMAND-AWARE FLOW TRIM (the owner's request): there is
-            # no point heating the CH water to the curve maximum when the
-            # worst room's deficit is small. The trim scales the flow
-            # toward the minimum as the worst deficit shrinks — the
-            # lower flow temperature drops the return into condensing
-            # mode and cuts the standby losses. Every tick re-evaluates:
-            # the demand rises → the flow rises on the next tick, no lag.
-            # Floor rooms are excluded from the deficit drive (their loop
-            # runs its own temperature).
             # THE DEMAND-AWARE FLOW (the owner's request, redesigned
             # after their question exposed the dilution flaw): TWO regimes.
             # (a) A room calls above the curve — its PID raises the extra:

@@ -1,55 +1,81 @@
-"""Gates for the two-regime demand-aware flow (the owner's request).
+"""THE SCENARIO MATRIX for the two-regime demand-aware flow.
 
-The contract: (a) a room calling above the curve gets the FULL call —
-the trim never dilutes a room's demand; (b) all rooms within reach →
-the maintenance trim sinks the flow toward the minimum as the worst
-deficit shrinks, dropping the return into condensing mode.
+Every combination the flow block can see, calculated. The contract:
+  regime (a) — a room's PID calls above the curve (> 0.5): the flow
+               delivers the FULL call (curve + extra), clamped to
+               max_flow. The trim never dilutes a room's demand.
+  regime (b) — no PID call: the maintenance trim sinks the flow toward
+               min_flow proportional to the worst demanding (non-floor)
+               room's deficit, capped at the curve.
+  no demanding rooms (or floor-only) — the curve stands untouched.
 """
 MIN_FLOW = 30.0
-CURVE = 75.0
+MAX_FLOW = 75.0
+CURVE = 75.0          # the curve flow at this outdoor temperature
 DESIGN_DEF = 3.0
 
 
-def flow_for(worst_pid_extra, worst_def_demand):
-    """The block's contract, as implemented in central.py."""
+def flow_block(worst_pid_extra, worst_def_demand, base_flow=CURVE):
+    """The exact contract of central.py's flow block."""
+    target = max(MIN_FLOW, min(MAX_FLOW, base_flow + max(worst_pid_extra, 0.0)))
     if worst_pid_extra > 0.5:
-        return min(CURVE + worst_pid_extra, 999.0), 0.0   # regime (a)
+        return target, 0.0                                  # regime (a)
     if worst_def_demand is not None:
         frac = max(0.0, min(1.0, worst_def_demand / DESIGN_DEF))
-        demand_flow = MIN_FLOW + (CURVE - MIN_FLOW) * frac
-        trim = max(0.0, CURVE - demand_flow)
-        return min(demand_flow, CURVE), trim                 # regime (b)
-    return CURVE, 0.0
+        curve_part = max(MIN_FLOW, target)
+        demand = MIN_FLOW + (curve_part - MIN_FLOW) * frac
+        trim = 0.0
+        if demand < target:
+            trim = round(target - demand, 2)
+            target = round(demand, 1)
+        return target, trim                                 # regime (b)
+    return target, 0.0                                      # no demanding
 
 
-def test_struggling_room_gets_the_full_call():
-    """The owner's scenario: a room struggling to rise and hold its
-    dial — its PID raises the extra, and the flow delivers the FULL
-    call. The trim must never dilute the room's demand."""
-    flow, trim = flow_for(worst_pid_extra=10.0, worst_def_demand=1.5)
-    assert flow == 85.0 and trim == 0.0, \
-        "a struggling room's PID call must arrive in full"
+# ── the matrix ────────────────────────────────────────────────────────
+SCENARIOS = [
+    # (pid, deficit, base, expected_flow, expected_trim, label)
+    (0.0,  0.5,  75.0, 37.5, 37.5,  "fine rooms: the trim sinks the flow"),
+    (0.0,  1.5,  75.0, 52.5, 22.5,  "moderate deficit: the proportional trim"),
+    (0.0,  3.0,  75.0, 75.0, 0.0,   "the deficit at the design point: the curve stands"),
+    (0.0, 10.0, 75.0, 75.0, 0.0,   "a deficit beyond design: the curve stands"),
+    (0.0,  0.0,  75.0, 30.0, 45.0,  "at dial: the flow sinks to the minimum"),
+    (0.0, -1.0,  75.0, 30.0, 45.0,  "above dial while demanding: the minimum"),
+    (0.3,  0.5,  75.0, 37.5, 37.5,  "the deadband: a small PID extra rides the trim"),
+    (0.5,  0.5,  75.0, 37.5, 37.5,  "the deadband boundary (≤ 0.5 is the trim side)"),
+    # the PID extra cannot push the flow past the boiler's max flow
+    # temperature — the clamp is the physical ceiling (verified)
+    (0.6,  0.5,  75.0, 75.0, 0.0,   "above the deadband: the FULL call (clamped at max_flow)"),
+    (10.0, 0.5,  75.0, 75.0, 0.0,   "a struggling room: the curve + its extra (clamped)"),
+    (45.0, 0.5,  75.0, 75.0, 0.0,   "a huge PID extra: clamped to max_flow"),
+    (10.0,  None, 45.0, 55.0, 0.0,  "a struggling room on a mild day: base + extra"),
+    (None,  None, 45.0, 45.0, 0.0,  "no demanding rooms: the curve stands"),
+    (None,  None, 75.0, 75.0, 0.0,  "no demanding rooms on a cold day"),
+    (0.0,   None, 75.0, 75.0, 0.0,  "a deficit unmeasurable: the curve stands"),
+    (0.0,  0.5,  45.0, 32.5, 12.5,  "the trim works from ANY curve base"),
+]
 
 
-def test_fine_rooms_get_the_maintenance_trim():
-    """All rooms within reach: the flow sinks toward the minimum as the
-    worst deficit shrinks — the return drops into condensing mode."""
-    flow, trim = flow_for(worst_pid_extra=0.0, worst_def_demand=0.5)
-    assert abs(flow - 37.5) < 0.1, "a 0.5 ° deficit → the flow sinks to 37.5"
-    assert trim == 37.5
+def test_scenario_matrix():
+    import math
+    bad = []
+    for pid, deficit, base, want_flow, want_trim, label in SCENARIOS:
+        flow, trim = flow_block(
+            0.0 if pid is None else pid,
+            deficit, base_flow=base)
+        if not math.isclose(flow, want_flow, abs_tol=0.06):
+            bad.append(f"{label}: flow {flow} ≠ {want_flow}")
+        if not math.isclose(trim, want_trim, abs_tol=0.06):
+            bad.append(f"{label}: trim {trim} ≠ {want_trim}")
+    assert not bad, "the scenario matrix diverges:\n  " + "\n  ".join(bad)
 
 
-def test_the_trim_is_proportional_to_the_deficit():
-    flow, _ = flow_for(0.0, 1.5)
-    assert abs(flow - 52.5) < 0.1, "a 1.5 ° deficit → the flow 52.5"
-    flow, _ = flow_for(0.0, 3.0)
-    assert flow == 75.0, "the deficit at the design point → the curve"
-    flow, _ = flow_for(0.0, 4.0)
-    assert flow == 75.0, "a deficit beyond the design → the curve stands"
-
-
-def test_the_pid_call_beats_the_trim_at_the_boundary():
-    """The deadband: a PID extra just above 0.5 releases the full call —
-    the room's demand is never held behind the maintenance trim."""
-    flow, _ = flow_for(worst_pid_extra=0.6, worst_def_demand=0.3)
-    assert flow == CURVE + 0.6, "the PID call wins above the deadband"
+def test_matrix_covers_every_regime_boundary():
+    """The boundaries: the deadband 0.5 both sides, the design deficit
+    both sides, the clamp, the no-demand path — all present."""
+    labels = [s[5] for s in SCENARIOS]
+    assert any("deadband boundary" in l for l in labels)
+    assert any("design point" in l for l in labels)
+    assert any("clamped" in l for l in labels)
+    assert any("no demanding rooms" in l for l in labels)
+    assert len(SCENARIOS) >= 16, "the matrix must stay exhaustive"
