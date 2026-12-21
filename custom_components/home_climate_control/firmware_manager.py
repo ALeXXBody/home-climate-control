@@ -1019,9 +1019,17 @@ class FirmwareManager:
                 if rt.get("board_initiated"):
                     if age > self.OTA_HARD_TIMEOUT_S:
                         self._ota_rt.pop(node, None)
+                        # The card's last board-published state is 15 min
+                        # stale — displaying "downloading" forever would be
+                        # a UI lie. Clear it; fresh progress re-creates the
+                        # entry (and re-stamps board_initiated) if the
+                        # board is genuinely still working.
+                        dev.ota_state = ""
+                        dev.ota_progress = None
                         _LOGGER.info(
                             "stale board-published OTA state for %s expired "
-                            "quietly (display-only, never failed)", node)
+                            "quietly (display-only, never failed; card "
+                            "reset)", node)
                     continue
                 if last_msg is None and age > self.OTA_ACK_TIMEOUT_S:
                     if rt.get("verify_scheduled"):
@@ -1222,7 +1230,15 @@ class FirmwareManager:
                             getattr(msg, "topic", "?"))
             return
         if isinstance(data, dict) and node and valid_node_id(node):
-            self._early_mirror.setdefault(node, {})[kind] = data
+            buf = self._early_mirror.setdefault(node, {})
+            buf[kind] = data
+            # Bounded: a node that never announces discovery must not pin
+            # its buffers forever (the re-audit leak). 32 nodes is far
+            # beyond any real fleet; the oldest node's buffers drop first.
+            while len(self._early_mirror) > 32:
+                oldest = next(iter(self._early_mirror))
+                del self._early_mirror[oldest]
+                _LOGGER.debug("early-mirror buffer for %r evicted (cap)", oldest)
 
     @callback
     def _on_discovery(self, msg) -> None:

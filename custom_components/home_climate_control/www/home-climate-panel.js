@@ -791,8 +791,9 @@ class HomeClimatePanel extends HTMLElement {
   }
 
   async _sendCtl(node, key, value) {
+    let res;
     try {
-      await this._ws({
+      res = await this._ws({
         type: "home_climate_control/device_control",
         node_id: node,
         key,
@@ -800,6 +801,13 @@ class HomeClimatePanel extends HTMLElement {
       });
     } catch (err) {
       this._flashNotice(`Control failed (${key}): ${err.message || err}`);
+      return;
+    }
+    // A refusal (offline board, bad key…) is a NORMAL result, not an
+    // exception — showing nothing would repeat the "panel shows state
+    // the board never received" disease on the UI side.
+    if (res && res.ok === false) {
+      this._flashNotice(`Control refused (${key}): ${res.error || "unknown"}`);
     }
   }
 
@@ -816,8 +824,9 @@ class HomeClimatePanel extends HTMLElement {
         const el = q(k);
         if (el && el.value !== "") curve[k] = Number(el.value);
       }
+      let res;
       try {
-        await this._ws({
+        res = await this._ws({
           type: "home_climate_control/device_control",
           node_id: node,
           key: "weather_comp_cfg",
@@ -825,6 +834,10 @@ class HomeClimatePanel extends HTMLElement {
         });
       } catch (err) {
         this._flashNotice(`WC apply failed: ${err.message || err}`);
+        return;
+      }
+      if (res && res.ok === false) {
+        this._flashNotice(`WC apply refused: ${res.error || "unknown"}`);
       }
       return;
     }
@@ -868,11 +881,19 @@ class HomeClimatePanel extends HTMLElement {
       return;
     }
     try {
-      await this._ws({
+      const res = await this._ws({
         type: "home_climate_control/set_device_settings",
         node_id: node,
         settings: fields,
       });
+      if (res && res.ok === false) {
+        // the board refused (e.g. offline): do NOT claim success and do
+        // NOT clear the draft — the user's edits stay for a retry.
+        this._flashNotice(
+          `Settings refused: ${res.error || "unknown"} — draft kept`
+        );
+        return;
+      }
       this._flashNotice("Settings sent — board is saving and will reboot.");
       this._bsDraft = null;
     } catch (err) {
@@ -6526,11 +6547,18 @@ class HomeClimatePanel extends HTMLElement {
       this._busy[nodeId] = true;
       this._notice = null;
       this._showError(null);
-      await this._ws({
+      const res = await this._ws({
         type: "home_climate_control/flash_device",
         node_id: nodeId,
         ...(selection === "__custom__" ? { url } : { catalog_id: selection }),
       });
+      if (res && res.ok === false) {
+        // a refused flash (unknown device, no channel) must not read as
+        // "command sent" — surface it and stop the busy state honestly.
+        this._busy[nodeId] = false;
+        this._showError(res.error || "the flash was refused");
+        return;
+      }
       this._flashNotice(
         `Update command sent to ${nodeId}. It will report back after rebooting into the new firmware.`,
         8000

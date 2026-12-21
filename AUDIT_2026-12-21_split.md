@@ -165,3 +165,46 @@ The mirror/crypto design and the watchdog are solid; the wounds were in
 state ownership and lifecycle. The criticals' fix pattern (generation
 tags + liveness gates + restart-on-zombie) matches the house rules:
 every failure visible, cached values never impersonate live state.
+
+## RE-AUDIT (second pass, same day) — verify the fixes, hunt the fixes
+
+The owner ordered a repeat. Method: the full mechanical battery re-run on
+the current tree + targeted self-probes of every judgment call in the
+fix batches + deep reads of the two giants never audited (central.py,
+websocket_api.py — reviewers running in parallel, findings below).
+
+### Mechanical battery — clean, with intentional deltas
+
+- Surface diff vs `c07e08d`: the ONLY deltas are the deliberate ones
+  (`humidity_sensor_entity` removed as dead; `_aio` — a dead module
+  alias — gone with the import prune; `schedule_overlaps` flagged by the
+  raw scan but gate-enforced as a consumed re-export).
+- No duplicate defs, no duplicate class attrs, no new ghost reads, the
+  RestoreEntity bases hold, consumer imports all resolve, the consumer
+  getattr closure is clean.
+- Swallow census: **zero broad `except Exception: pass`** in the whole
+  package (187 broad handlers, all logging/handling).
+- Package-wide dead imports: none outside the gate-enforced re-export.
+- The split-invariants gates, the RestoreEntity gate and the firmware
+  audit gates all pass (864 tests green).
+
+### Wounds found IN the fix batches — fixed same pass
+
+1. **Board-initiated expiry left a lying card** (my own H2c fix): the
+   quiet expiry popped the attempt but left the card showing the last
+   board-published state — "downloading" forever after a board died
+   mid-self-flash. The expiry now also resets `ota_state`/`progress`
+   (honest unknown); fresh progress re-creates the entry.
+2. **Unbounded `_early_mirror`** (my own M12 fix): buffers for nodes
+   that never announce discovery were only evicted with their device —
+   never-discovered nodes pinned memory forever. Capped at 32 nodes,
+   oldest evicted (gated by a test).
+3. **Panel result-checks (defensive, not a bug)**: the audit had
+   claimed "the panel renders ok:False" — TRUE, but only because the
+   WS handlers convert refusals to `send_error` (exceptions). The
+   panel's own result-checking was absent: `_sendCtl`, the WC apply,
+   `set_device_settings` and `flash_device` now ALSO check
+   `res.ok === false` and surface the refusal text — belt-and-braces
+   against any future handler that forgets the send_error convention;
+   the settings draft is kept on refusal instead of claiming "Settings
+   sent".

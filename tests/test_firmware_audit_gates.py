@@ -87,6 +87,20 @@ def test_wc_keys_get_the_routed_error_not_unsupported():
     assert not res["ok"] and "async_apply_wc_curve" in res["error"]
 
 
+def test_early_mirror_buffer_is_bounded():
+    """The re-audit leak: nodes that never announce discovery pinned their
+    buffered cfg/ctl forever — the cap evicts the oldest."""
+    m = _mgr()
+    msg = MagicMock()
+    msg.payload = '{"a": 1}'
+    for i in range(40):
+        msg.topic = f"hcs/hcs-node{i:02d}/ctl"
+        m._buffer_early_mirror("ctl", f"hcs-node{i:02d}", msg)
+    assert len(m._early_mirror) == 32, "the buffer must stay bounded"
+    assert "hcs-node00" not in m._early_mirror, "the oldest node drops first"
+    assert "hcs-node39" in m._early_mirror, "the newest node survives"
+
+
 # ── C1: a stale verifier must never write a newer attempt's card ────────
 
 def test_stale_generation_verifier_bails_instantly_without_writing():
