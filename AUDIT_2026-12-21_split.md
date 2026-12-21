@@ -73,5 +73,64 @@ remain in use.
   restart and need re-setting by hand (or by b42's restore from the
   saved states — note: b42 restores what b41 SAVED, which is the
   already-reset values; the dials must be re-set once regardless).
-- Pending: the firmware_manager.py deep read (running separately) —
-  findings land in the next revision of this document.
+- Pending: the firmware_manager.py deep read — DONE, see below.
+
+## firmware_manager.py — the deep read (2026-12-21, second pass)
+
+The module manages the **HCS ESP boiler boards** (not TRVZB firmware —
+the briefing corrected on arrival). Findings ranked; all four criticals
+FIXED and gated the same day. 862 tests green.
+
+### Critical — fixed + gated (`tests/test_firmware_audit_gates.py`)
+
+| # | Finding | Fix |
+|---|---------|-----|
+| C1 | **False-success OTA race**: every flash spawned an 8-minute HTTP verifier; a re-flash left the OLD verifier alive, seeing the board at ITS target and flipping the NEW attempt to "done/100%" — a silent false success | generation counter on every attempt (`_ota_rt[...]["gen"]`); the verifier + the watchdog's before-fail probes bail when the node's generation moved on; the new trigger cancels the previous verifier task; the board-initiated attempts get their own generation |
+| C2 | **Zombie manager**: a cold-boot MQTT race left the manager cached-but-never-started forever — empty device lists and, worse, the boiler backend's HTTP status poll silently disabled (its IP comes only from `mgr.devices`) | `async_setup_firmware_manager` restarts a cached manager whose `_unsub is None` (start is idempotent); warns by name |
+| C3 | **Mid-flash prune**: DEVICE_TTL (600 s) < OTA_HARD_TIMEOUT (900 s) — a silent board at minute 11 was pruned with its attempt, watchdog and failure notification | `_prune_stale` never prunes a node with a live `_ota_rt` entry |
+| C4 | **Phantom control state**: control/curve/settings writes to an OFFLINE board published into the void yet echoed into the local mirror — the panel showed state the board never received | all three write paths refuse with `{"ok": False, "error": "board is offline …"}`; the typed OTA password is still kept (local bookkeeping) |
+| M6 | The routed WC-key error was unreachable (sat after the CONTROL_KEYS lookup) | moved before the lookup — callers get "use async_apply_wc_curve" |
+| M1 | `_wipe_retained` logged success BEFORE the publish (fire-and-forget) | logs after; a failed wipe is no longer claimed done |
+| M7 | `_board_admin_pw` was a CLASS-level dict (cross-instance leak) + silent save failures | instance dict in `__init__`; save failures warn |
+| M10 | The cooldown probe's except path bypassed the cooldown and fired an update check | fails CLOSED: logs and stays quiet |
+| H2(a) | `async_forget` left the retained `hcs/<node>/ota` blob — a ghost "downloading" replaying on reconnect | the ota topic joins the wipe list |
+
+### Remaining queue (found, NOT yet fixed — next batch)
+
+- **H1 — OWNER DECISION NEEDED**: `latest.json` is a fleet-wide
+  self-flash channel (every board pulls the newest signed release within
+  ~6 h of publication, automatically, on every HA restart). Secure
+  (sha256 + pinned ECDSA, drafts/prereleases excluded) but it is an
+  automatic multi-board reflash channel with no config gate — against
+  the shadow-mode rule unless the owner declares it intended.
+- **H2(b)(c)**: the grace window replays retained `hcs/+/ota` (ghost
+  attempts → ghost failure notifications); partial fix shipped (the
+  forget wipe + per-attempt generations); the watchdog's display-only
+  handling for board-initiated attempts is queued.
+- **H3**: the flash WS command blocks minutes (catalog refresh + image
+  download + ECDSA verify inline before the board is told anything).
+- **M2** catalog fetch failure is invisible (debug-only) + two WS
+  handlers can hang 20 s on it; **M3** full-body read before the 10 MB
+  cap (OOM vector); **M4** mirror URL built from an arbitrary online
+  board's IP; **M8** `_purge_mirror_pair` ignores instance MIRROR_DIR;
+  **M9** on-loop hashing/ECDSA/stat/socket work; **M11** `async_stop`
+  orphans the debounced check + verifiers + post-grace ping; **M12**
+  retained cfg/ctl replays dropped during grace (cockpit starts empty).
+- **Cleanup**: F1 dead bookkeeping (`STALE_AFTER`, `api_ota`,
+  `last_ota_url`, `mirror_withheld` write-only); F2 16 function-local
+  re-imports; F3 two version parsers (`_ver_tuple` vs
+  update_checker.version_tuple); F5 MagicMock test shim in prod; F6
+  "flashing" displayed as "rebooting"; F7 GET with a clearing side
+  effect; F8 the SSRF docstring oversells the guard (any private-range
+  IP passes — acceptable given MQTT privilege, but say so); F9 malformed
+  MQTT payloads dropped silently; F10 `has_hcs` default-arg semantics.
+- **Adjacent drift (flagged)**: `websocket_api.py:2633-2639`
+  `ws_link_board`'s vol schema declares `entry_id` twice;
+  `tests/test_ota_trigger.py` `_make_hass` is broken/dead scaffolding.
+
+### Verdict honored
+
+The mirror/crypto design and the watchdog are solid; the wounds were in
+state ownership and lifecycle. The criticals' fix pattern (generation
+tags + liveness gates + restart-on-zombie) matches the house rules:
+every failure visible, cached values never impersonate live state.

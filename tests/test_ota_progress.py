@@ -183,6 +183,8 @@ async def test_verify_before_fail_accepts_mqtt_version_mid_retry(mgr):
         "went_offline": True,
         "notified": False,
         "verify_scheduled": True,
+        "gen": 0,   # the generation contract: the verifier bails on any
+        # rt whose gen differs from its own (the C1 false-success race)
     }
 
     async def _no_http(_dev):
@@ -452,6 +454,7 @@ def test_watchdog_stall_verifies_over_http_success(mgr, monkeypatch):
         "msg_at": None,
         "went_offline": False,
         "notified": False,
+        "gen": 0,
     }
     asyncio.run(
         m._async_verify_before_fail("hcs-a", "update stalled (no progress for 2 min)")
@@ -479,6 +482,7 @@ def test_watchdog_stall_http_unreachable_fails(mgr, monkeypatch):
         "msg_at": None,
         "went_offline": False,
         "notified": False,
+        "gen": 0,
     }
     asyncio.run(
         m._async_verify_before_fail("hcs-a", "update stalled (no progress for 2 min)")

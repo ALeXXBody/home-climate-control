@@ -307,6 +307,10 @@ class FirmwareManager:
         self._check_task = None
         self.hass = hass
         self.devices: dict[str, HcsDevice] = {}
+        # Per-INSTANCE board passwords: the old class-level dict was shared
+        # across every manager ever constructed (tests, reloads) — the
+        # cross-instance leak the comment below claimed fixed (M7).
+        self._board_admin_pw: dict[str, str] = {}
         self._grace_until = 0.0  # monotonic; retained-replay window after start
         self._wiped: set[str] = set()
         self._flowed_nodes: set[str] = set()
@@ -316,9 +320,15 @@ class FirmwareManager:
         self._unsub = None
         self.catalog: list[dict[str, str]] = list(DEFAULT_CATALOG)
         self._catalog_at: float = 0.0
-        # node -> {"started_at","msg_at","went_offline","notified"} for the
-        # running OTA attempt (kept out of HcsDevice so to_dict stays clean)
+        # node -> {"started_at","msg_at","went_offline","notified","gen"} for
+        # the running OTA attempt (kept out of HcsDevice so to_dict stays
+        # clean). "gen" tags the attempt: an older verifier must never write
+        # state over a newer one (the 2026-12-21 false-success race).
         self._ota_rt: dict[str, dict[str, Any]] = {}
+        self._ota_gen = 0
+        # node -> the live HTTP-verifier task; a new flash cancels the
+        # previous one (two pollers writing the same card is the race).
+        self._verify_tasks: dict[str, Any] = {}
         self._watchdog_task: Any = None
         self._unsub_ota = None
         # Entities (the firmware update entity) that re-read device versions
@@ -352,10 +362,14 @@ class FirmwareManager:
         if topic in self._wiped and not force:
             return
         self._wiped.add(topic)
-        _LOGGER.info("Wiping stale retained payload on %s", topic)
 
         async def _do() -> None:
             await mqtt.async_publish(self.hass, topic, "", qos=0, retain=True)
+            # Success is logged AFTER the publish: the old code logged the
+            # wipe first and ran the publish fire-and-forget — a broker
+            # hiccup left the stale blob alive while the log claimed it
+            # was gone (M1, 2026-12-21 audit).
+            _LOGGER.info("Wiped stale retained payload on %s", topic)
 
         self.hass.async_create_task(_do())
 
@@ -391,12 +405,17 @@ class FirmwareManager:
             store = Store(self.hass, 6, "hcc_board_admin_pw")
             self._board_admin_store = store
         if not self._board_admin_store_ready:
+            # A dropped password resurfaces only as a later "board requires
+            # auth" flash error — name the real cause here (M7).
+            _LOGGER.warning(
+                "board admin password could not be saved (the password "
+                "store is not loaded yet) — it will be lost on restart")
             return
         try:
             await store.async_save(dict(self._board_admin_pw))
         except Exception:  # noqa: BLE001
-            _LOGGER.debug("best-effort step failed", exc_info=True)
-            pass
+            _LOGGER.warning("board admin password store save failed",
+                            exc_info=True)
 
     def _demo_mode(self) -> bool:
         return any(
@@ -624,18 +643,27 @@ class FirmwareManager:
         """Replicate a board Control-page action over MQTT."""
         if not valid_node_id(node_id):
             return {"ok": False, "error": "invalid node id"}
-        fmt = self.CONTROL_KEYS.get(key)
         dev = self.devices.get(node_id)
+        if key in ("wc_ref", "wc_design", "wc_fmax", "wc_fmin",
+                   "weather_comp_cfg"):
+            # A routed error, not "unsupported": these keys belong to
+            # async_apply_wc_curve. The old check sat AFTER the
+            # CONTROL_KEYS lookup and was unreachable (M6, 2026-12-21
+            # audit) — a caller got the misleading unsupported-key text.
+            return {"ok": False, "error": "use async_apply_wc_curve"}
+        fmt = self.CONTROL_KEYS.get(key)
         if not fmt or not dev:
             return {"ok": False, "error": f"unsupported key: {key}"}
+        if not dev.online:
+            # A non-retained publish to a sleeping board is lost forever,
+            # yet the old code echoed the value into the local mirror —
+            # the panel then showed state the board never received
+            # (2026-12-21 audit, C4: the cached-value-vs-live-state class).
+            return {"ok": False, "error": "board is offline — command not sent"}
         try:
             payload = fmt(value)
         except (TypeError, ValueError):
             return {"ok": False, "error": "bad value"}
-
-        wc_keys = {"wc_ref", "wc_design", "wc_fmax", "wc_fmin"}
-        if key in wc_keys or key == "weather_comp_cfg":
-            return {"ok": False, "error": "use async_apply_wc_curve"}
 
         await mqtt.async_publish(
             self.hass, f"hcs/{node_id}/set/{key}", payload, 0, False
@@ -661,6 +689,10 @@ class FirmwareManager:
         # NaN/inf and absurd magnitudes must never reach heating hardware
         if not all(math.isfinite(v) and abs(v) <= 200.0 for v in vals):
             return {"ok": False, "error": "curve values out of range"}
+        if not dev.online:
+            # Same C4 gate as async_send_control: a lost publish must not
+            # echo into the mirror as if the board accepted the curve.
+            return {"ok": False, "error": "board is offline — curve not sent"}
         body = ",".join(f"{round(v, 1)}" for v in vals)
         await mqtt.async_publish(
             self.hass, f"hcs/{node_id}/set/weather_comp_cfg", body, 0, False
@@ -736,6 +768,14 @@ class FirmwareManager:
             self._board_admin_pw[node_id] = str(clean["ota_password"])
             self.hass.async_create_task(self._async_save_board_admin_pw())
 
+        if not dev.online:
+            # The password above is stored regardless (local bookkeeping the
+            # user typed once); but the push itself to a sleeping board is
+            # lost forever and the old code still echoed the settings into
+            # the mirror (C4, 2026-12-21 audit).
+            return {"ok": False,
+                    "error": "board is offline — settings not sent"}
+
         topic = f"hcs/{node_id}/set/settings"
         await mqtt.async_publish(
             self.hass, topic, json.dumps(clean), 0, False
@@ -793,6 +833,7 @@ class FirmwareManager:
         if dev is None or not isinstance(data, dict):
             return
         state = str(data.get("state") or "")
+        self._ota_gen += 1
         rt = self._ota_rt.setdefault(
             node,
             {
@@ -800,6 +841,10 @@ class FirmwareManager:
                 "msg_at": None,
                 "went_offline": False,
                 "notified": False,
+                # A board-initiated attempt gets its OWN generation: any
+                # older verifier for a manager-started flash self-retires
+                # instead of writing over this one (C1's guard contract).
+                "gen": self._ota_gen,
             },
         )
         rt["msg_at"] = time.monotonic()
@@ -892,7 +937,8 @@ class FirmwareManager:
                 else f"board rebooted; confirming v{target} over HTTP"
             )
             self.hass.async_create_task(
-                self._async_verify_before_fail(node, reason)
+                self._async_verify_before_fail(
+                    node, reason, gen=rt.get("gen", 0))
             )
 
     async def _ota_watchdog(self) -> None:
@@ -920,6 +966,7 @@ class FirmwareManager:
                             node,
                             "board did not acknowledge the update command "
                             "(offline, or running firmware older than v1.1.1)",
+                            gen=rt.get("gen", 0),
                         )
                     )
                 elif (
@@ -933,7 +980,8 @@ class FirmwareManager:
                     rt["verify_scheduled"] = True
                     self.hass.async_create_task(
                         self._async_verify_before_fail(
-                            node, "update stalled (no progress for 2 min)"
+                            node, "update stalled (no progress for 2 min)",
+                            gen=rt.get("gen", 0),
                         )
                     )
                 elif age > self.OTA_HARD_TIMEOUT_S:
@@ -957,7 +1005,9 @@ class FirmwareManager:
         except Exception:  # noqa: BLE001
             return None
 
-    async def _async_verify_before_fail(self, node: str, reason: str) -> None:
+    async def _async_verify_before_fail(
+        self, node: str, reason: str, gen: int = 0
+    ) -> None:
         """Last-chance check before the watchdog fails an attempt.
 
         Some boards never publish recognizable state transitions to the ota
@@ -967,7 +1017,10 @@ class FirmwareManager:
 
         Retries briefly: right after reboot the HTTP stack is often still
         down while MQTT LWT already says online (false-fail race).
-        """
+
+        An attempt older than the current generation must never fail a
+        NEWER attempt (the C1 race class): bail when the node's rt has
+        moved on."""
         import asyncio
 
         rt = self._ota_rt.get(node)
@@ -981,6 +1034,8 @@ class FirmwareManager:
         http_version: str | None = None
         # Up to ~25s of probes while the board finishes boot / HTTP.
         for attempt in range(5):
+            if (self._ota_rt.get(node) or {}).get("gen") != gen:
+                return  # a newer attempt owns this node now
             if dev.ota_state not in {"starting", "downloading", "rebooting"}:
                 return
             # Fresh MQTT version may have landed while we waited.
@@ -1069,6 +1124,16 @@ class FirmwareManager:
             except (ValueError, TypeError):
                 continue
             if (now - seen).total_seconds() > self.DEVICE_TTL:
+                # A live OTA attempt pins its board: DEVICE_TTL (600 s) is
+                # SHORTER than OTA_HARD_TIMEOUT_S (900 s), so pruning a
+                # mid-flash board deleted the attempt, blinded the watchdog
+                # and swallowed the failure notification (2026-12-21
+                # audit, C3) — a flash that died at minute 11 left NO trace.
+                if node in self._ota_rt:
+                    _LOGGER.info(
+                        "board %s went silent during an OTA attempt — kept "
+                        "for the attempt's failure path", node)
+                    continue
                 _LOGGER.debug("pruning stale device %s", node)
                 del self.devices[node]
                 # An in-flight OTA attempt must not outlive its device.
@@ -1197,7 +1262,11 @@ class FirmwareManager:
                 else:
                     self._hass.async_create_task(self._trigger_update_check())
             except Exception:  # noqa: BLE001
-                self._hass.async_create_task(self._trigger_update_check())
+                # Fail CLOSED to the quiet behavior: the cooldown exists to
+                # stop reboot churn from thrashing update checks — an error
+                # here must not bypass it and fire one (M10, 2026-12-21).
+                _LOGGER.info("update-check cooldown probe failed — staying "
+                             "quiet for this cycle", exc_info=True)
 
         # HA discovery: only offer a setup card when NO HCS integration
         # exists yet. One HCS entry already follows every live board — a
@@ -1287,13 +1356,14 @@ class FirmwareManager:
             f"hcs/{node_id}/online",
             f"hcs/{node_id}/cfg",
             f"hcs/{node_id}/ctl",
+            f"hcs/{node_id}/ota",   # a stale retained progress blob would
+            # replay a ghost "downloading" on the next reconnect (H2)
         ):
             self._wipe_retained(topic, force=True)
         _LOGGER.info("Board %s removed from device list", node_id)
         return {"ok": True, "node_id": node_id}
 
     last_ota_url: str | None = None
-    _board_admin_pw: dict[str, str] = {}
     _board_admin_store_ready = False
 
     # Instance-level: test suites patch this per-instance; a global class
@@ -1568,11 +1638,14 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         dev.ota_progress = 0
         dev.ota_error = ""
         dev.ota_target_version = target_version or ""
+        self._ota_gen += 1
+        gen = self._ota_gen
         self._ota_rt[node_id] = {
             "started_at": time.monotonic(),
             "msg_at": None,
             "went_offline": False,
             "notified": False,
+            "gen": gen,
         }
 
         # Quiet update-entity / notification thrash while the board reboots.
@@ -1670,8 +1743,13 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         # Independent delivery proof: read the version straight from the
         # board's portal over HTTP. MQTT progress feeds can be blind (same
         # zombie class), so the only trustworthy verification is direct.
-        self.hass.async_create_task(
-            self._async_verify_ota_over_http(node_id, target_version)
+        # A NEW flash cancels the previous verifier — two pollers writing
+        # one card is the false-success race (2026-12-21 audit, C1).
+        old = self._verify_tasks.pop(node_id, None)
+        if old is not None and not old.done():
+            old.cancel()
+        self._verify_tasks[node_id] = self.hass.async_create_task(
+            self._async_verify_ota_over_http(node_id, target_version, gen)
         )
 
         return {
@@ -1829,30 +1907,42 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         _LOGGER.debug("latest.json updated: %s", dict(manifest_boards))
 
     async def _async_verify_ota_over_http(
-        self, node_id: str, target_version: str | None
+        self, node_id: str, target_version: str | None, gen: int = 0
     ) -> None:
         """Direct HTTP proof the update really installed.
 
         Polls the board's own portal for the version; when it matches the
         target this writes the ota_state even if the MQTT progress feed
         never arrived (the zombie-session class blinded the progress bar
-        on the exact updates users watch fail)."""
+        on the exact updates users watch fail).
+
+        An attempt older than the current generation must never write
+        state: the owner re-flashed and the old verifier seeing the board
+        at ITS target is exactly the false-success that hides a failed
+        update (2026-12-21 audit, C1)."""
         import asyncio
 
-        dev = self.devices.get(node_id)
-        if dev is None or not dev.ip or not _safe_device_host(dev.ip):
-            return
-        api = f"http://{dev.ip}/api/status"
-        session = async_get_clientsession(self.hass)
+        target = (target_version or "").strip().lstrip("vV")
+        version = None
         for attempt in range(24):
+            # A newer attempt owns the card now — this poller is history.
+            # Checked BEFORE the sleep: a stale verifier dies instantly,
+            # it must not even wait out its first 20 s tick.
+            if (self._ota_rt.get(node_id) or {}).get("gen") != gen:
+                return
             await asyncio.sleep(20)
+            dev = self.devices.get(node_id)  # fresh each poll: the device
+            if dev is None or not dev.ip or not _safe_device_host(dev.ip):
+                return  # may have been re-created mid-attempt
+            api = f"http://{dev.ip}/api/status"
+            session = async_get_clientsession(self.hass)
             try:
                 async with session.get(api, timeout=8) as resp:
                     data = await resp.json(content_type=None)
             except Exception:  # noqa: BLE001  # reboot in progress: keep polling
                 continue
             version = str(data.get("version") or "").strip().lstrip("vV")
-            if target_version and version == target_version:
+            if target and version == target:
                 dev.ota_state = "done"
                 dev.ota_progress = 100
                 dev.ota_error = ""
@@ -1864,7 +1954,7 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         # MQTT progress reporting may still land; leave its state alone.
         _LOGGER.info(
             "OTA HTTP verification window closed for %s (last seen version %r)",
-            node_id, version if "version" in dir() else None,
+            node_id, version,
         )
 
     async def async_get_ot_log(self, node_id: str, clear: bool = False) -> dict[str, Any]:
@@ -1935,5 +2025,15 @@ async def async_setup_firmware_manager(hass: HomeAssistant) -> FirmwareManager:
     if mgr is None:
         mgr = FirmwareManager(hass)
         store["firmware_manager"] = mgr
+        await mgr.async_start()
+    elif mgr._unsub is None:
+        # Cold-boot MQTT race: the first start bailed before subscribing
+        # and the old comment promised "retrying on next reload" that the
+        # cache made impossible — a zombie manager serving empty lists and
+        # (worse) silently disabling the boiler backend's HTTP status poll
+        # (2026-12-21 audit, C2). async_start is idempotent, so re-starting
+        # a live manager is a no-op.
+        _LOGGER.warning("firmware manager was never started (MQTT race at "
+                        "boot) — restarting it now")
         await mgr.async_start()
     return mgr

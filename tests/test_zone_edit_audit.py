@@ -443,6 +443,7 @@ def test_verify_ota_over_http_confirms_the_version_flip():
     feed is blind."""
     import custom_components.home_climate_control.firmware_manager as fm
     mgr, dev, hass = _fm_with_device()
+    mgr._ota_rt["hcs-a"] = {"gen": 0}  # the attempt the verifier belongs to
     session = MagicMock()
     versions = iter([{"version": "1.5.26"}, {"version": "1.5.27"}])
     class _JsonResp(_RespCtx):
