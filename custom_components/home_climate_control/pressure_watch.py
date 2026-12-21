@@ -25,23 +25,39 @@ from homeassistant.helpers.storage import Store
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY = "home_climate_control_pressure"
-STORAGE_VERSION = 1
+STORAGE_VERSION = 2
 KEEP_DAYS = 45
 
 LOW_PRESSURE_BAR = 0.8
 SLOW_LOSS_BAR = 0.3
 SLOW_LOSS_WINDOW_D = 7
-TOPUP_RISE_BAR = 0.15
-TOPUP_WINDOW_D = 30
+TOPUP_STEP_BAR = 0.3
+TOPUP_HOLD_D = 2
 
 
-def evaluate_pressure(days: dict[str, float]) -> dict:
-    """Pure: pressure history (day -> last bar) → trend facts."""
+def evaluate_pressure(days: dict[str, float], latest: float | None = None) -> dict:
+    """Pure: pressure history (day -> the day's MINIMUM bar) → trend facts.
+
+    THE DAY MINIMUM is the static floor: it occurs when the system is at
+    its coolest and still, so it is immune to the noise that dominates
+    raw readings — the DHW cycles warming the boiler body (+0.1..+0.4
+    bar with the CH pump off), the CH heat-ups, the pump state. The
+    false-alarm incident (2026-12-09): raw day-over-day deltas counted
+    three "top-ups" that were thermal swings; the static floor was FLAT
+    for ten days (1.50-1.70, Δ0.00 between halves).
+
+    * low_now — the latest raw reading is below the sealed-system floor
+    * slow_loss — the FLOOR fell ≥ 0.3 bar between the oldest and newest
+      day of a ≥ 7-day window (a real leak drags the floor down)
+    * topups_30d — the floor STEPPED UP ≥ 0.3 bar AND HELD for ≥ 2 days
+      (a real refill is a sustained step, not a swing)
+    """
     out = {
         "latest": None,
         "low_now": False,
         "slow_loss": False,
         "topups_30d": 0,
+        "floor": None,
         "days": len(days),
     }
     if not days:
@@ -50,27 +66,38 @@ def evaluate_pressure(days: dict[str, float]) -> dict:
     vals = [days[k] for k in keys if isinstance(days[k], (int, float))]
     if not vals:
         return out
-    latest = vals[-1]
-    out["latest"] = round(latest, 2)
-    out["low_now"] = latest < LOW_PRESSURE_BAR
+    out["latest"] = round(latest, 2) if latest is not None else None
+    out["low_now"] = latest is not None and latest < LOW_PRESSURE_BAR
+    out["floor"] = round(min(vals), 2)
 
-    # slow loss: compare against the oldest sample of a ≥ 7-day window
+    # slow loss: the FLOOR falling across a ≥ 7-day window
     if len(keys) >= SLOW_LOSS_WINDOW_D:
         first = keys[0]
         try:
             d0 = dtmod.date.fromisoformat(first)
             d1 = dtmod.date.fromisoformat(keys[-1])
             if (d1 - d0).days >= SLOW_LOSS_WINDOW_D:
-                out["slow_loss"] = (days[first] - latest) >= SLOW_LOSS_BAR
+                out["slow_loss"] = (days[first] - days[keys[-1]]) >= SLOW_LOSS_BAR
         except ValueError:
             pass
 
-    # top-ups: day-over-day rises ≥ 0.15 bar within the last 30 days
-    recent = keys[-TOPUP_WINDOW_D:]
+    # top-ups: the floor stepping up ≥ 0.3 bar AND holding ≥ 2 days —
+    # a sustained step is a refill; a swing returns to the floor
+    recent = keys[-30:]
     topups = 0
-    for a, b in zip(recent, recent[1:]):
-        if days[b] - days[a] >= TOPUP_RISE_BAR:
-            topups += 1
+    for i, k in enumerate(recent):
+        if i == 0:
+            continue
+        prev_keys = recent[:i]
+        if not prev_keys:
+            continue
+        base = min(days[pk] for pk in prev_keys)
+        if days[k] - base >= TOPUP_STEP_BAR:
+            hold = [days[hk] for hk in recent[i:]
+                    if (dtmod.date.fromisoformat(hk)
+                        - dtmod.date.fromisoformat(k)).days < TOPUP_HOLD_D]
+            if hold and min(hold) >= days[k] - 0.1:
+                topups += 1
     out["topups_30d"] = topups
     return out
 
@@ -107,7 +134,9 @@ class PressureWatch:
             _LOGGER.debug("pressure history save failed", exc_info=True)
 
     def observe(self, bar: float | None, now: float | None = None) -> bool:
-        """Record today's latest pressure. True when the history changed."""
+        """Record the day's MINIMUM pressure (the static floor). True when
+        the history changed. The last-reading semantics fed the thermal
+        noise straight into the verdicts — the minimum cannot."""
         if bar is None:
             return False
         try:
@@ -118,8 +147,10 @@ class PressureWatch:
             return False
         t = float(now) if now is not None else __import__("time").time()
         day = dtmod.datetime.fromtimestamp(t).strftime("%Y-%m-%d")
-        if self.days.get(day) == bar:
-            return False
+        prev = self.days.get(day)
+        self._latest = bar
+        if prev is not None and bar >= prev:
+            return False   # the floor only moves DOWN within a day
         self.days[day] = bar
         keys = sorted(self.days)
         if len(keys) > KEEP_DAYS:
@@ -128,7 +159,8 @@ class PressureWatch:
         return True
 
     def evaluate(self) -> dict:
-        return evaluate_pressure(self.days)
+        return evaluate_pressure(self.days,
+                                 getattr(self, "_latest", None))
 
     def as_dict(self) -> dict:
         return {

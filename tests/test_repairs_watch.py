@@ -224,8 +224,12 @@ def test_topup_pattern_raises_warning_after_history():
     with patch("custom_components.home_climate_control.repairs_watch.ir") as ir:
         ir.async_create_issue = MagicMock()
         d0 = dt.date.fromisoformat("2026-11-04")
-        for i, bar in enumerate([0.9, 1.1, 1.05, 1.25, 1.05, 1.25, 1.05, 1.25]):
+        # the static-floor semantics: the DAILY MINIMA step up ≥0.3 bar
+        # and HOLD — a sustained step is a refill; raw swings are not
+        for i, bar in enumerate([1.05, 1.05, 1.05, 1.05, 1.05,
+                                 1.45, 1.45, 1.45]):
             w._pressure.days[(d0 + dt.timedelta(days=i)).isoformat()] = bar
+        w._pressure._latest = 1.45
         asyncio.run(w.async_tick())
         ids = [c.args[2] for c in ir.async_create_issue.call_args_list]
         assert "boiler_pressure_topups" in ids
