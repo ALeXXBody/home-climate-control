@@ -467,7 +467,16 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                         if getattr(zone, "co2", None) is not None
                         else False
                     ),
-                    "valve_pct": getattr(zone, "_valve_pct", None),
+                    "valve_pct": (
+                        # THE CURRENT DEMAND, recomputed fresh — the last
+                        # drive write is cadence-lagged and disagreed with
+                        # the chip's live demand state (the owner's
+                        # "66% but closed" incident: the pill froze while
+                        # the room reached its dial)
+                        zone.valve_want_pct()
+                        if getattr(zone, "heater_control", "") == "valve"
+                        and callable(getattr(zone, "valve_want_pct", None))
+                        else getattr(zone, "_valve_pct", None)),
                     "coast_deg": getattr(zone, "_coast_deg", None),
                     "guidance": list(getattr(zone, "_route_guidance", []) or []),
                     "coast_pushed_sp": getattr(zone, "_coast_pushed_sp", None),

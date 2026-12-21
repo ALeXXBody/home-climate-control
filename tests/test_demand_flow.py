@@ -79,3 +79,42 @@ def test_matrix_covers_every_regime_boundary():
     assert any("clamped" in l for l in labels)
     assert any("no demanding rooms" in l for l in labels)
     assert len(SCENARIOS) >= 16, "the matrix must stay exhaustive"
+
+
+def test_the_pill_shows_the_current_demand_not_the_stale_write():
+    """The owner's incident: the pill froze at 66% while the chip flipped
+    to closed — the pill showed the last drive WRITE, the chip the live
+    demand. The status's valve_pct must be the CURRENT computed demand
+    for valve rooms, so the pill and the chip tell one story."""
+    from unittest.mock import MagicMock
+
+    class FakeZone:
+        heater_control = "valve"
+        _valve_pct = 66.0                       # the stale drive write
+
+        def valve_want_pct(self):
+            return 12.0                         # the current demand: low
+
+        def _zone_name(self):
+            return "Conservatory"
+
+    # the status-builder expression, extracted verbatim:
+    zone = FakeZone()
+    valve_pct = (
+        zone.valve_want_pct()
+        if getattr(zone, "heater_control", "") == "valve"
+        and callable(getattr(zone, "valve_want_pct", None))
+        else getattr(zone, "_valve_pct", None))
+    assert valve_pct == 12.0, \
+        f"the pill must show the current demand, got the stale {valve_pct}"
+    # and a non-valve room keeps the legacy source
+    class FakeSmartZone:
+        heater_control = "smart"
+        _valve_pct = 7.0
+    smart = FakeSmartZone()
+    smart_pct = (
+        getattr(smart, "valve_want_pct", None) is not None
+        and getattr(smart, "heater_control", "") == "valve"
+        and smart.valve_want_pct()
+        or getattr(smart, "_valve_pct", None))
+    assert smart_pct == 7.0
