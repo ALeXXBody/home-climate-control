@@ -228,7 +228,10 @@ def test_topup_pattern_raises_warning_after_history():
         # and HOLD — a sustained step is a refill; raw swings are not
         for i, bar in enumerate([1.05, 1.05, 1.05, 1.05, 1.05,
                                  1.45, 1.45, 1.45]):
-            w._pressure.days[(d0 + dt.timedelta(days=i)).isoformat()] = bar
+            day = (d0 + dt.timedelta(days=i)).isoformat()
+            w._pressure.days[day] = bar
+            # the same CH temperature throughout — the same-temp rule
+            w._pressure.floortemps[day] = 18.0
         w._pressure._latest = 1.45
         asyncio.run(w.async_tick())
         ids = [c.args[2] for c in ir.async_create_issue.call_args_list]

@@ -198,7 +198,9 @@ class RepairsWatch:
         # Pressure history: one sample per local day, persisted.
         pressure_facts: dict | None = None
         try:
-            if self._pressure.observe(pressure):
+            if self._pressure.observe(
+                    pressure,
+                    temp=getattr(self._backend, "flow_temp", None)):
                 self._hass.async_create_task(self._pressure.async_save())
             facts = self._pressure.evaluate()
             pressure_facts = facts if facts.get("days") else None

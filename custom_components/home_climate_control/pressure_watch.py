@@ -25,8 +25,12 @@ from homeassistant.helpers.storage import Store
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY = "home_climate_control_pressure"
-STORAGE_VERSION = 2
+STORAGE_VERSION = 3
 KEEP_DAYS = 45
+# the slow-loss / topup comparisons run only between floors observed at
+# near-equal CH temperatures (the owner's requirement): a colder day
+# cools the resting water and reads a lower floor — weather, not a leak
+TEMP_MATCH_DELTA = 3.0
 
 LOW_PRESSURE_BAR = 0.8
 SLOW_LOSS_BAR = 0.3
@@ -35,7 +39,8 @@ TOPUP_STEP_BAR = 0.3
 TOPUP_HOLD_D = 2
 
 
-def evaluate_pressure(days: dict[str, float], latest: float | None = None) -> dict:
+def evaluate_pressure(days: dict[str, float], latest: float | None = None,
+                      temps: dict[str, float] | None = None) -> dict:
     """Pure: pressure history (day -> the day's MINIMUM bar) → trend facts.
 
     THE DAY MINIMUM is the static floor: it occurs when the system is at
@@ -70,16 +75,51 @@ def evaluate_pressure(days: dict[str, float], latest: float | None = None) -> di
     out["low_now"] = latest is not None and latest < LOW_PRESSURE_BAR
     out["floor"] = round(min(vals), 2)
 
-    # slow loss: the FLOOR falling across a ≥ 7-day window
+    # slow loss: the FLOOR falling across a ≥ 7-day window — compared
+    # only between floors observed at near-equal CH temperatures. A
+    # colder stretch cools the resting water and reads lower: weather,
+    # not a leak (the owner's requirement).
+    temps = temps or {}
+    out["floors_comparable"] = False
     if len(keys) >= SLOW_LOSS_WINDOW_D:
         first = keys[0]
         try:
             d0 = dtmod.date.fromisoformat(first)
             d1 = dtmod.date.fromisoformat(keys[-1])
-            if (d1 - d0).days >= SLOW_LOSS_WINDOW_D:
-                out["slow_loss"] = (days[first] - days[keys[-1]]) >= SLOW_LOSS_BAR
+            span_ok = (d1 - d0).days >= SLOW_LOSS_WINDOW_D
         except ValueError:
-            pass
+            span_ok = False
+        if span_ok:
+            t_a = temps.get(first)
+            t_b = temps.get(keys[-1])
+            if (isinstance(t_a, (int, float)) and isinstance(t_b, (int, float))
+                    and abs(float(t_a) - float(t_b)) <= TEMP_MATCH_DELTA):
+                out["floors_comparable"] = True
+                out["slow_loss"] = (days[first] - days[keys[-1]]) >= SLOW_LOSS_BAR
+            else:
+                best = None
+                for i, ka in enumerate(keys[:-1]):
+                    ta = temps.get(ka)
+                    if not isinstance(ta, (int, float)):
+                        continue
+                    for kb in keys[i + 1:]:
+                        tb = temps.get(kb)
+                        if not isinstance(tb, (int, float)):
+                            continue
+                        if abs(float(ta) - float(tb)) > TEMP_MATCH_DELTA:
+                            continue   # the same-CH-temperature rule
+                            # applies to the fallback scan too
+                        span = (dtmod.date.fromisoformat(kb)
+                                - dtmod.date.fromisoformat(ka)).days
+                        if span < SLOW_LOSS_WINDOW_D:
+                            continue
+                        d_pair = days[ka] - days[kb]
+                        if best is None or span > best[0]:
+                            best = (span, ka, kb, d_pair)
+                if best is not None:
+                    out["floors_comparable"] = True
+                    out["slow_loss"] = best[3] >= SLOW_LOSS_BAR
+                    out["compared_pair"] = [best[1], best[2]]
 
     # top-ups: the floor stepping up ≥ 0.3 bar AND holding ≥ 2 days —
     # a sustained step is a refill; a swing returns to the floor
@@ -92,11 +132,21 @@ def evaluate_pressure(days: dict[str, float], latest: float | None = None) -> di
         if not prev_keys:
             continue
         base = min(days[pk] for pk in prev_keys)
-        if days[k] - base >= TOPUP_STEP_BAR:
+        t_before = [temps.get(pk) for pk in prev_keys
+                    if isinstance(temps.get(pk), (int, float))]
+        t_at = temps.get(k)
+        t_step_ok = (
+            t_at is not None and t_before
+            and abs(float(t_at) - min(float(x) for x in t_before)) <= TEMP_MATCH_DELTA)
+        if days[k] - base >= TOPUP_STEP_BAR and t_step_ok:
             hold = [days[hk] for hk in recent[i:]
                     if (dtmod.date.fromisoformat(hk)
                         - dtmod.date.fromisoformat(k)).days < TOPUP_HOLD_D]
-            if hold and min(hold) >= days[k] - 0.1:
+            hold_t = [temps.get(hk) for hk in hold
+                      if isinstance(temps.get(hk), (int, float))]
+            if (hold and min(hold) >= days[k] - 0.1
+                    and (not hold_t
+                         or abs(float(t_at) - min(hold_t)) <= TEMP_MATCH_DELTA)):
                 topups += 1
     out["topups_30d"] = topups
     return out
@@ -108,6 +158,8 @@ class PressureWatch:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.days: dict[str, float] = {}
+        self.floortemps: dict[str, float] = {}
+        self._latest: float | None = None
         self._loaded = False
         self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY) if hass else None
 
@@ -121,6 +173,12 @@ class PressureWatch:
                     str(k): float(v) for k, v in data["days"].items()
                     if isinstance(v, (int, float))
                 }
+                tm = data.get("floortemps")
+                if isinstance(tm, dict):
+                    self.floortemps = {
+                        str(k): float(v) for k, v in tm.items()
+                        if isinstance(v, (int, float))
+                    }
         except Exception:  # noqa: BLE001
             _LOGGER.debug("pressure history load failed", exc_info=True)
         self._loaded = True
@@ -129,11 +187,14 @@ class PressureWatch:
         if self._store is None:
             return
         try:
-            await self._store.async_save({"days": dict(self.days)})
+            await self._store.async_save({
+                "days": dict(self.days),
+                "floortemps": dict(self.floortemps)})
         except Exception:  # noqa: BLE001
             _LOGGER.debug("pressure history save failed", exc_info=True)
 
-    def observe(self, bar: float | None, now: float | None = None) -> bool:
+    def observe(self, bar: float | None, now: float | None = None,
+                temp: float | None = None) -> bool:
         """Record the day's MINIMUM pressure (the static floor). True when
         the history changed. The last-reading semantics fed the thermal
         noise straight into the verdicts — the minimum cannot."""
@@ -149,6 +210,10 @@ class PressureWatch:
         day = dtmod.datetime.fromtimestamp(t).strftime("%Y-%m-%d")
         prev = self.days.get(day)
         self._latest = bar
+        if isinstance(temp, (int, float)):
+            # the temperature AT the floor moment: the comparison
+            # anchor for the same-CH-temperature rule
+            self.floortemps[day] = float(temp)
         if prev is not None and bar >= prev:
             return False   # the floor only moves DOWN within a day
         self.days[day] = bar
@@ -160,10 +225,13 @@ class PressureWatch:
 
     def evaluate(self) -> dict:
         return evaluate_pressure(self.days,
-                                 getattr(self, "_latest", None))
+                                 getattr(self, "_latest", None),
+                                 dict(self.floortemps))
 
     def as_dict(self) -> dict:
         return {
             "days": {k: self.days[k] for k in sorted(self.days)[-KEEP_DAYS:]},
+            "floortemps": {k: self.floortemps[k]
+                           for k in sorted(self.floortemps)[-KEEP_DAYS:]},
             **self.evaluate(),
         }
