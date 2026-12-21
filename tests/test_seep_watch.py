@@ -143,19 +143,18 @@ def test_seep_uses_the_outdoor_physics():
     z._seep_start = (0.0, 20.6)                   # flat: rate ≈ 0.4 K/h
     import custom_components.home_climate_control.zone as zmod
     orig = zmod.ZoneClimateEntity._seep_watch
+    zmod.ZoneClimateEntity._seep_watch = orig     # pin an OWN attr on the
+    # core so the un-patch below is a plain delete either way
     def spied(self, now, outdoor=None):
-        import traceback
-        print("DBG seep reached: now", now, "outdoor", outdoor,
-              "start", getattr(self, "_seep_start", "?"))
-        traceback.print_stack()
         return orig(self, now, outdoor)
     zmod.ZoneClimateEntity._seep_watch = spied
     try:
         z.route_tick(3000.0, outdoor=5.0)         # the outdoor reference flows
     finally:
-        zmod.ZoneClimateEntity._seep_watch = orig
-    print("DBG calls:", [c.args[1][:90] for c in z.coordinator.ha_log_add.call_args_list])
-    print("DBG exercise:", z._valve_last_exercise)
+        # RESTORE = REMOVE, not re-assign: assigning back would leave an
+        # own "_seep_watch" on the core forever — the exact MRO-shadowing
+        # the split-invariants gate forbids (found by that gate).
+        del zmod.ZoneClimateEntity._seep_watch
     assert z._valve_last_exercise == 0.0, \
         "a flat room owing 4.7 K/h of decay while shut is seep"
     log = z.coordinator.ha_log_add.call_args.args[1]

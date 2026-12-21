@@ -16,6 +16,7 @@ Issue ids (stable, additive):
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
 from homeassistant.components.climate import HVACMode
@@ -23,6 +24,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
 
 # Mirrors the backend's deaf-watch threshold (15 min without any leaf).
 BOARD_STALLED_AFTER_S = 900.0
@@ -224,8 +227,13 @@ class RepairsWatch:
         if not self._pressure_loaded:
             try:
                 await self._pressure.async_load()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:  # noqa: BLE001 - the watch still runs, but
+                # on an EMPTY pressure history: a failed load must be
+                # visible or a pressure incident reads as "no data" with
+                # no reason why (2026-12-21 audit).
+                _LOGGER.warning(
+                    "the pressure store failed to load — the pressure "
+                    "watch starts blind this session", exc_info=True)
             self._pressure_loaded = True
         desired: dict[str, RepairSpec] = {
             s.issue_id: s for s in self._collect()
@@ -253,8 +261,9 @@ class RepairsWatch:
                 self._active.pop(issue_id, None)
                 try:
                     ir.async_delete_issue(self._hass, DOMAIN, issue_id)
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception:  # noqa: BLE001 - best-effort cleanup
+                    _LOGGER.debug("repair issue %s delete failed", issue_id,
+                                  exc_info=True)
 
     async def async_stop(self) -> None:
         """Clear every issue we created (integration unload)."""
@@ -262,5 +271,6 @@ class RepairsWatch:
             self._active.pop(issue_id, None)
             try:
                 ir.async_delete_issue(self._hass, DOMAIN, issue_id)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:  # noqa: BLE001 - best-effort cleanup
+                _LOGGER.debug("repair issue %s delete failed on unload",
+                              issue_id, exc_info=True)

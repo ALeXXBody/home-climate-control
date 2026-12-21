@@ -8,6 +8,7 @@ Auto restores schedule-driven presets.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.components.select import SelectEntity
@@ -15,6 +16,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
 
 OPTIONS = ("auto", "comfort", "eco", "away", "boost")
 
@@ -62,8 +65,13 @@ class CentralModeSelect(SelectEntity):
                 # (wrapping in async_create_task crashed on a bool).
                 try:
                     z.apply_schedule_preset(getattr(z, "_preset", "none"))
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception:  # noqa: BLE001 - one broken room must not
+                    # stop the sweep, but a dropped USER action is never
+                    # silent (2026-12-21 audit).
+                    _LOGGER.warning(
+                        "%s: applying preset %r failed — the room keeps "
+                        "its previous preset", getattr(z, "_zone_name",
+                        lambda: "?")(), option, exc_info=True)
             else:
                 tasks.append(z.async_set_preset_mode(option))
         for t in tasks:

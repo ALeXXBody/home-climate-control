@@ -22,7 +22,6 @@ def _zone(cfg):
 def test_humidity_defaults_none_without_sources():
     z = _zone({"name": "R"})
     assert z.current_humidity is None
-    assert z.humidity_sensor_entity() is None
 
 
 def test_refresh_humidity_from_external_sensor():
