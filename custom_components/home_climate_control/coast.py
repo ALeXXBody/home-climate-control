@@ -19,8 +19,6 @@ Pure logic: no Home Assistant imports, host-testable.
 """
 from __future__ import annotations
 
-from typing import Any
-
 CLOSE_WATCH_S = 2 * 3600      # max time watching for the post-close peak
 COAST_MIN = 0.3               # smaller overshoots are noise, ignore
 COAST_MAX = 6.0               # a larger "coast" is another heat source
