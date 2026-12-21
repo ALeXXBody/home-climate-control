@@ -199,6 +199,7 @@ def _in_window(seg: dict[str, Any], minutes: int, weekday: int) -> bool:
 
 
 
+from ._fattr import _f_attr
 from .zone_valve import ZoneValveMixin
 from .zone_schedule import ZoneScheduleMixin
 from .zone_sensors import ZoneSensorMixin
