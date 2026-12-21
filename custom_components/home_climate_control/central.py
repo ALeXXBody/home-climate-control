@@ -959,6 +959,36 @@ class CentralController:
             )
             target_flow = clamp(base_flow + worst_pid_extra, self.min_flow, self.max_flow)
 
+            # THE DEMAND-AWARE FLOW TRIM (the owner's request): there is
+            # no point heating the CH water to the curve maximum when the
+            # worst room's deficit is small. The trim scales the flow
+            # toward the minimum as the worst deficit shrinks — the
+            # lower flow temperature drops the return into condensing
+            # mode and cuts the standby losses. Every tick re-evaluates:
+            # the demand rises → the flow rises on the next tick, no lag.
+            # Floor rooms are excluded from the deficit drive (their loop
+            # runs its own temperature).
+            worst_def_demand = max(
+                (snap[z][2] - snap[z][3] for z in demanding
+                 if getattr(z, "heater_control", "smart") != "floor"
+                 and snap[z][3] is not None),
+                default=None)
+            if worst_def_demand is not None:
+                # the design deficit: where the curve is trusted as-is.
+                # Below it the flow sinks proportionally toward min_flow;
+                # above it the curve stands (the rooms need the heat).
+                design_def = 3.0
+                frac = max(0.0, min(1.0, worst_def_demand / design_def))
+                demand_flow = (self.min_flow
+                               + (target_flow - self.min_flow) * frac)
+                if demand_flow < target_flow:
+                    self._demand_trim_c = round(target_flow - demand_flow, 2)
+                    target_flow = round(demand_flow, 1)
+                else:
+                    self._demand_trim_c = 0.0
+            else:
+                self._demand_trim_c = 0.0
+
             # Curve chart ring (panel Diagnostics): 1 point per 5th tick.
             self._curve_i += 1
             if self._curve_i % 5 == 0 and outdoor is not None:
