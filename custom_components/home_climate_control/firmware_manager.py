@@ -326,6 +326,10 @@ class FirmwareManager:
         # state over a newer one (the 2026-12-21 false-success race).
         self._ota_rt: dict[str, dict[str, Any]] = {}
         self._ota_gen = 0
+        # What the last manifest write advertised (board -> version row) —
+        # surfaced by mirror_state() so the fleet self-flash channel (H1,
+        # owner-approved) is observable in the panel.
+        self._manifest_boards: dict[str, dict] = {}
         # node -> the live HTTP-verifier task; a new flash cancels the
         # previous one (two pollers writing the same card is the race).
         self._verify_tasks: dict[str, Any] = {}
@@ -1308,6 +1312,17 @@ class FirmwareManager:
     def list_devices(self) -> list[dict[str, Any]]:
         return [d.to_dict() for d in self.devices.values()]
 
+    def mirror_state(self) -> dict[str, Any]:
+        """The fleet self-flash channel's visibility surface (H1, the
+        owner-approved keep-and-document decision): what the boards will
+        pull, and whether the last manifest write had proven pairs."""
+        return {
+            "withheld": bool(getattr(self, "mirror_withheld", False)),
+            "catalog_at": self._catalog_at,
+            "catalog_size": len(self.catalog or []),
+            "boards_in_manifest": len(getattr(self, "_manifest_boards", []) or []),
+        }
+
     async def _trigger_update_check(self) -> None:
         """Debounced re-check so discovery bursts cause one run."""
         import asyncio
@@ -1807,7 +1822,19 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         """Write latest.json beside the mirrored firmware: the boards' own
         pull-based self-update reads THIS file over plain LAN HTTP. Newest
         release per board wins; the URL stays on the hub's own static route
-        (LAN, plain HTTP, sha pinned in the catalog row)."""
+        (LAN, plain HTTP, sha pinned in the catalog row).
+
+        ══ THE FLEET SELF-FLASH CHANNEL — owner-approved 2026-12-21 ══════
+        Publishing a release puts the newest signed image in front of
+        EVERY board: each board pulls latest.json on its own ~6 h cadence
+        and reflashes itself without anyone clicking Install. This is
+        INTENTIONAL (the owner chose keep-and-document over gating), it is
+        secure (sha256 + size + pinned-ECDSA proof before anything is
+        served; drafts and prereleases never reach the manifest), and it
+        is visible: the mirror state rides get_status / the device list
+        (mirror_withheld flags a write that had no proven pair).
+        ══════════════════════════════════════════════════════════════════
+        """
         from datetime import datetime
 
         newest: dict[str, dict] = {}
@@ -1904,6 +1931,7 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
             tmp.replace(path)
 
         await self._async_blocking(_write_manifest)
+        self._manifest_boards = dict(manifest_boards)   # the visibility surface
         _LOGGER.debug("latest.json updated: %s", dict(manifest_boards))
 
     async def _async_verify_ota_over_http(

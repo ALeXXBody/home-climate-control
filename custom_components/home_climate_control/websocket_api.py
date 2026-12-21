@@ -573,6 +573,10 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
 
     mgr = get_firmware_manager(hass)
     devices = mgr.list_devices() if mgr else []
+    # The fleet self-flash channel's visibility surface (H1, owner-approved):
+    # what the boards will pull on their own cadence, and whether the last
+    # manifest write had proven pairs.
+    mirror = mgr.mirror_state() if mgr else None
 
     return {
         "domain": DOMAIN,
@@ -582,6 +586,7 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
         "systems": systems,
         "devices": devices,
         "firmware_catalog": mgr.catalog if mgr else [],
+        "firmware_mirror": mirror,
         "support_url": "https://buymeacoffee.com/alexxbody",
         "docs": {
             "software": "https://github.com/ALeXXBody/home-climate-control",

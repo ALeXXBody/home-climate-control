@@ -97,12 +97,13 @@ FIXED and gated the same day. 862 tests green.
 
 ### Remaining queue (found, NOT yet fixed — next batch)
 
-- **H1 — OWNER DECISION NEEDED**: `latest.json` is a fleet-wide
-  self-flash channel (every board pulls the newest signed release within
-  ~6 h of publication, automatically, on every HA restart). Secure
-  (sha256 + pinned ECDSA, drafts/prereleases excluded) but it is an
-  automatic multi-board reflash channel with no config gate — against
-  the shadow-mode rule unless the owner declares it intended.
+- **H1 — RESOLVED (owner decision, 2026-12-21): KEEP and DOCUMENT.** The
+  fleet self-flash channel stays (the owner approved it explicitly).
+  Shipped: the behavior is documented in `_async_write_latest_manifest`
+  (owner-approved block), and the channel is now observable —
+  `mirror_state()` (withheld flag, catalog age/size, the boards+versions
+  the last manifest advertised) rides `get_status` as
+  `firmware_mirror` for the panel.
 - **H2(b)(c)**: the grace window replays retained `hcs/+/ota` (ghost
   attempts → ghost failure notifications); partial fix shipped (the
   forget wipe + per-attempt generations); the watchdog's display-only
