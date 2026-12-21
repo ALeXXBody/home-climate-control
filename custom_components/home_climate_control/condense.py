@@ -32,6 +32,7 @@ def condense_pull(
     *,
     min_flow: float,
     worst_deficit_c: float | None = None,
+    dhw_active: bool = False,
     target_return: float = RETURN_TARGET_C,
     gain: float = PULL_GAIN,
     max_pull: float = MAX_PULL_C,
@@ -44,6 +45,13 @@ def condense_pull(
     if return_c is None or flow_c is None:
         return flow_c, 0.0
     if worst_deficit_c is not None and worst_deficit_c > max_deficit:
+        return flow_c, 0.0
+    if dhw_active:
+        # THE DHW GATE (the owner's requirement): while the boiler
+        # diverts to domestic hot water, the return reading belongs to
+        # the DHW circuit (~49 °C) — not the CH return. A pull computed
+        # from it would shave the CH flow on a reading from another
+        # loop, in the exact window when CH demand peaks.
         return flow_c, 0.0
     excess = float(return_c) - float(target_return)
     if excess <= 0.0:

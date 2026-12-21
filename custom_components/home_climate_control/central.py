@@ -990,11 +990,25 @@ class CentralController:
                 self._warned_no_return = True
             elif ret is not None:
                 self._warned_no_return = False
+            # the DHW state: when the boiler diverts to domestic hot
+            # water, the return reading is the DHW circuit's — the
+            # condensing pull must not use it to shave the CH flow.
+            dhw_on = False
+            try:
+                for eid in self.hass.states.async_entity_ids("water_heater"):
+                    s = self.hass.states.get(eid)
+                    if s is not None and str(s.state or "").lower() in (
+                            "on", "heat", "high", "eco_on"):
+                        dhw_on = True
+                        break
+            except Exception:
+                dhw_on = False
             target_flow, pull = condense_pull(
                 target_flow,
                 ret,
                 min_flow=self.min_flow,
                 worst_deficit_c=worst_def,
+                dhw_active=dhw_on,
             )
             self._condense_pull_c = pull
             self._condense_active = pull > 0.05
