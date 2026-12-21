@@ -101,7 +101,11 @@ def test_options_view_in_status():
 
 
 def test_settings_payload_passes_websocket_envelope_schema():
-    """The real panel payload must pass HA's envelope validation."""
+    """The real panel payload must pass HA's envelope validation.
+
+    In real HA the command schema is extended with the BASE envelope
+    (id + type required) before dispatch — the test mirrors that merge
+    (L1: the command schema no longer re-declares id)."""
     payload = {
         "type": f"{DOMAIN}/set_options",
         "outdoor_sensor": "",
@@ -109,7 +113,10 @@ def test_settings_payload_passes_websocket_envelope_schema():
         "wind_max_delta": 3,
         "id": 58,
     }
-    validated = vol.Schema(websocket_api._SET_OPTIONS_SCHEMA)(payload)
+    validated = vol.Schema({
+        vol.Required("id"): int,
+        **websocket_api._SET_OPTIONS_SCHEMA,
+    })(payload)
     assert validated["wind_max_delta"] == 3
     assert validated["outdoor_sensor"] == ""
 

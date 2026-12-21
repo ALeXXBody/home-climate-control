@@ -34,7 +34,7 @@ def _zone(cur=18.4, ext=18.2, select_state="remote_temperature",
     z._window_open = False
     z._current_temp = cur
     z._last_temp_update = None
-    z.demand_level = lambda: 0.5
+    z.demand_level = lambda *a, **k: 0.5
     z._zone_name = lambda: "Office"
     z.effective_setpoint = lambda: 21.0
     states = {

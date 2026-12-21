@@ -24,7 +24,7 @@ def _zone(heat_control="valve", valve_entity="number.office_trv_valve_opening_de
     z._hvac_mode = HVACMode.HEAT
     z._window_open = False
     z.heater_control = heat_control
-    z.demand_level = lambda: demand
+    z.demand_level = lambda *a, **k: demand
     z._valve_last_write = 0.0
     z._valve_pin_at = 0.0
     z._valve_exercising = False
@@ -116,7 +116,7 @@ async def test_valve_apply_window_open_shuts_valve_to_zero():
 async def test_valve_emit_targets_comfort_setpoint():
     z, hass, _ = _zone(demand=0.0, cur_pct=55.0)
     z._valve_last_write = 0.0
-    z.demand_level = lambda: 0.0
+    z.demand_level = lambda *a, **k: 0.0
     z.valve_apply(2_000.0, hass)
     data = hass.services.async_call.call_args.args[2]
     assert data["value"] == 0.0, "room at target ⇒ valve fully shut"
@@ -452,7 +452,7 @@ async def test_damper_still_guards_a_room_near_target():
     z._trv_current_temp = lambda: 26.0    # radiator pushing hard
     want = z.valve_want_pct()
     # demand ≤ threshold shuts fully; force a small demand instead
-    z.demand_level = lambda: 0.2
+    z.demand_level = lambda *a, **k: 0.2
     want = z.valve_want_pct()
     # 0.2*100+10 = 30, damper: gap 4.2 → −44 → floored at 15
     assert want == 15.0

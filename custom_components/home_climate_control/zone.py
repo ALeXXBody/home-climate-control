@@ -593,13 +593,13 @@ class ZoneClimateEntity(ZoneValveMixin, ZoneScheduleMixin,
     def _schedule_now(self) -> datetime.datetime:
         return (self._schedule_clock or datetime.datetime.now)()
 
-    def wants_heat(self) -> bool:
+    def wants_heat(self, from_tick: bool = True) -> bool:
         if self._hvac_mode != HVACMode.HEAT or self._window_open:
             return False
         # Manual rooms never drive boiler demand — HCC observes only.
         if self.heater_control == "manual":
             return False
-        self._update_preheat()
+        self._update_preheat(from_tick)
         # Prefer measured room error; fall back to TRV reporting heating.
         cur = self._temp_current()
         if cur is not None:
@@ -610,8 +610,8 @@ class ZoneClimateEntity(ZoneValveMixin, ZoneScheduleMixin,
             return True
         return self._trv_requests_heat()
 
-    def demand_level(self) -> float:
-        if not self.wants_heat():
+    def demand_level(self, from_tick: bool = True) -> float:
+        if not self.wants_heat(from_tick):
             self._demand = 0.0
             return 0.0
         if self._current_temp is None:

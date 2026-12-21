@@ -28,7 +28,7 @@ def _zone(heat_control="smart", demand=0.6, cur_pct=0.0,
     z._demand = 0.0
     z._valve_last_write = 0.0
     z._valve_exercising = False
-    z.demand_level = lambda: demand
+    z.demand_level = lambda *a, **k: demand
     z._zone_name = lambda: "Office"
     z.effective_setpoint = lambda: 21.0
     z._trv_state = lambda: (

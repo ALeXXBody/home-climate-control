@@ -188,7 +188,57 @@ websocket_api.py — reviewers running in parallel, findings below).
 - The split-invariants gates, the RestoreEntity gate and the firmware
   audit gates all pass (864 tests green).
 
-### Wounds found IN the fix batches — fixed same pass
+## RE-AUDIT pass 2 — the two never-audited giants (both reviewers delivered)
+
+### websocket_api.py (3,260 lines, 38 commands)
+
+**Auth verified clean**: every mutating command carries require_admin in
+the canonical order; the token is never echoed; the GitHub token never
+re-enters payloads.
+
+| # | Finding | Fix |
+|---|---------|-----|
+| H1 | **My own morning fix reintroduced a documented hazard**: the status poll's `valve_want_pct()` chain reached `_update_preheat()` — arming/disarming preheat AND pushing TRV setpoints from the poll path, outside the tick (polls fire every 300 ms–2 s) | `from_tick` threads down the four-call chain; the WS path is a PURE read (the tick owns the state; the display reads tick-maintained state, computed fresh) |
+| H2 | **`add_zone` rejected `setpoint`** — voluptuous PREVENT_EXTRA killed the New Room dialog whenever a target was set (the rename sibling declared it; drift) | the schema declares `setpoint` |
+| H3 | **`train_now` reported ok on no-op paths** (already training / no data dir) | `force_train()` returns the reason; the handler sends a typed `train_skipped` error |
+| M1 | 8 log-less broad swallows — worst: a failed balance-store migration load **silently orphaned a room's history** | the migration load warns; the rest debug |
+| M2 | ONE zone raising killed the whole status (panel: "Reconnecting…") | the failing row degrades to a minimal honest row (`status_error: true`), the failure named |
+| M3 | meter comparison paired the viewed hub's meter against the FIRST hub's stats + another hub's calibration | stats + calibration scoped to `entry_id` |
+| M4 | ending a holiday ignored the hub selector (ended the demo hub too) | both branches filter by `entry_id` |
+| M5 | removing a room purged its learning on EVERY hub | scoped to the owning entry |
+| dead | **the forecast hourly fallback was a dead branch** (`d.get("hi")` — no source has `hi` at that point) → daily-only integrations always got an empty curve | uses `temperature`; the duplicate-if + redeclare residue removed |
+| LOWs | dead `Optional("id")` in set_options (HA pre-validates id); the floor-less error text; the version-refresh ran the executor every poll WITH a MagicMock isinstance (F5's pattern again) → TTL-cached (5 min) + mock-awareness gone; the envelope test migrated to mirror HA's merged schema | done |
+
+### central.py (1,909 lines — the engine)
+
+No criticals; the reviewer's verdict was "block" on three HIGHs, all fixed:
+
+| # | Finding | Fix |
+|---|---------|-----|
+| H1 | **4 broad silent swallows** — worst: a failed DHW scan silently turned the DHW gate OFF (condense_pull would then act on the plate-exchanger return and shave the flow — the exact wrong-action the gate exists for); also the TRV-internal read, the learner shadow, the backend diagnostics | warning (DHW) / debug ×3 |
+| H2 | **Stop/reload race**: a tick that entered before `async_stop` could still command the boiler after the stop sent CH off (the code's own comment claimed this was closed) | `_stopping` re-checked before EVERY backend write |
+| H3 | **One zone exception killed the whole tick** — CH/flow/health/dispatch froze for ALL rooms; the ring deaf (the snapshot, dispatch conditions and balance.sample ran unguarded) | the snapshot is per-zone guarded: the failing room drops out for the tick and the failure lands in HeatAngel BY NAME |
+| M | stale zone names during a CycleGuard rest (cached posing as live); the valve-cap write reported success with `blocking=False` + stamped the cooldown anyway (now awaits, stamps only after, failure warns + ring, cooldown NOT armed → retry); the calibration session armed BEFORE the boost write (failed write = stuck session → rolled back + re-raised); the floor-room deficit pinned the house at full flow (excluded, mirroring the curve/PID/trim); the failsafe scan degraded silently; 2 narrow passes logged; the audit watch never closed (self-expires at 48 h); the curve ring stored the wind-trimmed/fallback outdoor as the reading (`_raw_outdoor` + `wind_trim_c` now stored separately); the flowcap window could sample a stale condense flag (`_condense_fresh` per-tick marker) | all done |
+| LOW | the falsy-zero temperature reads (a genuine **0.0 °C** room read as missing — explicit None checks ×4); double `valve_direct_active()` calls → once; `curve_data` lets a window-open room set the reference line (paused check added); dead `estimated_gas_percent` + `ha_log_clear` deleted; the 45-vs-50 °C comment drift → const; the hardcoded "1.5.33" → `RETEST_MIN_VERSION` in const; the dead `or self._ch_on` / no-op max / `+0.0` cleaned | done |
+
+**Zone-surface verification**: the reviewer cross-checked all ~45 zone
+attribute/method accesses against the mixin union — **no unresolved
+name found** (the `_trv_closing_limit` class is clean in this file).
+
+### Deliberately NOT changed (documented)
+
+- **L7** (demo-room photo hash varies per process) — demo-only cosmetic.
+- **L8** (non-admin `get_status`/`list_devices` expose board IPs +
+  mirrors) — the credentials never leak (verified); the panel is
+  owner-only in this house. If the sidebar ever gains other users, gate
+  the devices block.
+- **L9** (a half-applied holiday when one zone's start raises) — the
+  panel sees the error; making holiday transactional is a bigger change
+  with no field evidence of harm.
+
+**864 tests green.** Bench synced and restarted on the build — ring clean.
+
+### Wounds found IN the fix batches — fixed same pass (pass 1 of the re-audit)
 
 1. **Board-initiated expiry left a lying card** (my own H2c fix): the
    quiet expiry popped the attempt but left the card showing the last

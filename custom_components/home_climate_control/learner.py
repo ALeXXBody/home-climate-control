@@ -281,19 +281,23 @@ class RoomLearner:
                     pass
                 setattr(self, attr, None)
 
-    def force_train(self) -> None:
+    def force_train(self) -> str | None:
         """Manual 'train now' (admin). Clears the weekly latch.
 
-        Public WS command: home_climate_control/train_now.
+        Returns None when a train was actually dispatched; otherwise the
+        reason it was NOT (H3, 2026-12-21 re-audit: a no-op must never
+        read as ok — the WS path surfaces the reason to the panel).
         """
         if self._dir is None:
             self.skip_reason = "no data directory"
-            return
+            return self.skip_reason
         if self.training:
-            return
+            return "training already in progress"
         self.trained_at = None   # due immediately
         self.skip_reason = None
-        self.maybe_train()
+        if not self.maybe_train():
+            return self.skip_reason or "nothing to train"
+        return None
 
     def maybe_train(self, now: float | None = None) -> bool:
         """Cheap tick check: dispatch a retrain when the week is due."""

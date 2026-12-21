@@ -49,6 +49,7 @@ from .const import (
     FLOWCAP_STEP_C,
     FLOWCAP_WINDOW_SAMPLES,
     NO_OUTDOOR_FALLBACK_C,
+    RETEST_MIN_VERSION,
     OUTDOOR_STALE_AFTER_SECONDS,
 )
 from .condense import as_dict_snapshot as condense_snapshot, condense_pull
@@ -134,10 +135,14 @@ class CentralController:
         self.flow_setpoint: float | None = None
         self.total_demand: float = 0.0
         self.active_zone_names: list[str] = []
-        self.estimated_gas_percent: float | None = None
+        # the write-only estimated_gas_percent attribute was deleted (the
+        # re-audit: zero readers across the package and the panel)
         self.outdoor_source: str | None = None  # boiler | ha | design
         self.wind_trim_c: float = 0.0
         self._condense_pull_c: float = 0.0
+        # True only in the tick that actually ran the demand branch — the
+        # flowcap window must not sample a stale condense flag (re-audit)
+        self._condense_fresh: bool = False
         self._condense_active: bool = False
 
         # Curve chart ring: one operating point per 5th tick (5 min) —
@@ -324,7 +329,8 @@ class CentralController:
             ensure = getattr(self.backend, "ensure_room", None)
             if callable(ensure):
                 name = getattr(zone, "name", None) or "Zone"
-                ensure(name, getattr(zone, "native_current_temperature", None) or 18.0)
+                _t = getattr(zone, "native_current_temperature", None)
+                ensure(name, _t if _t is not None else 18.0)
 
     def _sync_known_rooms(self) -> None:
         """Feed the learner the current room names so ghost keys from old
@@ -335,7 +341,10 @@ class CentralController:
                     z.name for z in self.zones
                 } or None
             except (AttributeError, TypeError):
-                pass
+                # the ghost-key prune silently never running would leave
+                # stale corpus keys learning against renamed rooms
+                _LOGGER.debug("learner known-rooms sync skipped",
+                              exc_info=True)
 
     def _ha_outdoor(self) -> float | None:
         """Read optional HA outdoor sensor entity (sensor.* or weather.*)."""
@@ -454,10 +463,9 @@ class CentralController:
             raise RuntimeError(
                 f"calibration already running for '{self.calibration.active_zone}'"
             )
-        cur = (
-            getattr(zone, "native_current_temperature", None)
-            or getattr(zone, "_current_temp", None)
-        )
+        cur = getattr(zone, "native_current_temperature", None)
+        if cur is None:
+            cur = getattr(zone, "_current_temp", None)
         if cur is None:
             raise ValueError(f"no temperature reading for '{zone_name}' yet")
 
@@ -466,7 +474,7 @@ class CentralController:
             raise ValueError(f"zone '{zone_name}' has no climate entity yet")
 
         original = getattr(zone, "_target_temp", None)
-        boosted = round(max(cur + 2.0, original or 0.0) + 0.0, 1)
+        boosted = round(max(cur + 2.0, original or 0.0), 1)
         self._calib_restore = {
             "entity_id": entity_id,
             "temperature": original,
@@ -474,19 +482,29 @@ class CentralController:
         }
         self.calibration.start(zone_name, temp=cur)
 
-        await self.hass.services.async_call(
-            "climate",
-            "set_temperature",
-            {"entity_id": entity_id, "temperature": boosted},
-            blocking=True,
-        )
-        if str(getattr(zone, "hvac_mode", "heat")) != "heat":
+        try:
             await self.hass.services.async_call(
                 "climate",
-                "set_hvac_mode",
-                {"entity_id": entity_id, "hvac_mode": "heat"},
+                "set_temperature",
+                {"entity_id": entity_id, "temperature": boosted},
                 blocking=True,
             )
+            if str(getattr(zone, "hvac_mode", "heat")) != "heat":
+                await self.hass.services.async_call(
+                    "climate",
+                    "set_hvac_mode",
+                    {"entity_id": entity_id, "hvac_mode": "heat"},
+                    blocking=True,
+                )
+        except Exception:
+            # MEDIUM (2026-12-21 re-audit): the session was armed BEFORE
+            # the boost write — a failed write left a live session with no
+            # boost applied: the room never calls, the session idles to
+            # the 90-min timeout, and start raises "already running" until
+            # then. Roll the session back so the user can retry at once.
+            self.calibration.cancel()
+            self._calib_restore = None
+            raise
         _LOGGER.info(
             "Calibration: '%s' target %.1f → %.1f °C (from %.1f °C room temp)",
             zone_name,
@@ -581,8 +599,9 @@ class CentralController:
         if persist is not None:
             persist.append(ts, room, msg)
 
-    def ha_log_clear(self) -> None:
-        self.ha_log = []
+    # ha_log_clear was DELETED (re-audit LOW): zero callers, and clearing
+    # only the memory ring resurrected the entries on the next restart's
+    # tail(200) restore — the semantics never worked.
 
 
     async def _async_control_step_locked(self) -> None:
@@ -662,6 +681,10 @@ class CentralController:
             _LOGGER.exception("wind trim refresh failed")
         outdoor = self.windtrim.effective(outdoor_raw)
         self.wind_trim_c = self.windtrim.trim_c
+        # the RAW reading (pre-wind-trim, pre-fallback) for the curve chart:
+        # the chart's outdoor point must not impersonate a sensor reading
+        # when the value is trimmed or the 0.0 fallback (re-audit).
+        self._raw_outdoor = outdoor_raw
         # Per-tick zone snapshot: wants_heat / demand / effective setpoint /
         # current temperature are recomputed repeatedly in the flow path below
         # (each redundant call re-runs _update_preheat and the setback learner).
@@ -670,18 +693,35 @@ class CentralController:
         import time as _hist_t
         _hist_now = _hist_t.time()
         for z in self.zones:
-            if z.wants_heat() and not z.paused():
-                cur = (
-                    getattr(z, "native_current_temperature", None)
-                    or getattr(z, "_current_temp", None)
-                )
-                snap[z] = (True, z.demand_level(), z.effective_setpoint(), cur)
-            else:
-                cur = (
-                    getattr(z, "native_current_temperature", None)
-                    or getattr(z, "_current_temp", None)
-                )
-                snap[z] = (False, 0.0, None, cur)
+            # HIGH-3 (2026-12-21 re-audit): ONE zone raising used to kill
+            # the WHOLE tick — CH/flow/health/dispatch froze for every
+            # room, the diagnosis buried in the HA log and the ring deaf.
+            # A failing zone drops out of the snapshot for this tick and
+            # the failure lands in HeatAngel BY NAME.
+            try:
+                if z.wants_heat() and not z.paused():
+                    # LOW (re-audit): `or` treats a genuine 0.0 °C reading
+                    # (frost) as missing — explicit None checks.
+                    cur = getattr(z, "native_current_temperature", None)
+                    if cur is None:
+                        cur = getattr(z, "_current_temp", None)
+                    snap[z] = (True, z.demand_level(), z.effective_setpoint(), cur)
+                else:
+                    cur = getattr(z, "native_current_temperature", None)
+                    if cur is None:
+                        cur = getattr(z, "_current_temp", None)
+                    snap[z] = (False, 0.0, None, cur)
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception(
+                    "zone tick failed for %s — the room drops out of this "
+                    "tick's snapshot", getattr(z, "_zone_name", lambda: "?")())
+                try:
+                    self.ha_log_add(
+                        getattr(z, "_zone_name", lambda: "?")(),
+                        "zone tick failed — the room is excluded this tick "
+                        "(see the HA log for the traceback)")
+                except Exception:  # noqa: BLE001
+                    pass
         # Per-room temperature history (the card sparkline / room chart /
         # time-on-target data): one sample per room per tick spacing.
         hist = getattr(self, "room_history", None)
@@ -758,6 +798,11 @@ class CentralController:
         ch_state, _reason = self.cycleguard.decide(desired_ch, self._ch_on, now)
         sent_now = False
         if ch_state != self._ch_on:
+            # HIGH-2 (2026-12-21 re-audit): a tick that entered before
+            # async_stop kept commanding the boiler AFTER the stop sent
+            # CH off — re-check before EVERY backend write.
+            if self._stopping:
+                return
             await self.backend.async_set_ch_enabled(ch_state)
             self.cycleguard.record(ch_state, now)
             self._ch_on = ch_state
@@ -836,6 +881,8 @@ class CentralController:
             # non-retained); the HA-side dedup cache stays warm and would
             # otherwise suppress the re-send. Force it through with the CH.
             if self._ch_on and self.flow_setpoint is not None:
+                if self._stopping:
+                    return
                 await self.backend.async_set_flow_setpoint(
                     self.flow_setpoint, force=True
                 )
@@ -843,7 +890,6 @@ class CentralController:
             self._ch_mismatch = 0
 
         self.total_demand = raw_demand
-        self.estimated_gas_percent = min(100.0, raw_demand * 100.0)
 
         # Proactive warnings run on EVERY tick (own 60 s throttle): the
         # situations they describe — a window dumped open, a sensor gone
@@ -895,13 +941,20 @@ class CentralController:
             if not demanding or not duty_want:
                 self.flow_setpoint = None
                 self.active_zone_names = []
-        elif demanding and (ch_state or self._ch_on):
+            else:
+                # MEDIUM (2026-12-21 re-audit): a CycleGuard rest window
+                # with LIVE demand kept the PREVIOUS tick's zone names on
+                # the home card while nothing was commanded — cached value
+                # posing as live state. The names are current even at rest.
+                self.active_zone_names = [z.name for z in demanding]
+        elif demanding and ch_state:
             # Burner allowed to fire and zones want heat: compute the flow
             # target. (If demand vanished mid-min-on-floor we deliberately
             # keep the previous setpoint: the burner finishes its short
             # minimum burn at low fire while TRVs throttle.)
             # Floor rooms must not drive the radiator flow curve: their loops
-            # are capped at 45 C and a 58 C radiator demand would trip the
+            # are capped at UNDERFLOOR_MAX_FLOW_DEFAULT (50 C) and a 58 C
+            # radiator demand would trip the
             # floor flow cap over and over while the boiler stays hot. Use the
             # non-floor setpoints when any exist; a floor-only house demands at
             # the 45 C loop cap instead.
@@ -947,6 +1000,9 @@ class CentralController:
             if cap is not None and float(cap) >= self.min_flow:
                 flow_max_eff = min(self.max_flow, float(cap))
             self.flow_max_eff = flow_max_eff
+            # the condense freshness marker: cleared here, set True only
+            # if the demand branch (condense_pull) runs below
+            self._condense_fresh = False
             base_flow = flow_for_outdoor(
                 max_setpoint,
                 outdoor,
@@ -956,7 +1012,8 @@ class CentralController:
                 self.design_outdoor,
             )
             # Floor rooms don't drive the radiator flow curve — their loop
-            # is capped at 45 °C and a 48 °C radiator demand would fight it.
+            # is capped at UNDERFLOOR_MAX_FLOW_DEFAULT (50 °C) and a 48 °C
+            # radiator demand would fight it.
             worst_pid_extra = max(
                 (z.pid_flow_contribution() for z in demanding
                  if getattr(z, "heater_control", "smart") != "floor"),
@@ -987,7 +1044,7 @@ class CentralController:
                     design_def = 3.0
                     frac = max(0.0, min(1.0,
                                         worst_def_demand / design_def))
-                    curve_part = max(self.min_flow, target_flow)
+                    curve_part = target_flow   # already clamped ≥ min_flow
                     demand_flow = (self.min_flow
                                    + (curve_part - self.min_flow) * frac)
                     if demand_flow < target_flow:
@@ -996,19 +1053,32 @@ class CentralController:
                         target_flow = round(demand_flow, 1)
 
             # Curve chart ring (panel Diagnostics): 1 point per 5th tick.
+            # The re-audit: the stored "o" was the EFFECTIVE (wind-trimmed
+            # or fallback 0.0) outdoor — indistinguishable from a real
+            # sensor reading on the chart. Store the raw reading and the
+            # trim separately so the chart tells the truth.
             self._curve_i += 1
-            if self._curve_i % 5 == 0 and outdoor is not None:
+            if self._curve_i % 5 == 0:
                 self._curve_ring.append({
                     "t": int(_time_mod.time()),
-                    "o": round(outdoor, 2),
+                    "o": round(self._raw_outdoor if self._raw_outdoor is not None
+                               else outdoor, 2),
+                    "wt": round(outdoor - (self._raw_outdoor if self._raw_outdoor is not None
+                                           else outdoor), 2),
                     "f": round(target_flow, 1),
                     "s": round(max_setpoint, 1),
                 })
 
             # Condensing pull-down: if return water is above dew-point, shave
             # flow so the boiler can stay in condensing mode (comfort first).
+            # The floor rooms are EXCLUDED (mirroring the curve/PID/trim
+            # exclusions): a capped floor loop sitting short means "loop
+            # throttled", not "needs hotter water" — including it pinned
+            # the house at full flow and the pull-down never engaged.
             worst_def = None
             for z in demanding:
+                if getattr(z, "heater_control", "") == "floor":
+                    continue
                 cur = snap[z][3]
                 if cur is not None:
                     d = snap[z][2] - cur
@@ -1038,6 +1108,13 @@ class CentralController:
                         dhw_on = True
                         break
             except Exception:
+                # HIGH-1 (2026-12-21 re-audit): a silent DHW-scan failure
+                # turned the DHW gate off invisibly — condense_pull then
+                # acts on the plate exchanger's return as if it were CH
+                # return and shaves the flow. Name it.
+                _LOGGER.warning(
+                    "DHW state scan failed — treating the DHW gate as OFF "
+                    "this tick", exc_info=True)
                 dhw_on = False
             target_flow, pull = condense_pull(
                 target_flow,
@@ -1048,7 +1125,10 @@ class CentralController:
             )
             self._condense_pull_c = pull
             self._condense_active = pull > 0.05
+            self._condense_fresh = True
 
+            if self._stopping:
+                return
             await self.backend.async_set_flow_setpoint(target_flow)
 
             self.flow_setpoint = target_flow
@@ -1115,10 +1195,9 @@ class CentralController:
         )
         for z in self.zones:
             dem = bool(z.wants_heat() and not z.paused())
-            cur = (
-                getattr(z, "native_current_temperature", None)
-                or getattr(z, "_current_temp", None)
-            )
+            cur = getattr(z, "native_current_temperature", None)
+            if cur is None:
+                cur = getattr(z, "_current_temp", None)
             sp = z.effective_setpoint()
             deficit = (sp - cur) if cur is not None else None
             # TRV-head satisfaction signal for the airflow-blockage watch:
@@ -1127,6 +1206,12 @@ class CentralController:
             try:
                 trv_int = z._trv_current_temp()
             except Exception:  # noqa: BLE001
+                # HIGH-1: the airflow-blockage watch loses its input
+                # silently — say so (debug: per-room, per-tick cadence).
+                _LOGGER.debug(
+                    "%s: TRV internal temp read failed — the airflow "
+                    "watch skips this tick", getattr(z, "_zone_name", lambda: "?")(),
+                    exc_info=True)
                 trv_int = None
             trv_near = (
                 trv_int is not None and sp is not None and (
@@ -1165,7 +1250,10 @@ class CentralController:
                     try:
                         rs_fn(z)
                     except (AttributeError, TypeError):
-                        pass
+                        # the sensor-refresh hook is per-room optional — a
+                        # room without it is normal, not an error
+                        _LOGGER.debug("room-sensor refresh unavailable for a room",
+                                      exc_info=True)
             if getattr(z, "radiator_kw", None):
                 z._radiator_kw_est = radiator_output_kw(
                     z.radiator_kw, be_flow, be_ret, z.native_current_temperature
@@ -1267,6 +1355,11 @@ class CentralController:
         try:
             demand = min(1.0, max(0.0, float(z.demand_level())))
         except Exception:  # noqa: BLE001
+            # HIGH-1: the shadow-comparison trail for this room silently
+            # stopped — name it (debug: per-room tick cadence).
+            _LOGGER.debug(
+                "%s: learner shadow demand read failed",
+                getattr(z, "_zone_name", lambda: "?")(), exc_info=True)
             return
         if not isinstance(cur, (int, float)) or not isinstance(
             outdoor, (int, float)
@@ -1391,7 +1484,10 @@ class CentralController:
                 (
                     z.effective_setpoint()
                     for z in self.zones
-                    if z.wants_heat() and z.native_current_temperature is not None
+                    # the paused() check mirrors every other curve consumer:
+                    # a window-open room must not set the reference line
+                    if z.wants_heat() and not z.paused()
+                    and z.native_current_temperature is not None
                 ),
                 default=DEFAULT_PRESET_TEMPS.get("comfort", 21.0),
             )
@@ -1438,13 +1534,19 @@ class CentralController:
         * anything else with a valve reading: the auto-cap (legacy path).
         """
         valve = getattr(z, "_valve_pct", None)
+        def _direct(z) -> bool:
+            # LOW (re-audit): the old expression called the method TWICE
+            # per zone per tick — call once.
+            fn = getattr(z, "valve_direct_active", None)
+            return bool(fn()) if callable(fn) else False
+
+        def _failover(z) -> bool:
+            elig = getattr(z, "valve_failover_eligible", None)
+            act = getattr(z, "valve_failover_active", None)
+            return bool(elig()) and bool(act()) if callable(elig) and callable(act) else False
+
         if (
-            (getattr(z, "valve_direct_active", lambda: False)()
-             and z.valve_direct_active())
-            or (
-                getattr(z, "valve_failover_eligible", lambda: False)()
-                and getattr(z, "valve_failover_active", lambda: False)()
-            )
+            (_direct(z) or _failover(z))
         ):
             # Valve-driving rooms and rooms actually under stuck-valve
             # failover: pin + failover + drive own the position this
@@ -1565,16 +1667,32 @@ class CentralController:
             await self._async_write_valve_cap(z, ent, 100, cur)
 
     async def _async_write_valve_cap(self, z, ent: str, cap: float, cur: float) -> None:
-        """Write one opening-degree value to the TRV number entity."""
+        """Write one opening-degree value to the TRV number entity.
+
+        MEDIUM (2026-12-21 re-audit): blocking=False reported success and
+        stamped the cooldown even when the entity was missing/unavailable —
+        a write path whose failure was invisible (and logged only at
+        DEBUG). One write per hour: await it, stamp only after it lands."""
         try:
             await self.hass.services.async_call(
                 "number", "set_value",
                 {"entity_id": ent, "value": float(cap)},
-                blocking=False,
+                blocking=True,
             )
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning(
+                "%s: valve cap write to %s FAILED — the cooldown is NOT "
+                "armed, the next tick retries", getattr(z, "_zone_name",
+                lambda: "?")(), ent, exc_info=True)
+            try:
+                self.ha_log_add(
+                    getattr(z, "_zone_name", lambda: "?")(),
+                    f"valve cap write failed ({ent}) — will retry next tick")
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        try:
             z._cap_last_ts = _time_mod.time()
-            # flush the auto-cap cooldown + balance history to storage so a
-            # reload right after doesn't lose either
             try:
                 z.hass.async_create_task(z._async_persist_balance())
             except AttributeError:
@@ -1609,7 +1727,12 @@ class CentralController:
                 if cur in FAILSAFE_BLOCK_STATES:
                     return False
         except (AttributeError, TypeError):
-            pass
+            # MEDIUM (re-audit): a broken failsafe scan degraded silently
+            # to "healthy" and every auto-writer proceeded with the
+            # failsafe state UNKNOWN — say so (still True: the scan is a
+            # belt, its absence must not block heating).
+            _LOGGER.debug("failsafe-state scan failed — treating as healthy",
+                          exc_info=True)
         return True
 
     # ── The owner-requested audit watch (2026-12-08) ────────────────────
@@ -1626,9 +1749,22 @@ class CentralController:
         The throttle runs on WALL CLOCK: the tick's `now` is monotonic
         (it resets on every HA restart — the b22 first-tick delay) and
         the drive's write timestamp is wall clock — mixing them
-        produced a throttled watch and garbage minutes."""
+        produced a throttled watch and garbage minutes.
+
+        MEDIUM (2026-12-21 re-audit): the watch had NO close condition —
+        it wrote to the ring + the JSONL forever. Self-expires after 48 h
+        (4× the 12 h the docstring asks for) and logs its own closure."""
         import time as _t
         wnow = _t.time()
+        started = getattr(self, "_audit_watch_started", None)
+        if started is None:
+            self._audit_watch_started = wnow
+            started = wnow
+        elif wnow - started > 48 * 3600.0:
+            if not getattr(self, "_audit_watch_closed", False):
+                self._audit_watch_closed = True
+                _LOGGER.info("audit watch closed after 48 h of evidence")
+            return
         last = getattr(self, "_audit_watch_last", None)
         if last is not None and wnow - last < self.AUDIT_WATCH_PERIOD_S:
             return
@@ -1766,7 +1902,12 @@ class CentralController:
         """
         if self._ch_on and ret is not None:
             # Fresh this tick: condense_pull ran in the demand branch.
-            self._flowcap_res.append(self._condense_active)
+            # MEDIUM (re-audit): when demand vanished mid-burn the flag
+            # still held the PREVIOUS tick's value — a mixed-tick sample
+            # in the window. `_condense_fresh` is True only in the tick
+            # that ran the demand branch; sample only then.
+            if self._condense_fresh:
+                self._flowcap_res.append(self._condense_active)
         else:
             self._flowcap_res.clear()
 
@@ -1828,7 +1969,7 @@ class CentralController:
                     self._cap_gap_info.get("want_c", 0.0)
                     - self._cap_gap_info.get("cap_c", 0.0), 1),
                 "since_tick_min": self._cap_gap_info.get("ticks", 0),
-                "retest_min_version": "1.5.33",
+                "retest_min_version": RETEST_MIN_VERSION,
             }
         nodes = getattr(self.backend, "diagnostics", None)
         nodes_data: dict = {}
@@ -1839,6 +1980,11 @@ class CentralController:
                 # (second audit C4)
                 nodes_data = nodes() or {}
             except Exception:  # noqa: BLE001
+                # HIGH-1: a backend diagnostics failure rendered as empty
+                # panel fields with nothing in the log — name it.
+                _LOGGER.warning(
+                    "backend diagnostics() failed — the panel's backend "
+                    "fields are empty this poll", exc_info=True)
                 nodes_data = {}
         data["backend_nodes"] = nodes_data
         if self.autotune is not None:

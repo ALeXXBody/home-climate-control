@@ -236,6 +236,7 @@ def test_flowcap_trims_when_window_satisfied():
     c.backend.ot_valid = True
     c._ch_on = True
     c._condense_active = True
+    c._condense_fresh = True   # the demand branch ran this tick
     ret = 58.0
     t = NOW
     for _ in range(FLOWCAP_WINDOW_SAMPLES):
@@ -250,6 +251,7 @@ def test_flowcap_suggestion_only_when_master_off():
     c.auto_flowcap = False  # per-feature flag also off without the gate
     c._ch_on = True
     c._condense_active = True
+    c._condense_fresh = True   # the demand branch ran this tick
     ret = 58.0
     t = NOW
     for _ in range(FLOWCAP_WINDOW_SAMPLES):
@@ -266,11 +268,12 @@ def test_flowcap_window_mixed_does_not_trim():
     c.backend.ot_valid = True
     c._ch_on = True
     c._condense_active = True
+    c._condense_fresh = True   # the demand branch ran this tick
     ret = 58.0
     t = NOW
     for i in range(FLOWCAP_WINDOW_SAMPLES):
         if i % 4 == 0:  # only 75% share, below the 85% threshold
-            c._condense_active = False
+            c._condense_fresh = False
         c._maybe_flowcap_tick(ret, t)
         t += timedelta(seconds=60)
     assert c.max_flow == 75.0
@@ -285,6 +288,7 @@ def test_flowcap_respects_floor_margin():
     c.max_flow = 38  # first trim 38→36, second 36→35 (floor), then stop
     c._ch_on = True
     c._condense_active = True
+    c._condense_fresh = True   # the demand branch ran this tick
     ret = 58.0
     t = NOW
     for _ in range(FLOWCAP_WINDOW_SAMPLES):
@@ -315,6 +319,7 @@ def test_flowcap_accepts_monotonic_float():
     c.backend.ot_valid = True
     c._ch_on = True
     c._condense_active = True
+    c._condense_fresh = True   # the demand branch ran this tick
     t = 1000.0
     for _ in range(FLOWCAP_WINDOW_SAMPLES):
         c._maybe_flowcap_tick(58.0, t)

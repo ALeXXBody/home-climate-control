@@ -35,6 +35,10 @@ DESIGN_OUTDOOR_TEMP = -10.0  # design condition for the building (radiators)
 
 # Underfloor systems run lower flows and react slower.
 UNDERFLOOR_MAX_FLOW_DEFAULT = 50.0
+
+# The board firmware that accepts the TSet retest clear (the two
+# places that name it must not drift — re-audit 2026-12-21).
+RETEST_MIN_VERSION = "1.5.33"
 UNDERFLOOR_SAMPLE_TIME_SCALE = 3.0
 
 # --- PID ---------------------------------------------------------------------

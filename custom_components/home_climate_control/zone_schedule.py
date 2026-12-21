@@ -607,10 +607,18 @@ class ZoneScheduleMixin:
         self._schedule_preheat = False
         return self._target_temp + solar_off
 
-    def _update_preheat(self) -> None:
-        """Arm/disarm reactive pre-heat from dead-time + warm-rate model."""
+    def _update_preheat(self, from_tick: bool = True) -> None:
+        """Arm/disarm reactive pre-heat from dead-time + warm-rate model.
+
+        from_tick=False = PURE READ (the WS status path): the state stays
+        tick-owned — a poll must never arm preheat nor push a TRV setpoint
+        between ticks (the file's own invariant; the 2026-12-21 re-audit
+        caught the valve_pct fix reintroducing the mutation one branch
+        down)."""
         from .preheat import should_preheat
 
+        if not from_tick:
+            return
         if (
             self._hvac_mode != HVACMode.HEAT
             or self._window_open

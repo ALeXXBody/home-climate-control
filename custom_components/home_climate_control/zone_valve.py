@@ -964,17 +964,19 @@ class ZoneValveMixin:
             _LOGGER.debug("%s: outage close failed", self._zone_name(),
                           exc_info=True)
 
-    def valve_want_pct(self) -> float:
+    def valve_want_pct(self, from_tick: bool = True) -> float:
         """Desired valve opening (0-100) from the room's live demand.
 
         Closed loop: demand_level() is the clamped comfort error / 3 °C, so
         ~33 % demand ≈ 1 °C deficit. The +10 headroom pushes the valve past
         proportional so a stubborn room actually reaches setpoint. Zero
         demand shuts fully — no smoulder into an already-warm room.
-        """
+
+        from_tick=False (the WS status path) computes the demand as a PURE
+        read — no preheat arm/disarm, no TRV writes between ticks."""
         if getattr(self, "_current_temp", None) is None:
             return 0.0   # no measurement → never blind-open
-        demand = self.demand_level()
+        demand = self.demand_level(from_tick)
         if demand <= VALVE_OPEN_DEMAND:
             return 0.0
         pct = max(VALVE_MIN_PCT, round(demand * 100.0)) + 10.0

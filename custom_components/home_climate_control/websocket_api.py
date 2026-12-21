@@ -113,27 +113,31 @@ def _installed_version_on_disk() -> str:
 # loop (HA flags read_text/open there). Refreshed in the executor by
 # _async_refresh_installed_version() before each status payload.
 _INSTALLED_VERSION_CACHE: str = _PACKAGED_VERSION
+_INSTALLED_VERSION_AT: float = 0.0   # monotonic at last disk read (the TTL)
 
 
 async def _async_refresh_installed_version(hass: HomeAssistant) -> str:
     """Refresh the on-disk version cache off the event loop."""
     global _INSTALLED_VERSION_CACHE
+    global _INSTALLED_VERSION_AT
+    # L4 (2026-12-21 re-audit): the executor roundtrip (manifest read) ran
+    # on EVERY status poll — and the path shipped a MagicMock isinstance
+    # (test scaffold in prod, the F5 pattern again). A TTL cache reads the
+    # disk at most every 5 min; mock-awareness is gone: a job that returns
+    # a non-str result simply falls through to the inline read.
+    now = time.monotonic()
+    if now - _INSTALLED_VERSION_AT < 300.0:
+        return _INSTALLED_VERSION_CACHE
+    _INSTALLED_VERSION_AT = now
     try:
         job = getattr(hass, "async_add_executor_job", None)
-        if callable(job):
-            from unittest.mock import MagicMock
-
-            if not isinstance(job, MagicMock):
-                res = await job(_installed_version_on_disk)
-                if isinstance(res, str):
-                    _INSTALLED_VERSION_CACHE = res
-                return _INSTALLED_VERSION_CACHE
-        res = _installed_version_on_disk()
+        res = await job(_installed_version_on_disk) if callable(job) else None
+        if not isinstance(res, str):
+            res = _installed_version_on_disk()
         if isinstance(res, str):
             _INSTALLED_VERSION_CACHE = res
     except Exception:  # noqa: BLE001
-        _LOGGER.debug("best-effort step failed", exc_info=True)
-        pass
+        _LOGGER.debug("installed-version refresh failed", exc_info=True)
     return _INSTALLED_VERSION_CACHE
 
 
@@ -197,10 +201,14 @@ def _setup_health(hass, entry_id, controller, zones_out):
         opts = dict(getattr(entry, "options", None) or {})
         opts["outdoor_source"] = getattr(controller, "outdoor_source", None)
     except Exception:  # noqa: BLE001
+        _LOGGER.debug("entry options unavailable for %s", entry_id,
+                      exc_info=True)
         opts = {"outdoor_source": None}
     try:
         entity_ids = [s.entity_id for s in hass.states.async_all()]
     except Exception:  # noqa: BLE001
+        _LOGGER.debug("states scan failed — setup analysis skips this poll",
+                      exc_info=True)
         entity_ids = []
 
     setback_rooms = {}
@@ -247,6 +255,10 @@ def _setup_health(hass, entry_id, controller, zones_out):
     try:
         return _setup_analyze(entity_ids, opts, rooms)
     except Exception:  # noqa: BLE001
+        # M1: an analyzer crash must not read as "nothing to fix" — the
+        # checklist silently empty is a lie about the install's state.
+        _LOGGER.warning("setup analyzer failed — checklist empty this poll",
+                        exc_info=True)
         return []
 
 def _is_num(v: Any) -> bool:
@@ -319,6 +331,7 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
         if bi is not None:
             boiler_info = bi.as_dict()
     except Exception:  # noqa: BLE001
+        _LOGGER.debug("boiler info unavailable", exc_info=True)
         boiler_info = None
     update_info = None
     try:
@@ -328,6 +341,7 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
         if uc is not None:
             update_info = uc.info
     except Exception:  # noqa: BLE001
+        _LOGGER.debug("update checker info unavailable", exc_info=True)
         update_info = None
     systems: list[dict[str, Any]] = []
 
@@ -339,8 +353,12 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
         for zone in getattr(controller, "zones", []):
             entity_id = getattr(zone, "entity_id", None)
             state = hass.states.get(entity_id) if entity_id else None
-            zones_out.append(
-                {
+            # M2 (2026-12-21 re-audit): ONE zone raising must not kill the
+            # whole status — the panel read "Reconnecting…" while the real
+            # fault was one room's attribute. The failing row degrades to
+            # a minimal honest one and the failure is named in the log.
+            try:
+                row = {
                     "entity_id": entity_id,
                     "name": getattr(zone, "name", None)
                     or (state.name if state else "Zone"),
@@ -472,8 +490,11 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                         # drive write is cadence-lagged and disagreed with
                         # the chip's live demand state (the owner's
                         # "66% but closed" incident: the pill froze while
-                        # the room reached its dial)
-                        zone.valve_want_pct()
+                        # the room reached its dial). from_tick=False: a
+                        # PURE read — this poll must not arm/disarm preheat
+                        # nor push a TRV setpoint between ticks (the
+                        # re-audit caught the mutation one branch down).
+                        zone.valve_want_pct(from_tick=False)
                         if getattr(zone, "heater_control", "") == "valve"
                         and callable(getattr(zone, "valve_want_pct", None))
                         else getattr(zone, "_valve_pct", None)),
@@ -503,7 +524,18 @@ def _collect_status(hass: HomeAssistant) -> dict[str, Any]:
                     "radiator_kw": getattr(zone, "radiator_kw", None),
                     "radiator_kw_est": getattr(zone, "_radiator_kw_est", None),
                 }
-            )
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning(
+                    "status build failed for zone %s — serving a minimal row",
+                    getattr(zone, "name", "?"), exc_info=True)
+                row = {
+                    "entity_id": entity_id,
+                    "name": getattr(zone, "name", None)
+                    or (state.name if state else "Zone"),
+                    "hvac_mode": str(getattr(zone, "hvac_mode", "off")),
+                    "status_error": True,
+                }
+            zones_out.append(row)
 
         diag = {}
         if hasattr(controller, "diagnostics"):
@@ -714,11 +746,18 @@ async def ws_get_forecast(
             svc_err = "; ".join(svc_errs) or None
             if not hourly and daily:
                 # hourly-only panel curve from daily rows, so the graph
-                # still shows something for daily-only integrations
+                # still shows something for daily-only integrations.
+                # The re-audit found this branch DEAD: no source ever has
+                # a "hi" key at this point (service rows use temperature/
+                # templow; "hi" only exists after the panel-side merge) —
+                # the fallback always yielded an empty hourly curve. The
+                # daily-row day temperature is "temperature" (templow is
+                # the overnight low).
                 hourly = [
-                    {"datetime": d.get("datetime"), "temperature": d.get("hi"),
+                    {"datetime": d.get("datetime"),
+                     "temperature": d.get("temperature"),
                      "condition": d.get("condition")}
-                    for d in daily if d.get("hi") is not None
+                    for d in daily if d.get("temperature") is not None
                 ]
             attrs_fc = best.attributes.get("forecast")
             if attrs_fc:
@@ -1037,12 +1076,21 @@ async def ws_set_holiday(
     hours = float(msg["hours"])
     lead_min = int(msg.get("preheat_lead_min") or 45)
     now = _time.time()
+    # M4 (2026-12-21 re-audit): the END branch ignored entry_id and ended
+    # the holiday on EVERY hub while the start branch respected the
+    # selector — ending on the viewed hub silently ended the demo one too.
+    _want = str(msg.get("entry_id") or "").strip()
     if hours <= 0:
         # end holiday: revert every room right now
-        controllers = [
-            d["controller"] for d in (hass.data.get(DOMAIN) or {}).values()
-            if isinstance(d, dict) and "controller" in d
-        ]
+        if _want:
+            _dd = (hass.data.get(DOMAIN) or {}).get(_want) or {}
+            controllers = [d["controller"] for d in [_dd]
+                           if isinstance(d, dict) and "controller" in d]
+        else:
+            controllers = [
+                d["controller"] for d in (hass.data.get(DOMAIN) or {}).values()
+                if isinstance(d, dict) and "controller" in d
+            ]
         for c in controllers:
             cancel = getattr(c, "_holiday_cancel", None)
             if cancel:
@@ -1070,7 +1118,6 @@ async def ws_set_holiday(
     until = now + hours * 3600
     revert_at = max(now + 5, until - lead_min * 60)
 
-    _want = str(msg.get("entry_id") or "").strip()
     if _want:
         _dd = (hass.data.get(DOMAIN) or {}).get(_want) or {}
         controllers = [d["controller"] for d in [_dd]
@@ -1278,6 +1325,12 @@ async def _migrate_balance_store(hass: HomeAssistant, entry, old: str, new: str)
         old_store = Store(hass, 1, old_key)
         data = await old_store.async_load()
     except Exception:  # noqa: BLE001
+        # M1 (2026-12-21 re-audit): a failed load silently ORPHANED the
+        # room's balance history + auto-cap cooldown — data loss with no
+        # trace. The save-failure twin below logged; this one didn't.
+        _LOGGER.warning(
+            "balance-store migration: load of %s failed — the history "
+            "stays under the old key", old_key, exc_info=True)
         return
     if not isinstance(data, dict) or not data:
         return
@@ -1521,7 +1574,9 @@ def _hot_apply_bools(hass: HomeAssistant, entry, options: dict) -> None:
 _SET_OPTIONS_SCHEMA = {
     vol.Required("type"): f"{DOMAIN}/set_options",
         vol.Optional("entry_id"): str,
-    vol.Optional("id"): int,
+    # (L1, re-audit: the redundant Optional("id") is GONE — HA's dispatch
+    # pre-validates id/type before this schema; declaring it here
+    # weakened the base contract)
     **{
         vol.Optional(key): vol.Any(
             str, float, int, bool, list, dict, type(None)
@@ -1897,7 +1952,7 @@ def validate_zone_update(
     if floor is not None and not (0 <= int(floor) <= FLOOR_MAX):
         return f"Floor must be between 0 and {FLOOR_MAX}"
     if heat_control is not None and heat_control not in HEAT_CONTROLS:
-        return "heat_control must be 'smart', 'valve' or 'manual'"
+        return "heat_control must be 'smart', 'valve', 'manual' or 'floor'"
     return None
 
 
@@ -2240,6 +2295,12 @@ async def ws_rename_zone(
         vol.Required("type"): f"{DOMAIN}/add_zone",
         vol.Optional("entry_id"): str,
         vol.Required("name"): str,
+        # H2 (2026-12-21 re-audit): the panel's New Room dialog sends the
+        # target field as `setpoint` — without this key voluptuous
+        # PREVENT_EXTRA rejected the whole message and adding a room with
+        # a setpoint failed with ERR_INVALID_FORMAT. (rename_zone already
+        # declared it — the sibling drift.)
+        vol.Optional("setpoint"): vol.Any(vol.Coerce(float), None),
         vol.Optional("heat_control", default=HEAT_CONTROL_SMART): vol.In(HEAT_CONTROLS),
         vol.Optional("floor", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=FLOOR_MAX)),
         vol.Optional("trv_climates", default=[]): [str],
@@ -2359,12 +2420,15 @@ async def ws_remove_zone(
     # A removed room's learned history must not resurrect if the name is
     # ever reused: purge per-room stores BEFORE the reload. Tolerates a
     # not-loaded controller (the options update is what matters).
-    for data in (hass.data.get(DOMAIN) or {}).values():
-        if isinstance(data, dict) and data.get("controller"):
-            data["controller"].forget_zone_learning(msg["zone"])
-            hist = data.get("room_history")
-            if hist is not None:
-                hist.forget(msg["zone"])
+    # M5 (2026-12-21 re-audit): scope to the OWNING entry — the old loop
+    # swept every hub, so two hubs with same-named rooms wiped the OTHER
+    # hub's learned setbacks/history too.
+    if isinstance(data := hass.data.get(DOMAIN, {}).get(entry.entry_id), dict) \
+            and data.get("controller"):
+        data["controller"].forget_zone_learning(msg["zone"])
+        hist = data.get("room_history")
+        if hist is not None:
+            hist.forget(msg["zone"])
     await _remove_balance_store(hass, entry, msg["zone"])
     hass.config_entries.async_update_entry(entry, options=new_options)
     ZonesBackup(hass).save(new_zones, hass)
@@ -2476,16 +2540,22 @@ async def ws_get_meter_comparison(
         connection.send_result(msg["id"], {"available": False,
                                            "reason": "no meter sensor configured"})
         return
-    stats = _stats_controller(hass)
+    # M3 (2026-12-21 re-audit): the stats series and the gas calibration
+    # must come from the SAME hub as the metered series — the old code
+    # paired the viewed hub's meter against the FIRST hub's estimates.
+    stats = _stats_controller(hass, msg.get("entry_id"))
     estimated = {}
     if stats is not None:
         for r in stats.days_list():
             estimated[r["day"]] = r.get("gas_kwh") or 0.0
     metered = cmp_.daily_kwh()
+    _want = str(msg.get("entry_id") or "").strip()
     current_calib = None
-    for data in (hass.data.get(DOMAIN) or {}).values():
+    for eid, data in (hass.data.get(DOMAIN) or {}).items():
         if isinstance(data, dict) and getattr(
                 data.get("controller"), "gas", None) is not None:
+            if _want and eid != _want:
+                continue   # scope to the viewed hub
             current_calib = data["controller"].gas.calibration
             break
     common = sorted(set(estimated) & set(metered))
@@ -3126,7 +3196,13 @@ async def ws_train_now(
         learner = getattr(controller, "learner", None)
         if learner is None:
             continue
-        learner.force_train()
+        # H3: a no-op train (already training / no data dir) must never
+        # read as success — surface the reason as a typed error so the
+        # panel's catch shows it.
+        reason = learner.force_train()
+        if reason:
+            connection.send_error(msg["id"], "train_skipped", reason)
+            return
         connection.send_result(msg["id"], {"ok": True})
         return
     connection.send_error(msg["id"], "not_found", "no learner")
