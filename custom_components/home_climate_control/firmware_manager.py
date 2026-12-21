@@ -341,6 +341,7 @@ class FirmwareManager:
             try:
                 cb()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
 
     def _in_grace(self) -> bool:
@@ -394,6 +395,7 @@ class FirmwareManager:
         try:
             await store.async_save(dict(self._board_admin_pw))
         except Exception:  # noqa: BLE001
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
     def _demo_mode(self) -> bool:
@@ -1231,6 +1233,7 @@ class FirmwareManager:
                     )
                 )
         except Exception:  # noqa: BLE001 - stubbed hass in unit tests
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
     def list_devices(self) -> list[dict[str, Any]]:
@@ -1580,6 +1583,7 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
             if uc is not None:
                 uc.mark_install_started()
         except Exception:  # noqa: BLE001
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
         # ── Delivery is DUAL-CHANNEL with independent proof. ────────────

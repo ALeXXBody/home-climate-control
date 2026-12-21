@@ -277,6 +277,7 @@ class RoomLearner:
                     elif hasattr(handle, "cancel"):
                         handle.cancel()
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
                 setattr(self, attr, None)
 

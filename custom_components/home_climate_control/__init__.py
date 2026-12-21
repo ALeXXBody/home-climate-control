@@ -371,6 +371,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             opts = entry.options
         except Exception:  # noqa: BLE001 - repair is best-effort
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
     # Zones backup: if options have no rooms but a backup exists,
@@ -392,6 +393,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
                 opts = entry.options
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
 
     hass.data[DOMAIN][entry.entry_id] = {

@@ -479,6 +479,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             try:
                 self._route.from_state(bal.get("route"))
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
 
         # Seed temperature now that hass + entity_id exist.
@@ -1068,12 +1069,14 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             try:
                 sched.apply(force=True)
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         occ = getattr(self.coordinator, "occupancy", None)
         if occ is not None:
             try:
                 occ.apply(force=True)
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
 
     def apply_schedule_preset(self, preset_mode: str) -> bool:
@@ -1110,10 +1113,12 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                     self._push_setpoint_to_trv(f"schedule → {preset_mode}")
                 )
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
             try:
                 self._safe_write_ha_state()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         return True
 
@@ -1343,6 +1348,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 try:
                     self.hass.async_create_task(self._push_setpoint_to_trv())
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
             if want:
                 _LOGGER.info(
@@ -1560,6 +1566,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
         try:
             self.hass.async_create_task(self._push_trv_calibration("sensor update"))
         except Exception:  # noqa: BLE001
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
     def _invalidate_deadtime(self) -> None:
@@ -1570,6 +1577,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             try:
                 estimator.invalidate(self._zone_name())
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
 
     @callback
@@ -2725,6 +2733,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                 )
             )
         except Exception:  # noqa: BLE001
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
         self._debug(
             "valve",
@@ -2957,6 +2966,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                         f"(was {state!r})",
                     )
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
                 if not self._trv_keep_select_notified:
                     self._trv_keep_select_notified = True
@@ -2979,6 +2989,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                             blocking=False,
                         )
                     except Exception:  # noqa: BLE001
+                        _LOGGER.debug("best-effort step failed", exc_info=True)
                         pass
             elif state in ("remote_temperature", "local_temperature",
                            "remote_source_offline"):
@@ -3041,6 +3052,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
                             blocking=False,
                         )
                     except Exception:  # noqa: BLE001
+                        _LOGGER.debug("best-effort step failed", exc_info=True)
                         pass
 
     def valve_direct_active(self) -> bool:
@@ -3503,6 +3515,7 @@ class ZoneClimateEntity(ClimateEntity, RestoreEntity):
             try:
                 log(kind, text)
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
 
     async def _push_coast_sp_to_trv(self, sp: float, reason: str) -> None:

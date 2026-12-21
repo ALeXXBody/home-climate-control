@@ -132,6 +132,7 @@ async def _async_refresh_installed_version(hass: HomeAssistant) -> str:
         if isinstance(res, str):
             _INSTALLED_VERSION_CACHE = res
     except Exception:  # noqa: BLE001
+        _LOGGER.debug("best-effort step failed", exc_info=True)
         pass
     return _INSTALLED_VERSION_CACHE
 
@@ -208,6 +209,7 @@ def _setup_health(hass, entry_id, controller, zones_out):
             (controller.diagnostics().get("setbacks") or {}).get("rooms") or {}
         )
     except Exception:  # noqa: BLE001
+        _LOGGER.debug("best-effort step failed", exc_info=True)
         pass
 
     zones_by_name = {
@@ -1040,12 +1042,14 @@ async def ws_set_holiday(
                 try:
                     sched.apply(force=True)
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
             occ = getattr(c, "occupancy", None)
             if occ is not None:
                 try:
                     occ.apply(force=True)
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
         connection.send_result(msg["id"], {"ok": True, "status": await _async_collect_status(hass)})
         return
@@ -1094,12 +1098,14 @@ async def ws_set_holiday(
                 try:
                     sched.apply(force=True)
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
             occ = getattr(c, "occupancy", None)
             if occ is not None:
                 try:
                     occ.apply(force=True)
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
 
     for c in controllers:

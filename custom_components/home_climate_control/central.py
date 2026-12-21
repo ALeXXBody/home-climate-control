@@ -298,16 +298,19 @@ class CentralController:
             try:
                 self.schedule.async_stop()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         if self.occupancy is not None:
             try:
                 self.occupancy.async_stop()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         if getattr(self, "learner", None) is not None:
             try:
                 self.learner.async_stop()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         if self._ch_on:
             await self.backend.async_set_ch_enabled(False)
@@ -402,6 +405,7 @@ class CentralController:
             try:
                 self.learner.forget_room(name)
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         self._sync_known_rooms()
 
@@ -883,6 +887,7 @@ class CentralController:
                 )
                 self._ha_link_state = link
         except Exception:  # noqa: BLE001
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
         if not ch_state and not self._ch_on:
@@ -1291,6 +1296,7 @@ class CentralController:
                 try:
                     upd(float(elev))
                 except Exception:  # noqa: BLE001
+                    _LOGGER.debug("best-effort step failed", exc_info=True)
                     pass
 
     def _training_row(self) -> dict:

@@ -148,6 +148,7 @@ class HccStats:
                 elif self.price_per_kwh:
                     d["cost"] = round(gas * self.price_per_kwh, 4)
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         self._prune()
         self.schedule_save()
@@ -167,6 +168,7 @@ class HccStats:
             try:
                 meter._persist(force=True)
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         if self.hass is not None:
             self.hass.async_create_task(self.async_save())

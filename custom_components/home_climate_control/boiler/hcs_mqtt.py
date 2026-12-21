@@ -338,6 +338,7 @@ class HcsMqttBackend(BoilerBackend):
                     blocking=False,
                 )
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         elif not stale:
             self._deaf_notified = False
@@ -361,6 +362,7 @@ class HcsMqttBackend(BoilerBackend):
             try:
                 unsub()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
         self._unsubs.clear()
         self._sub_unsubs.clear()
@@ -459,6 +461,7 @@ class HcsMqttBackend(BoilerBackend):
                                     pass
                     self._notify_sensors()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
             return
         if key == "ot_valid":
@@ -560,6 +563,7 @@ class HcsMqttBackend(BoilerBackend):
             try:
                 cb()
             except Exception:  # noqa: BLE001
+                _LOGGER.debug("best-effort step failed", exc_info=True)
                 pass
 
     # --- commands ------------------------------------------------------------

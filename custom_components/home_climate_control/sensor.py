@@ -415,6 +415,7 @@ class RoomControlSensor(SensorEntity):
         try:
             self.async_write_ha_state()
         except Exception:  # noqa: BLE001 - a not-yet-added sensor must not break the tick
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
 from .setback import MIN_CYCLES

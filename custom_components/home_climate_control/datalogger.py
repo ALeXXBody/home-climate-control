@@ -167,6 +167,7 @@ class TrainingDataLogger:
             )
             tmp.replace(path)   # torn meta.json after a crash resets the counter
         except Exception:  # noqa: BLE001
+            _LOGGER.debug("best-effort step failed", exc_info=True)
             pass
 
     def wellbeing(self, days: int = 14) -> dict[str, Any]:
