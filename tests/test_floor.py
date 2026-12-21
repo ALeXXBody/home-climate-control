@@ -7,9 +7,9 @@ import pytest
 
 from custom_components.home_climate_control.websocket_api import build_zone_config
 from custom_components.home_climate_control.zone import ZoneClimateEntity
-
-from tests.conftest import install_ha_stubs  # noqa: E402 - run at import
-install_ha_stubs()
+# (no explicit install_ha_stubs() here: tests/conftest.py installs at import
+# and importing it AGAIN as tests.conftest re-ran the stub install,
+# rebinding every stub class mid-collection and breaking identity checks)
 
 
 def test_floor_tick_missing_temperature_does_not_throw():

@@ -11,73 +11,17 @@ in the room (and temperature source when no wall sensor is present).
 
 from __future__ import annotations
 
-def _f_attr(x, dflt):
-    try:
-        return float(x) if x is not None else dflt
-    except (TypeError, ValueError):
-        return dflt
-
-
 import datetime
-import asyncio as _aio
 import logging
-import math
 import time
 from typing import Any
 
-from homeassistant.components.climate import (
-    ClimateEntity,
-    ClimateEntityFeature,
-    HVACAction,
-    HVACMode,
-)
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_TEMPERATURE, PRECISION_HALVES, UnitOfTemperature
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.components.climate import HVACMode
+from homeassistant.const import ATTR_TEMPERATURE
 from homeassistant.helpers.storage import Store
 
-from .const import (
-    CONF_ZONE_CO2_SENSOR,
-    CONF_ZONE_HUMIDITY_SENSOR,
-    CONF_ZONE_LUX_SENSOR,
-    CONF_ZONE_RADIATOR_KW,
-    CONF_ZONE_TRV_POSITION,
-    DEFAULT_MAX_ROOM_TEMP,
-    DEFAULT_MIN_ROOM_TEMP,
-    DEFAULT_TARGET_STEP,
-    DEFAULT_ZONE_SETPOINT,
-    DEFAULT_PRESET_TEMPS,
-    HEAT_CONTROL_FLOOR,
-    HEAT_CONTROL_VALVE,
-    HEAT_CONTROL_MANUAL,
-    PID_INTEGRAL_CLAMP,
-    PID_KI,
-    PID_KP,
-    VALVE_HYST_PCT,
-    VALVE_MIN_PCT,
-    VALVE_OPEN_DEMAND,
-    VALVE_PIN_INTERVAL_S,
-    VALVE_WRITE_INTERVAL_S,
-    VALVE_KICK_MAX_DELTA_PCT,  # closing steps this small need the kick
-    VALVE_KICK_OPEN_PCT,
-    VALVE_KICK_DWELL_S,
-    VALVE_DRIFT_RECAL_PCT,
-    TRV_DRIVE_MIN_OFFSET,
-    TRV_DRIVE_MAX_OFFSET,
-    TRV_EXT_PULL_MAX,
-    ZONE_PRESETS,
-    PRESET_BOOST,
-    PRESET_AWAY,
-)
-from .balancing import BalanceMonitor
-from .coast import CoastTracker, early_stop_push, restore_push
-from .co2 import Co2Guard
-from .pid import PID
+from .const import DEFAULT_PRESET_TEMPS, ZONE_PRESETS, PRESET_BOOST, PRESET_AWAY
 from .preheat import lead_seconds
-from .route_monitor import RouteMonitor, CAP_STEP_PCT
-from .solar import SolarGain
-from .window_detect import SlopeWindowDetector
 
 _LOGGER = logging.getLogger(__name__)
 

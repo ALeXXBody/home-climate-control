@@ -11,15 +11,7 @@ in the room (and temperature source when no wall sensor is present).
 
 from __future__ import annotations
 
-def _f_attr(x, dflt):
-    try:
-        return float(x) if x is not None else dflt
-    except (TypeError, ValueError):
-        return dflt
-
-
 import datetime
-import asyncio as _aio
 import logging
 import math
 import time
@@ -33,43 +25,11 @@ from homeassistant.components.climate import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, PRECISION_HALVES, UnitOfTemperature
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.storage import Store
 
-from .const import (
-    CONF_ZONE_CO2_SENSOR,
-    CONF_ZONE_HUMIDITY_SENSOR,
-    CONF_ZONE_LUX_SENSOR,
-    CONF_ZONE_RADIATOR_KW,
-    CONF_ZONE_TRV_POSITION,
-    DEFAULT_MAX_ROOM_TEMP,
-    DEFAULT_MIN_ROOM_TEMP,
-    DEFAULT_TARGET_STEP,
-    DEFAULT_ZONE_SETPOINT,
-    DEFAULT_PRESET_TEMPS,
-    HEAT_CONTROL_FLOOR,
-    HEAT_CONTROL_VALVE,
-    HEAT_CONTROL_MANUAL,
-    PID_INTEGRAL_CLAMP,
-    PID_KI,
-    PID_KP,
-    VALVE_HYST_PCT,
-    VALVE_MIN_PCT,
-    VALVE_OPEN_DEMAND,
-    VALVE_PIN_INTERVAL_S,
-    VALVE_WRITE_INTERVAL_S,
-    VALVE_KICK_MAX_DELTA_PCT,  # closing steps this small need the kick
-    VALVE_KICK_OPEN_PCT,
-    VALVE_KICK_DWELL_S,
-    VALVE_DRIFT_RECAL_PCT,
-    TRV_DRIVE_MIN_OFFSET,
-    TRV_DRIVE_MAX_OFFSET,
-    TRV_EXT_PULL_MAX,
-    ZONE_PRESETS,
-    PRESET_BOOST,
-    PRESET_AWAY,
-)
+from .const import CONF_ZONE_CO2_SENSOR, CONF_ZONE_HUMIDITY_SENSOR, CONF_ZONE_LUX_SENSOR, CONF_ZONE_RADIATOR_KW, CONF_ZONE_TRV_POSITION, DEFAULT_MAX_ROOM_TEMP, DEFAULT_MIN_ROOM_TEMP, DEFAULT_TARGET_STEP, DEFAULT_ZONE_SETPOINT, HEAT_CONTROL_FLOOR, HEAT_CONTROL_VALVE, PID_INTEGRAL_CLAMP, PID_KI, PID_KP, ZONE_PRESETS
 from .balancing import BalanceMonitor
 from .coast import CoastTracker, early_stop_push, restore_push
 from .co2 import Co2Guard
@@ -199,14 +159,18 @@ def _in_window(seg: dict[str, Any], minutes: int, weekday: int) -> bool:
 
 
 
-from ._fattr import _f_attr
 from .zone_valve import ZoneValveMixin
 from .zone_schedule import ZoneScheduleMixin
 from .zone_sensors import ZoneSensorMixin
 
 
 class ZoneClimateEntity(ZoneValveMixin, ZoneScheduleMixin,
-        ZoneSensorMixin, ClimateEntity):
+        ZoneSensorMixin, ClimateEntity, RestoreEntity):
+    # RestoreEntity MUST stay in the bases: the mode/setpoint restore reads
+    # async_get_last_state(), which lives on RestoreEntity. The 2026-12-21
+    # split dropped it from the MRO and every restart reset the rooms to
+    # off + the creation-time setpoints, masked by the best-effort swallow
+    # below. The MRO gate (tests/test_restore_entity_gate.py) pins this.
     """One heated room. Reports demand to the CentralController."""
 
     _attr_should_poll = False
@@ -510,6 +474,14 @@ class ZoneClimateEntity(ZoneValveMixin, ZoneScheduleMixin,
         try:
             last = await self.async_get_last_state()
         except Exception:  # noqa: BLE001 - never block setup on restore
+            # A missing method here means RestoreEntity left the bases —
+            # exactly the 2026-12-21 split regression that reset every
+            # room to off + config-default setpoints. Name it, never mask.
+            _LOGGER.warning(
+                "%s: state restore failed — the mode/setpoint will reset "
+                "(RestoreEntity missing from the bases?)", self._zone_name(),
+                exc_info=True,
+            )
             last = None
         if last is not None:
             prev = last.attributes.get(ATTR_TEMPERATURE)
