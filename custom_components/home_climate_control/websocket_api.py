@@ -857,7 +857,7 @@ async def ws_get_status(
     await async_setup_firmware_manager(hass)
     _mgr = get_firmware_manager(hass)
     if _mgr is not None:
-        await _mgr.async_refresh_catalog()  # TTL-gated no-op when fresh
+        _mgr.refresh_catalog_soon()  # M2: poll paths never stall inline
     connection.send_result(msg["id"], await _async_collect_status(hass))
 
 
@@ -2592,7 +2592,7 @@ async def ws_list_devices(
     msg: dict[str, Any],
 ) -> None:
     mgr = await async_setup_firmware_manager(hass)
-    await mgr.async_refresh_catalog()  # TTL-gated no-op when fresh
+    mgr.refresh_catalog_soon()  # M2: poll paths never stall inline
     connection.send_result(
         msg["id"],
         {"devices": mgr.list_devices(), "catalog": mgr.catalog},

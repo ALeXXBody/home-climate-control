@@ -320,6 +320,7 @@ class FirmwareManager:
         self._unsub = None
         self.catalog: list[dict[str, str]] = list(DEFAULT_CATALOG)
         self._catalog_at: float = 0.0
+        self.catalog_error: str | None = None   # M2: visible fetch failures
         # node -> {"started_at","msg_at","went_offline","notified","gen"} for
         # the running OTA attempt (kept out of HcsDevice so to_dict stays
         # clean). "gen" tags the attempt: an older verifier must never write
@@ -330,6 +331,9 @@ class FirmwareManager:
         # surfaced by mirror_state() so the fleet self-flash channel (H1,
         # owner-approved) is observable in the panel.
         self._manifest_boards: dict[str, dict] = {}
+        # M12: retained cfg/ctl snapshots that arrived before discovery
+        # created the device (node -> {"cfg": {...}, "ctl": {...}}).
+        self._early_mirror: dict[str, dict[str, dict]] = {}
         # node -> the live HTTP-verifier task; a new flash cancels the
         # previous one (two pollers writing the same card is the race).
         self._verify_tasks: dict[str, Any] = {}
@@ -379,7 +383,6 @@ class FirmwareManager:
 
     async def _post_grace_ping(self) -> None:
         import asyncio
-
         await asyncio.sleep(5)
         self._grace_until = 0.0
         await mqtt.async_publish(self.hass, DISCOVERY_PING, "1", 0, False)
@@ -506,12 +509,12 @@ class FirmwareManager:
         self._refresh_demo_device(force=True)
         if self._watchdog_task is None:
             import asyncio
-
             self._watchdog_task = asyncio.ensure_future(self._ota_watchdog())
         # Ask devices to announce themselves (answers during grace are wiped
         # + ignored; the post-grace ping re-triggers them within seconds)
         await mqtt.async_publish(self.hass, DISCOVERY_PING, "1", 0, False)
-        self.hass.async_create_task(self._post_grace_ping())
+        self._post_grace_task = self.hass.async_create_task(
+            self._post_grace_ping())
         self.hass.async_create_task(self.async_refresh_catalog(force=True))
         _LOGGER.info("Firmware manager listening on %s+", DISCOVERY_PREFIX)
 
@@ -522,7 +525,6 @@ class FirmwareManager:
         stays active so the Firmware tab keeps working offline.
         """
         import asyncio
-
         now = time.monotonic()
         if not force and now - self._catalog_at < CATALOG_TTL_S:
             return
@@ -539,6 +541,7 @@ class FirmwareManager:
             if entries:
                 self.catalog = entries
                 self._catalog_at = now
+                self.catalog_error = None   # M2: the failure surface clears
                 await self._async_write_latest_manifest(entries)
                 versions = sorted({e["version"] for e in entries}, reverse=True)
                 _LOGGER.info(
@@ -546,7 +549,22 @@ class FirmwareManager:
                 )
         except Exception:  # noqa: BLE001
             self._catalog_at = now  # back off even on failure
-            _LOGGER.debug("Firmware catalog fetch failed", exc_info=True)
+            # M2 (2026-12-21 audit): the failure was debug-only — the tab
+            # silently served a stale catalog with no signal anywhere.
+            # The error now rides mirror_state() → get_status.
+            self.catalog_error = (
+                f"catalog fetch failed at {datetime.now(timezone.utc)
+                .strftime('%H:%M')} — serving the last known catalog")
+            _LOGGER.warning("Firmware catalog fetch failed", exc_info=True)
+
+    def refresh_catalog_soon(self) -> None:
+        """M2: a POLL path must never stall 20 s inline on an expired TTL —
+        kick the refresh to the background; the next poll sees the result.
+        Explicit user actions (Check for updates) keep awaiting force=True.
+        """
+        if time.monotonic() - self._catalog_at < CATALOG_TTL_S:
+            return  # fresh — nothing to do
+        self._hass.async_create_task(self.async_refresh_catalog())
 
     @callback
     def _on_availability(self, msg) -> None:
@@ -603,10 +621,25 @@ class FirmwareManager:
         if self._watchdog_task is not None:
             self._watchdog_task.cancel()
             self._watchdog_task = None
+        # M11 (2026-12-21 audit): everything else the manager spawned kept
+        # running after stop — a post-stop verifier could still publish
+        # device state, the post-grace ping could still publish discovery
+        # to a manager that no longer exists.
+        if self._check_task is not None and not self._check_task.done():
+            self._check_task.cancel()
+        self._check_task = None
+        for task in list(self._verify_tasks.values()):
+            if not task.done():
+                task.cancel()
+        self._verify_tasks.clear()
+        post_grace = getattr(self, "_post_grace_task", None)
+        if post_grace is not None and not post_grace.done():
+            post_grace.cancel()
+        self._post_grace_task = None
         for dev in self.devices.values():
             if dev.ota_state in {"starting", "downloading", "rebooting"}:
                 dev.ota_state = "failed"
-                dev.ota_error = "HA restarted during the update"
+                dev.ota_error = "integration reloaded during the update"
 
     CONTROL_KEYS = {
         # key -> payload formatter
@@ -630,6 +663,7 @@ class FirmwareManager:
             return
         dev = self.devices.get(node)
         if dev is None:
+            self._buffer_early_mirror("ctl", node, msg)
             return
         try:
             payload = msg.payload
@@ -732,6 +766,7 @@ class FirmwareManager:
             return
         dev = self.devices.get(node)
         if dev is None:
+            self._buffer_early_mirror("cfg", node, msg)
             return
         try:
             payload = msg.payload
@@ -837,7 +872,15 @@ class FirmwareManager:
         if dev is None or not isinstance(data, dict):
             return
         state = str(data.get("state") or "")
+        if self._in_grace():
+            # H2b: a retained ota payload replaying at subscribe time is a
+            # STALE attempt (the grace wipes discovery/online for exactly
+            # this reason) — it must not start any attempt bookkeeping.
+            # A board actively flashing re-publishes progress continuously;
+            # missing 5 s of it costs nothing.
+            return
         self._ota_gen += 1
+        existing = self._ota_rt.get(node)
         rt = self._ota_rt.setdefault(
             node,
             {
@@ -851,6 +894,11 @@ class FirmwareManager:
                 "gen": self._ota_gen,
             },
         )
+        if existing is None:
+            # H2c: nobody started an attempt — this is a board-published
+            # state (progress replay or a self-driven flash). Display-only:
+            # the watchdog never fails it and never notifies from it.
+            rt["board_initiated"] = True
         rt["msg_at"] = time.monotonic()
 
         if state == "failed":
@@ -948,7 +996,6 @@ class FirmwareManager:
     async def _ota_watchdog(self) -> None:
         """Detect silent OTA failures (old firmware publishes nothing)."""
         import asyncio
-
         while True:
             await asyncio.sleep(2)
             now = time.monotonic()
@@ -961,6 +1008,18 @@ class FirmwareManager:
                     continue
                 age = now - rt.get("started_at", now)
                 last_msg = rt.get("msg_at")
+                # H2c (2026-12-21 audit): a BOARD-initiated entry (a stale
+                # retained ota replay at reconnect) is DISPLAY-ONLY — the
+                # watchdog must neither fail it (ghost "Firmware update
+                # failed" notifications for an update nobody started) nor
+                # pin the node forever. It expires quietly.
+                if rt.get("board_initiated"):
+                    if age > self.OTA_HARD_TIMEOUT_S:
+                        self._ota_rt.pop(node, None)
+                        _LOGGER.info(
+                            "stale board-published OTA state for %s expired "
+                            "quietly (display-only, never failed)", node)
+                    continue
                 if last_msg is None and age > self.OTA_ACK_TIMEOUT_S:
                     if rt.get("verify_scheduled"):
                         continue
@@ -994,7 +1053,6 @@ class FirmwareManager:
     async def _async_http_version(self, dev: HcsDevice) -> str | None:
         """Board-reported firmware version from its LAN status API."""
         import asyncio
-
         if not dev.api_status and not dev.ip:
             return None
         url = dev.api_status or f"http://{dev.ip}/api/status"
@@ -1026,7 +1084,6 @@ class FirmwareManager:
         NEWER attempt (the C1 race class): bail when the node's rt has
         moved on."""
         import asyncio
-
         rt = self._ota_rt.get(node)
         dev = self.devices.get(node)
         if rt is None or dev is None:
@@ -1142,6 +1199,23 @@ class FirmwareManager:
                 del self.devices[node]
                 # An in-flight OTA attempt must not outlive its device.
                 self._ota_rt.pop(node, None)
+                self._early_mirror.pop(node, None)   # M12: dead buffers go
+
+    def _buffer_early_mirror(self, kind: str, node: str, msg) -> None:
+        """M12 (2026-12-21 audit): retained cfg/ctl replay at SUBSCRIBE
+        time arrives BEFORE discovery creates the device — the old code
+        dropped every snapshot and the controls cockpit started blank
+        after each HA restart. Buffer the payload; _on_discovery applies
+        it when the device exists; _prune_stale evicts dead buffers."""
+        try:
+            payload = msg.payload
+            if isinstance(payload, bytes):
+                payload = payload.decode("utf-8", errors="replace")
+            data = json.loads(payload)
+        except (ValueError, TypeError):
+            return
+        if isinstance(data, dict) and node and valid_node_id(node):
+            self._early_mirror.setdefault(node, {})[kind] = data
 
     @callback
     def _on_discovery(self, msg) -> None:
@@ -1216,6 +1290,18 @@ class FirmwareManager:
         dev.online = not dev.seen_lwt_offline
         dev.last_seen = datetime.now(timezone.utc).isoformat()
         self.devices[node] = dev
+        # M12: apply the retained cfg/ctl snapshots that arrived before
+        # the device existed — the cockpit starts with the board's REAL
+        # state instead of blank after every restart.
+        early = self._early_mirror.pop(node, None)
+        if early:
+            if "cfg" in early and isinstance(early["cfg"], dict):
+                dev.cfg = early["cfg"]
+            if "ctl" in early and isinstance(early["ctl"], dict):
+                dev.ctl = early["ctl"]
+            _LOGGER.info(
+                "board %s: applied %d buffered mirror snapshot(s) that "
+                "arrived before discovery", node, len(early))
         self._prune_stale()
         self._notify_update_listeners()
 
@@ -1320,13 +1406,13 @@ class FirmwareManager:
             "withheld": bool(getattr(self, "mirror_withheld", False)),
             "catalog_at": self._catalog_at,
             "catalog_size": len(self.catalog or []),
-            "boards_in_manifest": len(getattr(self, "_manifest_boards", []) or []),
+            "catalog_error": self.catalog_error,
+            "boards_in_manifest": dict(getattr(self, "_manifest_boards", {}) or {}),
         }
 
     async def _trigger_update_check(self) -> None:
         """Debounced re-check so discovery bursts cause one run."""
         import asyncio
-
         from .update_checker import get_update_checker
 
         uc = get_update_checker(self._hass)
@@ -1338,7 +1424,6 @@ class FirmwareManager:
 
     async def _debounced_check(self, uc) -> None:
         import asyncio
-
         await asyncio.sleep(5)
         self._check_task = None
         try:
@@ -1424,9 +1509,12 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
                 return {"size": size or None, "sha256": sha or None}
         return None
 
-    @staticmethod
-    def _purge_mirror_pair(fname: str) -> None:
-        base = FirmwareManager.MIRROR_DIR
+    def _purge_mirror_pair(self, fname: str) -> None:
+        """Purge one mirror pair — an INSTANCE method on purpose (M8): the
+        class-attr version ignored per-instance MIRROR_DIR and, under the
+        instance-shadow test convention, would unlink the REAL integration
+        firmware files."""
+        base = self.MIRROR_DIR
         for name in (fname, fname + ".sig", fname + ".tmp", fname + ".sig.tmp"):
             try:
                 (base / name).unlink(missing_ok=True)
@@ -1462,7 +1550,17 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
 
         Returns True when the mirror holds a fully verified pair. Every
         failure path purges the local files — the mirror is never left
-        holding bytes that were not proven in this same pass.
+        holding bytes that were not proven.
+
+        ── Mirror-first (2026-12-21 audit, H3) ────────────────────────────
+        The manifest's pre-mirror usually placed and PROVED this pair
+        already; re-proving the bytes ON DISK (sha256 + pinned ECDSA, in
+        the executor) takes milliseconds, while re-downloading blocked the
+        flash command for up to four minutes inline. Only an absent or
+        stale pair falls through to the download, which now streams under
+        the cap instead of reading the whole body into RAM first (M3:
+        a hostile asset must not OOM the hub before the cap applies).
+        ──────────────────────────────────────────────────────────────────
         """
         import asyncio
         import hashlib
@@ -1476,20 +1574,66 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
             await self._async_blocking(self._purge_mirror_pair, fname)
             return False
 
+        local = self.MIRROR_DIR / fname
+        sig_local = local.with_name(local.name + ".sig")
+
+        def _prove_local() -> bool:
+            """Re-prove the pair already on disk against the catalog row."""
+            try:
+                img = local.read_bytes()
+                sig = sig_local.read_bytes()
+            except OSError:
+                return False
+            if len(img) != meta["size"]:
+                return False
+            if hashlib.sha256(img).hexdigest() != meta["sha256"]:
+                return False
+            try:
+                self._verify_ecdsa(img, sig)
+            except Exception:  # noqa: BLE001 - any proof error → download
+                return False
+            return True
+
+        try:
+            if await self._async_blocking(_prove_local):
+                _LOGGER.info(
+                    "OTA delivery: mirror re-proven locally for %s — no "
+                    "download needed", fname)
+                return True
+        except Exception as exc:  # noqa: BLE001 - fall through to download
+            _LOGGER.debug("mirror-first proof for %s failed: %s", fname, exc)
+
         session = async_get_clientsession(self.hass)
+        image: bytes | None = None
+        sig: bytes | None = None
         try:
             async with asyncio.timeout(180):
                 async with session.get(url) as resp:
                     resp.raise_for_status()
                     # read(n) returns AT MOST one buffered chunk — 16384 B
                     # of a 1.4 MB image. The body must be read to EOF.
-                    image = await resp.read()
-            if len(image) > self.MIRROR_CAP:
-                raise ValueError(f"image exceeds the {self.MIRROR_CAP}B cap")
+                    # M3: cap BEFORE materializing — content-length first,
+                    # then a streamed read with a running cap.
+                    if (resp.content_length
+                            and resp.content_length > self.MIRROR_CAP):
+                        raise ValueError(
+                            f"content-length {resp.content_length}B exceeds "
+                            f"the {self.MIRROR_CAP}B cap")
+                    buf = bytearray()
+                    async for chunk in resp.content.iter_chunked(65536):
+                        buf += chunk
+                        if len(buf) > self.MIRROR_CAP:
+                            raise ValueError(
+                                f"image exceeds the {self.MIRROR_CAP}B cap")
+                    image = bytes(buf)
             if len(image) != meta["size"]:
                 raise ValueError(
                     f"image size {len(image)}B != catalog {meta['size']}B"
                 )
+            # Fail fast on the digest BEFORE fetching the signature — the
+            # old order, preserved: a hostile asset costs one download, not
+            # a download + a sig fetch. (sha256 over ≤10 MB is ~30 ms;
+            # the ECDSA math below is what leaves the loop.)
             if hashlib.sha256(image).hexdigest() != meta["sha256"]:
                 raise ValueError("image fails the catalog sha256")
             async with asyncio.timeout(60):
@@ -1498,7 +1642,9 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
                     sig = await resp.read()
             if len(sig) > 512:
                 raise ValueError("signature exceeds 512 bytes")
-            self._verify_ecdsa(image, sig)
+
+            # M9: the ECDSA math over the full image off the event loop.
+            await self._async_blocking(self._verify_ecdsa, image, sig)
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning(
                 "OTA delivery: %s could not be proven (%s) — no mirror",
@@ -1532,13 +1678,15 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         )
         return True
 
-    async def _async_ota_url(self, url: str) -> str:
+    async def _async_ota_url(self, url: str, node_id: str | None = None) -> str:
         """Hand the board a LAN URL only over a proven image+signature pair.
 
         Stateless by design: every flash re-downloads from the source and
         re-verifies (catalog sha256+size, then the board's ECDSA check on
         the exact bytes). There is no cached-staleness heuristic left to
-        disagree with reality.
+        disagree with reality. Since the mirror-first path (H3), a pair
+        the manifest already placed is re-proven locally instead of
+        re-downloaded — the proof discipline is unchanged.
         """
         fname = self._mirror_fname(url)
         if not fname:
@@ -1551,9 +1699,18 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         if not await self._async_verified_pair(url, fname):
             return url
 
-        dev_ip = next(
-            (d.ip for d in self.devices.values() if d.online and d.ip), None
-        )
+        # M4 (2026-12-21 audit): the mirror URL must be reachable BY THE
+        # TARGET BOARD — the old code took ANY online board's IP (dict
+        # order decided), so on a multi-homed hub the handed URL could
+        # point at an interface the target cannot reach.
+        tgt = self.devices.get(node_id) if node_id else None
+        if tgt and tgt.online and tgt.ip:
+            dev_ip = tgt.ip
+        else:
+            dev_ip = next(
+                (d.ip for d in self.devices.values() if d.online and d.ip),
+                None
+            )
         try:
             from homeassistant.helpers.network import get_url
 
@@ -1623,6 +1780,11 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         except Exception:  # noqa: BLE001
             ip = None
         if not ip:
+            # M4: the silent fallthrough handed the board a hostname URL
+            # it cannot resolve — say so, or the flash fails with no trace.
+            _LOGGER.warning(
+                "cannot determine a board-reachable interface for %s — "
+                "handing the hostname URL as-is", device_ip)
             return base_url
         parts = urlsplit(base_url)
         host = parts.hostname or ""
@@ -1637,14 +1799,18 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         """Tell device to pull firmware from URL over MQTT."""
         if not valid_node_id(node_id):
             return {"ok": False, "error": "invalid node id"}
-        # Refresh the catalog first so the mirror has fresh size/digest
-        # metadata and the version really is the one the user picked.
-        await self.async_refresh_catalog(force=True)
-        url = await self._async_ota_url(url)
-        self.last_ota_url = url
+        # H3 (2026-12-21 audit): the device check runs FIRST — the old
+        # order spent up to four minutes refreshing the catalog and
+        # verifying the mirror before telling the caller the node id was
+        # a typo.
         dev = self.devices.get(node_id)
         if not dev:
             return {"ok": False, "error": "unknown device"}
+        # Refresh the catalog first so the mirror has fresh size/digest
+        # metadata and the version really is the one the user picked.
+        await self.async_refresh_catalog(force=True)
+        url = await self._async_ota_url(url, node_id)
+        self.last_ota_url = url
         if not url:
             return {"ok": False, "error": "missing url"}
 
@@ -1949,7 +2115,6 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         at ITS target is exactly the false-success that hides a failed
         update (2026-12-21 audit, C1)."""
         import asyncio
-
         target = (target_version or "").strip().lstrip("vV")
         version = None
         for attempt in range(24):
@@ -1989,7 +2154,6 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         """Proxy the board's OpenTherm frame console (server-side fetch —
         the panel cannot hit board HTTP directly across origins)."""
         import asyncio
-
         dev = self.devices.get(node_id)
         if (
             not valid_node_id(node_id)
@@ -2014,7 +2178,6 @@ a7Skubyu+fkIUdnt2V5g/0KrpU1p0bALmvk5njO+2S3M/E/POKKz7Y1Suw==
         """Dual-channel reboot (the OTA-zombie class also ate MQTT-only
         reboots): HTTP POST to the board's portal first, MQTT fallback."""
         import asyncio
-
         if not valid_node_id(node_id):
             return {"ok": False, "error": "invalid node id"}
         dev = self.devices.get(node_id)

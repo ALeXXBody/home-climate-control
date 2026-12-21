@@ -85,9 +85,14 @@ def _fake_session(image: bytes, sig: bytes, calls: list):
         async def read(self, n=-1):
             return self._body if n < 0 else self._body[:n]
 
+        async def iter_chunked(self, n):
+            # real aiohttp streams; the 2026-12-21 cap rewrite reads chunks
+            yield self._body
+
     class _Resp:
         def __init__(self, body):
             self._body = body
+            self.content_length = None   # real aiohttp attribute; None = unknown
 
         def raise_for_status(self):
             pass
@@ -156,7 +161,15 @@ def test_verified_pair_is_served_and_written(env, monkeypatch):
 
 
 def test_stateless_every_flash_redownloads(env, monkeypatch):
-    """No staleness heuristics: a second flash re-verifies from source."""
+    """Every flash re-proves the bytes — but a pair the manifest already
+    placed and PROVED is re-proven LOCALLY (catalog sha256 + pinned ECDSA
+    over the exact bytes on disk), not re-downloaded: the H3 fix — the
+    old code blocked the flash command for minutes re-downloading.
+
+    The guarantee is stronger than the old stateless contract: reality
+    (the catalog digest + signature) is checked on EVERY flash; only the
+    network transfer is skipped when the disk already holds proven bytes.
+    A stale pair DOES re-download (see the next test)."""
     m, tmp = env
     calls = []
     monkeypatch.setattr(
@@ -164,8 +177,31 @@ def test_stateless_every_flash_redownloads(env, monkeypatch):
         lambda h: _fake_session(IMG, _sign(IMG), calls),
     )
     asyncio.run(m._async_ota_url(GH))
+    assert calls.count(GH) == 1 and calls.count(GHS) == 1
+    # Second flash: the disk pair is re-proven locally — no new fetches.
     asyncio.run(m._async_ota_url(GH))
-    assert calls.count(GH) == 2 and calls.count(GHS) == 2
+    assert calls.count(GH) == 1 and calls.count(GHS) == 1
+    # The mirror still holds the exact proven bytes.
+    assert (tmp / "firmware-d1_mini.bin").read_bytes() == IMG
+
+
+def test_a_stale_mirror_pair_is_detected_and_redownloaded(env, monkeypatch):
+    """The mirror-first path must not trust bytes: a pair whose digest no
+    longer matches the catalog is purged and re-downloaded from source."""
+    m, tmp = env
+    calls = []
+    monkeypatch.setattr(
+        fm, "async_get_clientsession",
+        lambda h: _fake_session(IMG, _sign(IMG), calls),
+    )
+    asyncio.run(m._async_ota_url(GH))
+    assert calls.count(GH) == 1
+    # Corrupt the on-disk pair behind the manager's back.
+    (tmp / "firmware-d1_mini.bin").write_bytes(b"tampered" * 100)
+    asyncio.run(m._async_ota_url(GH))
+    assert calls.count(GH) == 2 and calls.count(GHS) == 2, \
+        "a stale pair must fall through to a fresh proven download"
+    assert (tmp / "firmware-d1_mini.bin").read_bytes() == IMG
 
 
 def test_trigger_publishes_mirrored_url(env, monkeypatch):
